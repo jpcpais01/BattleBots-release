@@ -109,6 +109,7 @@ export class GarageUiScreen extends BaseScreen {
     this.rail.querySelectorAll<HTMLElement>('.tab').forEach((t) => t.classList.toggle('on', t.dataset.slot === s));
     if (!first) this.g.setBuild({ ...game.build }, true);
     this.app.stage.focusSlot(s);
+    if (!first) this.g.bot.hitPart(s, 'both', 0.3);
     const head = this.root.querySelector('.g-slothead') as HTMLElement;
     head.replaceChildren(h('b', null, SLOT_LABEL[s]), `${partsForSlot(s).length} PARTS`);
     this.renderList();

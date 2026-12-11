@@ -89,11 +89,11 @@ function landMask(): CanvasTexture {
 }
 
 const GLOBE_VERT = /* glsl */ `
-varying vec3 vN; varying vec3 vV;
-void main(){ vN = normal; vec4 mv = modelViewMatrix * vec4(position,1.0); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`;
+varying vec3 vN; varying vec3 vV; varying vec3 vNV;
+void main(){ vN = normal; vNV = normalize(normalMatrix * normal); vec4 mv = modelViewMatrix * vec4(position,1.0); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`;
 const GLOBE_FRAG = /* glsl */ `
 precision highp float;
-varying vec3 vN; varying vec3 vV;
+varying vec3 vN; varying vec3 vV; varying vec3 vNV;
 uniform sampler2D uMask; uniform float uTime; uniform vec3 uLand; uniform vec3 uSea;
 const float PI = 3.14159265;
 vec3 dir(float lat, float lon){ return vec3(cos(lat)*sin(lon), sin(lat), cos(lat)*cos(lon)); }
@@ -114,12 +114,13 @@ void main(){
   land = step(0.5, land);
   float rad = step_ * (land > 0.5 ? 0.36 : 0.13);
   float dot_ = smoothstep(rad, rad*0.55, d);
-  float fres = pow(1.0 - max(dot(n, vV), 0.0), 2.4);
+  vec3 nv = normalize(vNV);
+  float fres = pow(1.0 - max(dot(nv, normalize(vV)), 0.0), 2.4);
   // faint graticule
   vec2 gr = abs(fract(vec2(lon / (PI/12.0), lat / (PI/12.0)) + 0.5) - 0.5);
   float grat = (smoothstep(0.012, 0.0, gr.x) + smoothstep(0.012, 0.0, gr.y)) * 0.5;
   float sweep = 0.5 + 0.5*sin(lat * 5.0 + lon * 1.5 - uTime * 0.9);
-  float sheen = 0.55 + 0.6 * pow(max(dot(n, normalize(vec3(-0.45, 0.55, 0.75))), 0.0), 1.5);
+  float sheen = 0.5 + 0.7 * pow(max(dot(nv, normalize(vec3(-0.45, 0.55, 0.75))), 0.0), 1.5);
   vec3 col = mix(vec3(0.012, 0.03, 0.06), vec3(0.02, 0.07, 0.13), fres);
   col += uSea * grat * 0.22;
   col += uSea * dot_ * (1.0 - land) * 0.2;
@@ -257,7 +258,7 @@ export class GlobeScene implements GameScene {
     this.moon.add(mm, mw);
     const moonPin = this.pins.find((p) => p.id === 'orbital')!;
     moonPin.group.position.set(0, 0.17, 0);
-    this.moon.position.set(1.55, -0.72, 0.3);
+    this.moon.position.set(1.35, 0.62, 0.3);
     this.scene.add(this.moon);
     this.disposables.push(moonGeo, moonMat, moonWire);
 
@@ -386,7 +387,7 @@ export class GlobeScene implements GameScene {
     this.pitch += (this.pitchT - this.pitch) * (1 - Math.exp(-8 * dt));
     this.applyRotation();
     this.moon.rotation.y += dt * 0.25;
-    this.moon.position.y = -0.72 + Math.sin(this.time * 0.6) * 0.03;
+    this.moon.position.y = 0.62 + Math.sin(this.time * 0.6) * 0.03;
     // pin pulses
     for (const p of this.pins) {
       const pulse = (this.time * 0.9 + p.lon * 0.01) % 1;

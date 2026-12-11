@@ -1,4 +1,5 @@
 import { bus } from '../core/events';
+import { audio } from '../audio/engine';
 import type { GameLoop } from '../core/loop';
 import type { Slot, Side } from '../bots/data/types';
 import type { GameRenderer } from '../render/renderer';
@@ -67,6 +68,8 @@ export function installBB(router: SceneRouter, gl: GameRenderer, loop: GameLoop,
     scenes: SCENE_NAMES,
     screens: SCREEN_IDS,
     app,
+    audio,
+    bus,
     save: {
       async reset() {
         await app?.game.reset();

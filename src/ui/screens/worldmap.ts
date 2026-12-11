@@ -35,7 +35,7 @@ export class MapScreen extends BaseScreen {
     const layer = h('div', { class: 'pins pass' });
     for (const c of CUPS) {
       const st = states[c.id];
-      const b = h('button', { class: `pin ${st}`, type: 'button', style: `--ac:${hex(c.accent)}`, data: { snd: 'tab', id: c.id } },
+      const b = h('button', { class: `pin ${st}${c.id === 'orbital' ? ' rt' : c.id === 'glacier' ? ' lf' : ''}`, type: 'button', style: `--ac:${hex(c.accent)}`, data: { snd: 'tab', id: c.id } },
         h('span', { class: 'pn' }, st === 'locked' ? '\u{1F512}︎' : st === 'done' ? '✓' : String(c.index + 1)),
         h('span', { class: 'pl' }, c.city.toUpperCase()));
       b.addEventListener('click', () => this.select(c));

@@ -419,8 +419,9 @@ export class GarageScene implements GameScene {
     };
     if (!slot) this.rig.focusOn(0, H * 0.5 + 0.07, 0, H * 2.2 + 0.7);
     else {
-      const d: Record<Slot, number> = { head: 1.85, chest: 2.0, core: 1.95, arms: 1.95, fists: 1.75, legs: 2.1 };
-      this.rig.focusOn(0, y[slot] + 0.07, 0, H * d[slot] + 0.3);
+      const d: Record<Slot, number> = { head: 2.2, chest: 2.35, core: 2.3, arms: 2.3, fists: 2.05, legs: 2.45 };
+      const fy = y[slot] * 0.55 + H * 0.5 * 0.45 + 0.07;
+      this.rig.focusOn(0, fy, 0, H * d[slot] + 0.3);
     }
   }
 
