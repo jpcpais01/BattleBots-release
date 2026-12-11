@@ -47,6 +47,8 @@ export interface BBApi {
   lastResult: MatchResult | null;
   /** advance exactly n fixed sim steps then render (deterministic capture; pair with setTimeScale(0)) */
   step(n?: number): void;
+  /** stop / restart the real-time rAF loop (deterministic screenshots: only `step` renders while frozen) */
+  freeze(on?: boolean): void;
   /** save helpers (full game only) */
   save: {
     reset(): Promise<void>;
@@ -184,6 +186,10 @@ export function installBB(router: SceneRouter, gl: GameRenderer, loop: GameLoop,
     scene: () => router.current,
     step(n = 1) {
       loop.stepManual(n);
+    },
+    freeze(on = true) {
+      if (on) loop.stop();
+      else loop.start();
     },
     frames(n) {
       return new Promise((res) => frameWaiters.push({ n, res }));

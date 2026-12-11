@@ -180,8 +180,10 @@ export class Fighter {
     this.runner.start(cm, 1);
     a.reset(0, 0, 0);
     a.lieLift = 0;
+    a.rateLimit = false;
     a.update(1 / 60);
     for (let i = 0; i < 4; i++) a.update(1 / 60);
+    a.rateLimit = true;
     a.applySim();
     const minY = lowestPoint(this.bot);
     a.lieLift = -minY;
@@ -244,6 +246,36 @@ export class Fighter {
   legUsable(i: number): boolean {
     const k = this.anim.sideOf(i) === 'L' ? 'legL' : 'legR';
     return !this.detached[k] && this.hp[k] > 0;
+  }
+
+  /** how much of a lying body this fighter currently is (1 down / KO, fading out while it gets back up) */
+  lyingAmt(): number {
+    if (this.state === 'ko') return 1;
+    if (this.state !== 'down') return 0;
+    const cm = this.runner.cm;
+    if (!cm || cm.segEnd.length < 6) return 1;
+    const lieEnd = cm.segEnd[4];
+    const t = this.runner.t;
+    if (t <= lieEnd) return 1;
+    return clamp(1 - (t - lieEnd) / (0.75 * (cm.total - lieEnd)), 0, 1);
+  }
+
+  /** +1 supine (head behind the root, feet in front), -1 prone */
+  lieDir = 1;
+  /** direction sign of the fall slide: +1 forward / -1 backward in the fighter frame (set so it always travels away from the attacker) */
+  fallSign = 1;
+
+  /** extent of the lying body along the facing axis: head end `a`, feet end `b` (metres from the root) */
+  lieSegment(amt: number, out: { a: number; b: number }): void {
+    const head = 1.25 * amt;
+    const feet = 0.95 * amt;
+    if (this.lieDir > 0) {
+      out.a = -head;
+      out.b = feet;
+    } else {
+      out.a = -feet;
+      out.b = head;
+    }
   }
 
   get oneLegged(): boolean {
@@ -438,6 +470,7 @@ export class Fighter {
       const fin = r.advance(dt, this.cueSink);
       const t1 = r.t;
       rootDz = rootAt(cm.def.root, t1, 'z') - rootAt(cm.def.root, t0, 'z');
+      if (cm.def.freeBody && cm.def.kind === 'react') rootDz *= this.fallSign;
       rootDx = rootAt(cm.def.root, t1, 'x') - rootAt(cm.def.root, t0, 'x');
       if (fin) this.onMoveDone(cm.def.kind);
     }
@@ -698,8 +731,20 @@ export class Fighter {
     this.runner.start(MOVES.stagger, 1);
   }
 
+  /** +1 when the attacker is in front of this fighter (falls backwards, slides back), -1 when behind */
+  private attackerSide(): number {
+    const o = this.opp;
+    return (o.x - this.x) * Math.sin(this.yaw) + (o.z - this.z) * Math.cos(this.yaw) >= 0 ? 1 : -1;
+  }
+
   enterDown(front: boolean): void {
     if (this.state === 'ko') return;
+    // falls always slide away from the opponent: a face-down fall faces away from it, a back fall faces it
+    const s = this.attackerSide();
+    if (front && s > 0) front = false;
+    else if (!front && s < 0) front = true;
+    this.lieDir = front ? -1 : 1;
+    this.fallSign = front ? 1 : s > 0 ? 1 : -1;
     this.state = 'down';
     this.runner.start(front ? MOVES.knockFront : MOVES.knockBack, 1);
     this.poise = this.poiseMax * 0.6;
@@ -707,6 +752,8 @@ export class Fighter {
 
   enterKO(_front: boolean): void {
     this.state = 'ko';
+    this.lieDir = 1;
+    this.fallSign = this.attackerSide() > 0 ? 1 : -1;
     // a knocked-out bot always ends up on its back: the stretcher stage lays it out supine
     this.runner.start(MOVES.koBack, 1);
     this.runner.holdInput = true;

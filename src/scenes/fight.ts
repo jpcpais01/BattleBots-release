@@ -17,6 +17,7 @@ import { Rng } from '../core/rng';
 import type { GameLoop } from '../core/loop';
 import { DebrisField } from '../fx/debris';
 import { Particles } from '../fx/particles';
+import { MotionTrails } from '../fx/trail';
 import { FightCamera } from '../render/fightCamera';
 import type { GameRenderer } from '../render/renderer';
 import { ArenaScene } from './arena';
@@ -54,6 +55,7 @@ export class FightScene implements GameScene {
   readonly fighters: [Fighter, Fighter];
   readonly ai: [AIController | null, AIController | null] = [null, null];
   readonly particles: Particles;
+  readonly trails: MotionTrails;
   readonly cam: FightCamera;
   readonly hud: FightHud;
   readonly controls: PlayerControls;
@@ -158,6 +160,8 @@ export class FightScene implements GameScene {
     // ---- presentation -------------------------------------------------------------------------
     this.particles = new Particles(this.arena.theme.id === 'neon' ? 1100 : 1000, 0.02);
     this.scene.add(this.particles.mesh);
+    this.trails = new MotionTrails(8);
+    this.scene.add(this.trails.mesh);
     this.cam = new FightCamera(this.camera);
     const host = init.container ?? ctx.canvas.parentElement ?? document.body;
     this.ownsRoot = true;
@@ -271,6 +275,7 @@ export class FightScene implements GameScene {
     this.arena.tickEnv(frameDt, 0.25 + 0.55 * clamp(this.excite, 0, 1) + (this.phase === 'victory' ? 0.5 : 0));
     this.particles.setTime(this.simT + alpha / 60);
     this.damageFx(frameDt);
+    this.updateTrails(frameDt);
     // camera
     const [fa, fb] = this.fighters;
     this.cam.a.set(fa.bot.root.position.x, 0, fa.bot.root.position.z);
@@ -289,6 +294,37 @@ export class FightScene implements GameScene {
     this.hud.update(frameDt, this.world, this.phase);
     this.applyTimeScale(frameDt);
   }
+
+  /** smear ribbons behind the striking fist / foot (render-time, interpolated positions) */
+  private updateTrails(frameDt: number): void {
+    for (const f of this.fighters) {
+      const r = f.runner;
+      const cm = r.cm;
+      if (cm && !r.done && f.state === 'move' && cm.def.hit && r.t > cm.actStart - 0.05 && r.t < cm.actEnd + 0.1) {
+        const h = cm.def.hit;
+        const si = f.srcIndex(h.src);
+        if (si < 4) {
+          const side = f.anim.sideOf(si & 1);
+          const sock = f.bot.sockets[si < 2 ? `fist.${side}.strike` : `foot.${side}.sole`];
+          if (sock) {
+            sock.getWorldPosition(_v);
+            const id = f.idx * 4 + si;
+            const speed = this.trailLast[id] >= 0 && frameDt > 1e-4 ? Math.hypot(_v.x - this.trailX[id * 3], _v.y - this.trailX[id * 3 + 1], _v.z - this.trailX[id * 3 + 2]) / frameDt : 0;
+            this.trailX[id * 3] = _v.x; this.trailX[id * 3 + 1] = _v.y; this.trailX[id * 3 + 2] = _v.z;
+            this.trailLast[id] = 1;
+            const k = clamp((speed - 2) / 5, 0, 1);
+            const heat = clamp(h.force / 1.4, 0, 1);
+            if (k > 0.02) this.trails.push(id, _v.x, _v.y, _v.z, 0.35 + 0.65 * k + 0.2 * heat, si < 2 ? 0.075 : 0.11, 1.0, 0.82 - 0.35 * heat, 0.55 - 0.4 * heat);
+            continue;
+          }
+        }
+      }
+      for (let i = 0; i < 4; i++) this.trailLast[f.idx * 4 + i] = -1;
+    }
+    this.trails.update(frameDt, this.camera);
+  }
+  private trailX = new Float32Array(24);
+  private trailLast = new Int8Array(8).fill(-1);
 
   // ---- match flow ------------------------------------------------------------------------------------
 
@@ -797,6 +833,7 @@ export class FightScene implements GameScene {
     this.victory.dispose();
     this.stretcher.dispose();
     this.particles.dispose();
+    this.trails.dispose();
     this.arena.dispose();
     if (this.loop) this.loop.timeScale = 1;
     void MOVES;

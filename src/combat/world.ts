@@ -44,6 +44,7 @@ const ev: HitEvent = {
   blocked: false, parried: false, moveId: '', partDamage: 0, detached: false, knockdown: false, stagger: false,
 };
 const seg = newSegHit();
+const seg2 = { a: 0, b: 0 };
 const HALF_ARC = Math.cos((78 * Math.PI) / 180);
 const WALL_N: Array<[number, number]> = Array.from({ length: 8 }, (_, k) => [Math.cos((k * Math.PI) / 4), Math.sin((k * Math.PI) / 4)]);
 
@@ -117,25 +118,80 @@ export class World {
   private separate(dt: number): void {
     const [a, b] = this.f;
     void dt;
-    const dx = b.x - a.x;
-    const dz = b.z - a.z;
-    const d = Math.hypot(dx, dz) || 1e-4;
-    const min = (a.state === 'ko' || b.state === 'ko' ? 0.55 : 1) * (a.radius + b.radius);
-    if (d < min) {
-      const over = min - d;
-      const nx = dx / d;
-      const nz = dz / d;
-      // heavier bot gets pushed less
-      const wa = b.mass / (a.mass + b.mass);
-      a.x -= nx * over * wa;
-      a.z -= nz * over * wa;
-      b.x += nx * over * (1 - wa);
-      b.z += nz * over * (1 - wa);
+    const la = a.lyingAmt();
+    const lb = b.lyingAmt();
+    if (la > 0.3 || lb > 0.3) {
+      // a body on the floor is a long capsule: the standing fighter is pushed off it, never through it
+      if (la > 0.3) this.pushFromLying(a, b, la);
+      if (lb > 0.3) this.pushFromLying(b, a, lb);
+    } else {
+      const dx = b.x - a.x;
+      const dz = b.z - a.z;
+      const d = Math.hypot(dx, dz) || 1e-4;
+      const min = a.radius + b.radius;
+      if (d < min) {
+        const over = min - d;
+        const nx = dx / d;
+        const nz = dz / d;
+        // heavier bot gets pushed less
+        const wa = b.mass / (a.mass + b.mass);
+        a.x -= nx * over * wa;
+        a.z -= nz * over * wa;
+        b.x += nx * over * (1 - wa);
+        b.z += nz * over * (1 - wa);
+      }
     }
     for (const f of this.f) this.ring(f);
   }
 
+  /** push `o` out of the lying capsule of `l` (head and feet lie along l's facing axis) */
+  private pushFromLying(l: Fighter, o: Fighter, amt: number): void {
+    const fx = Math.sin(l.yaw);
+    const fz = Math.cos(l.yaw);
+    l.lieSegment(amt, seg2);
+    const ax = l.x + fx * seg2.a, az = l.z + fz * seg2.a;
+    const bx = l.x + fx * seg2.b, bz = l.z + fz * seg2.b;
+    const abx = bx - ax, abz = bz - az;
+    const len2 = abx * abx + abz * abz || 1e-6;
+    const t = clamp(((o.x - ax) * abx + (o.z - az) * abz) / len2, 0, 1);
+    const cx = ax + abx * t, cz = az + abz * t;
+    let dx = o.x - cx, dz = o.z - cz;
+    const d = Math.hypot(dx, dz);
+    const min = o.radius + 0.3 * amt;
+    if (d >= min) return;
+    if (d < 1e-4) {
+      // standing right on the axis: step off sideways
+      dx = fz;
+      dz = -fx;
+    } else {
+      dx /= d;
+      dz /= d;
+    }
+    const over = min - Math.max(d, 1e-4);
+    o.x += dx * over;
+    o.z += dz * over;
+  }
+
   private ring(f: Fighter): void {
+    const lie = f.lyingAmt();
+    if (lie > 0.3) {
+      // keep the head and feet of a lying body inside the walls
+      f.lieSegment(lie, seg2);
+      const sx = Math.sin(f.yaw);
+      const sz = Math.cos(f.yaw);
+      for (const e of [seg2.a, seg2.b]) {
+        const ex = f.x + sx * e;
+        const ez = f.z + sz * e;
+        for (let k = 0; k < 8; k++) {
+          const n = WALL_N[k];
+          const over = ex * n[0] + ez * n[1] - (this.apothem - 0.3);
+          if (over > 0) {
+            f.x -= n[0] * over;
+            f.z -= n[1] * over;
+          }
+        }
+      }
+    }
     const lim = this.apothem - f.radius * 0.55;
     for (let k = 0; k < 8; k++) {
       const n = WALL_N[k];
@@ -364,7 +420,8 @@ export class World {
     const heavyArmor = d.state === 'move' && d.runner.phase === 1 && h.force < 0.95 && !knock && !stagger && (d.runner.cm?.def.kind === 'strike' || d.runner.cm?.def.kind === 'special');
     if (h.zap) d.enterZap(h.zap);
     else if (knock) {
-      d.enterDown(lz > 0 ? false : true);
+      // hit from the front (lz < 0) -> topple onto the back, away from the attacker; hit from behind -> face down, still away
+      d.enterDown(lz > 0);
       this.sink.fall?.(d, h.force);
       this.sink.callout?.('KNOCKDOWN', 'info', d);
     } else if (stagger) d.enterStagger();

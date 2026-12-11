@@ -309,7 +309,11 @@ export class MoveRunner {
     if (!cm || this.done) return false;
     this.elapsed += dt;
     this.prevT = this.t;
-    let nt = this.t + dt * this.speed;
+    // attack speed mostly shortens wind-up and recovery: the active (travel) phase only gets the square root of it,
+    // so fast fighters do not turn their strikes into per-frame teleports
+    const inAct = cm.actEnd > cm.actStart && this.t >= cm.actStart - 1e-6 && this.t < cm.actEnd;
+    const sp = inAct && this.speed > 1 ? Math.sqrt(this.speed) : this.speed;
+    let nt = this.t + dt * sp;
     if (cm.holdT >= 0 && this.t < cm.holdT + 1e-6 && nt >= cm.holdT && this.holdInput) {
       nt = cm.holdT;
       this.holding = true;

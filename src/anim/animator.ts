@@ -32,6 +32,11 @@ const eul = (q: Quaternion, x: number, y: number, z: number): Quaternion => {
 
 /** joints that are interpolated between sim steps (render smoothing under hit-stop / slow-mo) */
 const NJ = 17;
+/** joint slots in `joints` / `currQ` */
+const JI = { pelvis: 0, spine: 1, chest: 2, neck: 3, head: 4, upperArm: 5, forearm: 7, hand: 9, thigh: 11, shin: 13, foot: 15 } as const;
+/** per sim step (1/60 s) rotation budget of any single joint: 36 deg. Authored moves stay below it; this is the safety net. */
+export const MAX_JOINT_STEP = (36 * Math.PI) / 180;
+const _ql = new Quaternion();
 
 /**
  * Per-fighter animation: composes the pose channels (guard + idle + current move, crossfaded), runs the
@@ -65,6 +70,9 @@ export class Animator {
   readonly aim: [Vector3, Vector3] = [new Vector3(), new Vector3()];
   readonly kickAim: [Vector3, Vector3] = [new Vector3(), new Vector3()];
   aimValid: [boolean, boolean] = [false, false];
+  /** smoothed 0..1 weight of the aim / kick-aim targets (they switch on and off without popping the limb) */
+  private aimK = [0, 0];
+  private kickK = [0, 0];
   kickValid: [boolean, boolean] = [false, false];
   /** limp (disabled) arms */
   readonly limp: [boolean, boolean] = [false, false];
@@ -101,6 +109,12 @@ export class Animator {
   private prevRoot = { x: 0, z: 0, yaw: 0 };
   private currRoot = { x: 0, z: 0, yaw: 0 };
   private jointSkip: boolean[];
+  /** rate limiter on (turn off to measure the raw authored velocities) */
+  rateLimit = true;
+  /** diagnostics: largest per-step rotation the pose asked for (rad) and how often the limiter had to step in */
+  maxRequested = 0;
+  limited = 0;
+  private limiting = false;
   /** extra root height (m) applied to the whole body (hop / launched) */
   rootY = 0;
   /** extra pelvis lift so a lying body rests exactly on the floor (calibrated per bot) */
@@ -282,7 +296,21 @@ export class Animator {
 
   // ---- body solve -----------------------------------------------------------------------------------
 
+  /** clamp the rotation of joint slot `i` (towards `q`) to the per-step budget, measured against last step's output */
+  private lim(q: Quaternion, i: number): void {
+    if (!this.limiting || this.jointSkip[i]) return;
+    const p = this.currQ[i];
+    const d = Math.min(1, Math.abs(p.x * q.x + p.y * q.y + p.z * q.z + p.w * q.w));
+    const ang = 2 * Math.acos(d);
+    if (ang > this.maxRequested) this.maxRequested = ang;
+    if (ang > MAX_JOINT_STEP) {
+      this.limited++;
+      q.copy(_ql.copy(p).slerp(q, MAX_JOINT_STEP / ang));
+    }
+  }
+
   private solve(dt: number, instant: boolean): void {
+    this.limiting = this.rateLimit && !instant && dt > 0;
     const bot = this.bot;
     const J = bot.joints;
     const r = bot.rig;
@@ -323,6 +351,7 @@ export class Animator {
     const pitchP = out[CH.pPitch];
     const rollP = out[CH.pRoll] * m;
     eul(_qp, pitchP, pYaw, rollP);
+    this.lim(_qp, JI.pelvis);
     _qpi.copy(_qp).invert();
 
     // ---- foot ankle targets in root space
@@ -332,7 +361,7 @@ export class Animator {
       const f = this.loco.feet[i];
       this.loco.local(i, root, _loc);
       const side = this.signOf(i);
-      let w = free ? 1 : clamp(out[CH[`fw${i}`]], 0, 1);
+      let w = Math.max(clamp(out[CH[`fw${i}`]], 0, 1), clamp(out[CH.free], 0, 1));
       let ax = _loc.x;
       let ay = r.footH + f.lift;
       let az = _loc.z;
@@ -343,13 +372,15 @@ export class Animator {
         let px = side * out[CH[`fx${i}`]] * L;
         let py = r.footH + out[CH[`fy${i}`]] * L;
         let pz = out[CH[`fz${i}`]] * L;
-        if (faim > 0.001 && this.kickValid[i]) {
+        this.kickK[i] = instant ? (this.kickValid[i] ? 1 : 0) : damp(this.kickK[i], this.kickValid[i] ? 1 : 0, 13, dt);
+        const faimW = faim * this.kickK[i];
+        if (faimW > 0.001) {
           // world target -> root space
           _v1.copy(this.kickAim[i]);
           bot.root.worldToLocal(_v1);
-          px += (_v1.x - px) * faim;
-          py += (_v1.y - py) * faim;
-          pz += (_v1.z - pz) * faim;
+          px += (_v1.x - px) * faimW;
+          py += (_v1.y - py) * faimW;
+          pz += (_v1.z - pz) * faimW;
         }
         ax += (px - ax) * w;
         ay += (py - ay) * w;
@@ -419,6 +450,9 @@ export class Animator {
       _pole.set(Math.sin(rel) + side * out[CH[`fk${i}`]], 0.05, Math.cos(rel));
       solveTwoBone(_v1, _v2, r.thigh, r.shin, _pole, _res);
       applyLimbPole(_res, 1, _qa, _qb);
+      const lo = k === 'L' ? 0 : 1;
+      this.lim(_qa, JI.thigh + lo);
+      this.lim(_qb, JI.shin + lo);
       J.thigh[k].quaternion.copy(_qa);
       J.shin[k].quaternion.copy(_qb);
       // foot flat on the floor with the planted world yaw (+ pitch)
@@ -428,6 +462,7 @@ export class Animator {
       _qb.copy(J.shin[k].quaternion);
       _qa.premultiply(_qp).multiply(_qb).invert();
       J.foot[k].quaternion.copy(_qa).multiply(_qc);
+      this.lim(J.foot[k].quaternion, JI.foot + lo);
     }
 
     // ---- spine / chest
@@ -435,6 +470,8 @@ export class Animator {
     const sR = out[CH.sRoll] * m;
     eul(J.spine.quaternion, out[CH.sPitch] * 0.5 + sp[RS.spP], sY * 0.4 + sp[RS.spY], sR * 0.4 + sp[RS.spR]);
     eul(J.chest.quaternion, out[CH.sPitch] * 0.5 + out[CH.cPitch] + sp[RS.chP] - this.accZ * 0.004, sY * 0.6 + out[CH.cYaw] * m + sp[RS.chY], sR * 0.6 + out[CH.cRoll] * m + sp[RS.chR] - this.accX * 0.004);
+    this.lim(J.spine.quaternion, JI.spine);
+    this.lim(J.chest.quaternion, JI.chest);
     J.chest.updateWorldMatrix(true, false);
 
     // ---- head: look at the opponent (counter-rotating the torso twist), plus pose offsets and the spring layer
@@ -460,6 +497,8 @@ export class Animator {
       const pitch = this.lpitch * lw + out[CH.nPitch];
       eul(J.neck.quaternion, pitch * 0.45 + sp[RS.hdP] * 0.45 + jx, yaw * 0.5 + out[CH.nYaw] * m * 0.45 + sp[RS.hdY] * 0.45 + jy, out[CH.nRoll] * m * 0.4 + sp[RS.hdR] * 0.4);
       eul(J.head.quaternion, pitch * 0.55 + sp[RS.hdP] * 0.55 + jx * 0.6, yaw * 0.5 + out[CH.nYaw] * m * 0.55 + sp[RS.hdY] * 0.55, out[CH.nRoll] * m * 0.6 + sp[RS.hdR] * 0.6);
+      this.lim(J.neck.quaternion, JI.neck);
+      this.lim(J.head.quaternion, JI.head);
     }
 
     // ---- arms
@@ -472,8 +511,9 @@ export class Animator {
       let ty = r.shoulderY + out[CH[`ay${i}`]] * A + sp[o + 1] * A;
       let tz = out[CH[`az${i}`]] * A + sp[o + 2] * A;
       _v2.set(side * r.shoulderX, r.shoulderY, 0);
-      const aimW = out[CH[`aim${i}`]];
-      if (aimW > 0.001 && this.aimValid[i]) {
+      this.aimK[i] = instant ? (this.aimValid[i] ? 1 : 0) : damp(this.aimK[i], this.aimValid[i] ? 1 : 0, 24, dt);
+      const aimW = out[CH[`aim${i}`]] * this.aimK[i];
+      if (aimW > 0.001) {
         _v1.copy(this.aim[i]);
         J.chest.worldToLocal(_v1);
         _v3.subVectors(_v1, _v2);
@@ -490,9 +530,13 @@ export class Animator {
       _pole.set(side * out[CH[`aex${i}`]], out[CH[`aey${i}`]], -0.15);
       solveTwoBone(_v2, _v1, r.upper, r.fore, _pole, _res);
       applyLimbPole(_res, -1, _qa, _qb);
+      const ao = k === 'L' ? 0 : 1;
+      this.lim(_qa, JI.upperArm + ao);
+      this.lim(_qb, JI.forearm + ao);
       J.upperArm[k].quaternion.copy(_qa);
       J.forearm[k].quaternion.copy(_qb);
       eul(J.hand[k].quaternion, out[CH[`awp${i}`]], out[CH[`awr${i}`]] * side, 0);
+      this.lim(J.hand[k].quaternion, JI.hand + ao);
     }
     this.updateHands();
   }
