@@ -14,7 +14,7 @@ import type { PartTarget } from '../anim/moves';
  * recoveries, avoids the ring walls and goes after the opponent's most damaged part at higher tiers.
  */
 type Intent = 'jab' | 'hook' | 'uppercut' | 'roundhouse' | 'frontKick' | 'lowKick' | 'special';
-type PlanKind = 'rush' | 'poke' | 'circle' | 'guard' | 'retreat' | 'weave' | 'special';
+type PlanKind = 'rush' | 'poke' | 'circle' | 'guard' | 'retreat' | 'weave' | 'special' | 'feint';
 
 interface Style {
   aggro: number;
@@ -36,9 +36,9 @@ const STYLE: Record<MakerId, Style> = {
 
 const STRINGS_CLOSE: Intent[][] = [
   ['jab'], ['jab', 'jab'], ['jab', 'jab', 'hook'], ['jab', 'hook'], ['jab', 'uppercut'], ['hook'], ['jab', 'roundhouse'],
-  ['uppercut'], ['jab', 'jab', 'uppercut'], ['jab', 'jab', 'jab', 'hook'], ['lowKick', 'hook'],
+  ['uppercut'], ['jab', 'jab', 'uppercut'], ['jab', 'jab', 'jab', 'hook'], ['lowKick', 'hook'], ['lowKick', 'lowKick'],
 ];
-const STRINGS_MID: Intent[][] = [['frontKick'], ['jab'], ['roundhouse'], ['jab', 'jab'], ['lowKick'], ['frontKick', 'jab']];
+const STRINGS_MID: Intent[][] = [['frontKick'], ['jab'], ['roundhouse'], ['jab', 'jab'], ['lowKick'], ['frontKick', 'jab'], ['lowKick', 'roundhouse']];
 
 interface Plan {
   kind: PlanKind;
@@ -48,6 +48,8 @@ interface Plan {
   i: number;
   wait: number;
   fired: boolean;
+  /** time the plan started (feints are timed from it) */
+  t0?: number;
 }
 
 const reachCache = new Map<string, number>();
@@ -79,6 +81,7 @@ export class AIController {
   private dodgeCd = 0;
   private reactDelay: number;
   private feintT = 0;
+  private stanceT = 0;
   private ovF = 0;
   private ovS = 0;
   private ovN = 0;
@@ -149,6 +152,7 @@ export class AIController {
         break;
       }
       case 'circle': {
+        this.stanceShift(pl);
         side = pl.side;
         fwd = clamp((dist - want) * 1.4, -0.6, 0.6);
         break;
@@ -165,7 +169,21 @@ export class AIController {
         block = dist < pr + 0.4 && this.rng.chance(0.02) ? true : block;
         break;
       }
+      case 'feint': {
+        // step in (looks like a lunge), pull back out, then commit to the real string
+        const u = this.t - (pl.t0 ?? this.t);
+        if (u < 0.24) {
+          fwd = 1;
+          side = pl.side * 0.25;
+        } else if (u < 0.58) {
+          fwd = -0.95;
+          side = pl.side * 0.35;
+        } else if (dist > pr - 0.05) fwd = 1;
+        else if (pl.str.length === 0) this.pickString(dist, this.rng.chance(0.3));
+        break;
+      }
       case 'weave': {
+        this.stanceShift(pl);
         this.feintT += dt;
         fwd = Math.sin(this.t * 4.2) * 0.45 + (dist > want + 0.4 ? 0.4 : dist < want - 0.4 ? -0.4 : 0);
         side = pl.side * 0.3 * Math.sin(this.t * 1.9);
@@ -210,6 +228,13 @@ export class AIController {
     this.ovF = fwd;
     this.ovS = side;
     this.ovN = 3;
+  }
+
+  /** stance shift: the circling direction flips now and then so the pattern is never a metronome */
+  private stanceShift(pl: Plan): void {
+    if (this.t < this.stanceT) return;
+    this.stanceT = this.t + this.rng.range(0.55, 1.3);
+    if (this.rng.chance(0.4 + this.di * 0.06)) pl.side = -pl.side;
   }
 
   /** preferred distance for the current plan */
@@ -290,15 +315,17 @@ export class AIController {
     if (myHp < oHp - 0.2) aggr *= 1.15;
     const hurt = myHp < 0.3 ? 1 : 0;
     const tired = f.energy < f.energyMax * 0.18;
-    const w: Record<PlanKind, number> = { rush: 0, poke: 0, circle: 0, guard: 0, retreat: 0, weave: 0, special: 0 };
+    const w: Record<PlanKind, number> = { rush: 0, poke: 0, circle: 0, guard: 0, retreat: 0, weave: 0, special: 0, feint: 0 };
     w.rush = aggr * (dist > pr + 0.4 ? 1.6 : 1.1);
     w.poke = 0.55 * (dist < pr + 0.9 ? 1.1 : 0.7) * (0.6 + st.kicks * 0.5);
     w.circle = 0.55 * st.circle;
     w.guard = 0.5 * (1.15 - aggr * 0.7) * st.guard * (o.attacking ? 1.5 : 1);
     w.retreat = 0.12 + hurt * 1.4 + (tired ? 0.9 : 0) + (dist < pr - 0.35 ? 0.2 : 0);
     w.weave = 0.35;
+    // bait: a quick step-in / step-out that draws a guard or a dodge, then the real string (D2+)
+    if (d >= 1 && dist < pr + 1.5 && dist > pr - 0.2) w.feint = 0.08 + 0.07 * d;
     const ready = f.specialCd <= 0 && f.energy >= 52 && f.specialId() !== null;
-    if (ready) w.special = DIFFICULTY.pSpecial[d] * st.special * (o.state === 'stun' || o.state === 'stagger' ? 2.2 : 0.7);
+    if (ready) w.special = DIFFICULTY.pSpecial[d] * st.special * (o.state === 'stun' || o.state === 'stagger' || o.state === 'zapped' || o.recovering ? 2.4 : o.blocking ? 1.1 : 0.45);
     if (f.oneLegged) w.rush *= 0.7;
     // pick
     let total = 0;
@@ -313,7 +340,7 @@ export class AIController {
       }
     }
     const dur = kind === 'retreat' ? this.rng.range(0.5, 1.0) : this.rng.range(0.5, 1.5);
-    this.plan = { kind, until: this.t + dur, side: this.rng.sign(), str: [], i: 0, wait: 0, fired: false };
+    this.plan = { kind, until: this.t + (kind === 'feint' ? 1.5 : dur), side: this.rng.sign(), str: [], i: 0, wait: 0, fired: false, t0: this.t };
     // prefer the circling direction that leads toward the ring centre
     if (kind === 'circle' || kind === 'retreat') {
       const rad = Math.hypot(f.x, f.z);
@@ -343,9 +370,9 @@ export class AIController {
     };
     test('head', o.detached.head ? 0 : o.partFrac('head') * 0.85);
     test('arms', Math.max(o.detached.armL || o.hp.armL <= 0 ? 0 : o.partFrac('armL'), o.detached.armR || o.hp.armR <= 0 ? 0 : o.partFrac('armR')) * 0.95);
-    test('chest', o.partFrac('chest') * 0.9);
+    test('chest', o.partFrac('chest') * 0.78);
     test('core', o.partFrac('core'));
-    test('legs', Math.max(o.detached.legL ? 0 : o.partFrac('legL'), o.detached.legR ? 0 : o.partFrac('legR')));
+    test('legs', Math.max(o.detached.legL ? 0 : o.partFrac('legL'), o.detached.legR ? 0 : o.partFrac('legR')) * (o.detached.legL !== o.detached.legR ? 1.6 : 1.15));
     f.aimPref = best;
   }
 

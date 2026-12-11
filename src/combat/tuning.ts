@@ -1,12 +1,21 @@
 /** Combat tunables in one typed table (DESIGN 3: all tunables in typed constant tables). */
 export const TUNE = {
   /** global damage multiplier on top of move damage x fighter power */
-  dmgScale: 1.25,
+  dmgScale: 1.6,
   /** heads are protected by the helmet: more HP, less damage */
   headHpMul: 2.0,
   headDmgMul: 0.85,
+  /** the reactor housing is the biggest target on the bot: more HP keeps REACTOR OVERLOAD from being the default ending */
+  chestHpMul: 1.35,
+  /** legs are slimmer than the torso: kicks to the shins hurt more (makes leg KOs reachable) */
+  legDmgMul: 1.45,
   /** neck bolts hold: scales the detach chance of the head */
-  headDetachMul: 0.7,
+  headDetachMul: 0.35,
+  /** qualifying hits (part >= 70% damaged, forceful) a part must take before a detach roll is allowed */
+  headQualHits: 2,
+  limbQualHits: 1,
+  /** limbs come off more readily than the head, so arms / legs KOs can happen */
+  limbDetachMul: 1.3,
   /** inner apothem of the ring walls (m) */
   ringApothem: 4.9,
   matchSeconds: 90,
@@ -41,16 +50,16 @@ export const TUNE = {
 export const DIFFICULTY = {
   /** multiplier on the head's reaction time (ms) */
   reactMul: [2.4, 1.8, 1.35, 1.0, 0.78],
-  aggression: [0.38, 0.5, 0.62, 0.74, 0.86],
+  aggression: [0.46, 0.58, 0.66, 0.76, 0.86],
   pBlock: [0.22, 0.38, 0.52, 0.64, 0.78],
-  pDodge: [0.03, 0.09, 0.16, 0.24, 0.32],
+  pDodge: [0.08, 0.16, 0.24, 0.32, 0.4],
   pCounter: [0.1, 0.25, 0.4, 0.55, 0.7],
   comboMax: [1, 2, 3, 3, 4],
   pSpecial: [0.15, 0.3, 0.45, 0.65, 0.85],
   /** probability that an attack string targets the opponent's weakest part */
-  pWeak: [0, 0.05, 0.25, 0.5, 0.8],
+  pWeak: [0.1, 0.2, 0.35, 0.55, 0.8],
   /** spacing noise (m) */
   spacingNoise: [0.55, 0.4, 0.28, 0.18, 0.1],
   /** damage multiplier for the AI side (assist at low tiers, bite at the top) */
-  dmgMul: [0.8, 0.9, 1.0, 1.05, 1.12],
+  dmgMul: [0.9, 1.05, 1.08, 1.12, 1.18],
 };

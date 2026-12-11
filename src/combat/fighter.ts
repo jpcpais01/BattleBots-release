@@ -52,6 +52,14 @@ export class Fighter {
   readonly maxHp: Record<PartKey, number>;
   readonly hp: Record<PartKey, number>;
   readonly detached: Record<PartKey, boolean>;
+  /** per part: forceful hits taken while >= 70% damaged (a detach roll needs TUNE.*QualHits of them) */
+  readonly qualHits: Partial<Record<PartKey, number>> = {};
+  /** match stats (specials thrown / landed, dodges thrown); read by getState and the sim tools */
+  specialUses = 0;
+  specialHits = 0;
+  /** runner serial of the last special that counted as landed */
+  specialHitSerial = -1;
+  dodges = 0;
   readonly makers: MakerId[];
   opp!: Fighter;
   rng: Rng;
@@ -158,7 +166,7 @@ export class Fighter {
     this.poise = this.poiseMax;
     const m = bot.stats.maxHP;
     // fists share their arm's HP pool (hits on the hand count against the arm)
-    this.maxHp = { head: m.head * TUNE.headHpMul, chest: m.chest, core: m.core, armL: m.armL + m.fistL * 0.5, armR: m.armR + m.fistR * 0.5, fistL: 0, fistR: 0, legL: m.legL, legR: m.legR };
+    this.maxHp = { head: m.head * TUNE.headHpMul, chest: m.chest * TUNE.chestHpMul, core: m.core, armL: m.armL + m.fistL * 0.5, armR: m.armR + m.fistR * 0.5, fistL: 0, fistR: 0, legL: m.legL, legR: m.legR };
     this.hp = { ...this.maxHp };
     this.detached = { head: false, chest: false, core: false, armL: false, armR: false, fistL: false, fistR: false, legL: false, legR: false };
     const fd = bot.parts.fists.dims;
@@ -633,6 +641,8 @@ export class Fighter {
     if (d.id === 'dodgeBack' || d.id === 'dodgeL' || d.id === 'dodgeR' || d.id === 'dodgeSlip') this.energy = Math.max(0, this.energy - TUNE.dodgeCost);
     if (d.energy !== undefined) this.energy = Math.max(0, this.energy - d.energy);
     if (d.cooldown !== undefined && d.kind === 'special') this.specialCd = d.cooldown;
+    if (d.kind === 'special') this.specialUses++;
+    else if (d.kind === 'dodge') this.dodges++;
     this.aimFlip = d.kind === 'strike' && !d.id.startsWith('kick') && this.rng.chance(0.6);
   }
 

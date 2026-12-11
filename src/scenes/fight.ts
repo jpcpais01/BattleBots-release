@@ -804,6 +804,8 @@ export class FightScene implements GameScene {
         pos: [+f.x.toFixed(2), +f.z.toFixed(2)],
         combo: f.comboCount,
         maxCombo: f.maxCombo,
+        specials: [f.specialUses, f.specialHits],
+        dodges: f.dodges,
       };
     };
     return {
