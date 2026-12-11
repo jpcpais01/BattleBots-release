@@ -199,8 +199,16 @@ export class GameRenderer {
   async precompile(scene: Scene = this.scene, camera: Camera = this.camera): Promise<void> {
     const r = this.renderer as WebGLRenderer & { compileAsync?: (s: Scene, c: Camera) => Promise<unknown> };
     // compileAsync polls KHR_parallel_shader_compile; without it three warns, so use the sync path
-    if (r.compileAsync && r.getContext().getExtension('KHR_parallel_shader_compile')) await r.compileAsync(scene, camera);
-    else r.compile(scene, camera);
+    // the scene renders into the composer's linear HDR buffer, and the output colour space is part of the program key:
+    // compiling against the canvas would build every program twice (once here, once on the first real frame)
+    const rt = this.post.composer.inputBuffer;
+    r.setRenderTarget(rt);
+    try {
+      if (r.compileAsync && r.getContext().getExtension('KHR_parallel_shader_compile')) await r.compileAsync(scene, camera);
+      else r.compile(scene, camera);
+    } finally {
+      r.setRenderTarget(null);
+    }
   }
 
   /** Render one frame through the post stack. `dt` = real seconds (for post-FX decay). */

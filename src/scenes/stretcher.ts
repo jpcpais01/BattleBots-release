@@ -9,6 +9,7 @@ import {
   Euler,
   ExtrudeGeometry,
   Group,
+  InstancedMesh,
   Matrix4,
   Mesh,
   MeshBasicMaterial,
@@ -18,7 +19,6 @@ import {
   Shape,
   SphereGeometry,
   SRGBColorSpace,
-  TorusGeometry,
   Vector3,
   type BufferGeometry,
   type Material,
@@ -119,11 +119,9 @@ export class StretcherStage {
   readonly group = new Group();
   private readonly stretcher = new Group();
   private readonly drones: Group[] = [];
-  private readonly tethers: Mesh[] = [];
   private readonly door = new Group();
   private readonly doorPanel: Mesh;
   private readonly flames: Mesh[] = [];
-  private readonly pads: Mesh[] = [];
   private readonly glows: Mesh[] = [];
   private readonly rotors: Mesh[] = [];
   private readonly beam: Mesh;
@@ -216,23 +214,23 @@ export class StretcherStage {
     // hover pads (underside) and floor glow pools
     const tex = radialTexture();
     this.disposables.push(tex);
-    for (const [x, z] of [[0.74, 1.15], [-0.74, 1.15], [0.74, -1.15], [-0.74, -1.15]]) {
-      const pg = new CylinderGeometry(0.24, 0.28, 0.07, 18);
-      this.disposables.push(pg);
-      const pad = new Mesh(pg, glowB);
-      pad.position.set(x, -0.03, z);
-      this.stretcher.add(pad);
-      this.pads.push(pad);
-      const gg = new PlaneGeometry(1.3, 1.3);
-      this.disposables.push(gg);
-      const gm = new MeshBasicMaterial({ map: tex, color: new Color(0.2, 0.9, 2.2), transparent: true, blending: AdditiveBlending, depthWrite: false, toneMapped: false });
-      this.disposables.push(gm);
-      const glow = new Mesh(gg, gm);
-      glow.rotation.x = -Math.PI / 2;
-      glow.position.set(x, -0.5, z);
-      this.stretcher.add(glow);
-      this.glows.push(glow);
-    }
+    const padPos: Array<[number, number]> = [[0.74, 1.15], [-0.74, 1.15], [0.74, -1.15], [-0.74, -1.15]];
+    const padCyl = new CylinderGeometry(0.24, 0.28, 0.07, 18);
+    this.disposables.push(padCyl);
+    // the four hover pads are one instanced draw
+    const pads = new InstancedMesh(padCyl, glowB, padPos.length);
+    padPos.forEach(([x, z], i) => pads.setMatrixAt(i, _m.makeTranslation(x, -0.03, z)));
+    this.stretcher.add(pads);
+    // one soft pool of light under the whole stretcher (the four per-pad pools were four draws)
+    const gg = new PlaneGeometry(3.0, 4.2);
+    this.disposables.push(gg);
+    const gm = new MeshBasicMaterial({ map: tex, color: new Color(0.2, 0.9, 2.2), transparent: true, blending: AdditiveBlending, depthWrite: false, toneMapped: false });
+    this.disposables.push(gm);
+    const glow = new Mesh(gg, gm);
+    glow.rotation.x = -Math.PI / 2;
+    glow.position.set(0, -0.5, 0);
+    this.stretcher.add(glow);
+    this.glows.push(glow);
     // thrusters at the foot end
     for (const x of [0.5, -0.5]) {
       const tg = new CylinderGeometry(0.1, 0.13, 0.28, 12);
@@ -273,35 +271,29 @@ export class StretcherStage {
       eye.rotation.x = Math.PI / 2;
       eye.position.set(0, 0.03, 0.185);
       d.add(eye);
+      // medical cross: one extruded plus-shape (one draw call), tilted towards the lens
       const crossM = GLOW(2.6, 0.25, 0.4);
-      this.disposables.push(crossM);
-      const c1 = new Mesh(new BoxGeometry(0.15, 0.045, 0.02), crossM);
-      const c2 = new Mesh(new BoxGeometry(0.045, 0.15, 0.02), crossM);
-      c1.position.set(0, 0.11, 0.175);
-      c2.position.copy(c1.position);
-      c1.rotation.x = c2.rotation.x = -0.5;
-      d.add(c1, c2);
-      this.disposables.push(c1.geometry, c2.geometry);
+      const cs = new Shape();
+      const a = 0.075;
+      const t = 0.0225;
+      cs.moveTo(-t, -a).lineTo(t, -a).lineTo(t, -t).lineTo(a, -t).lineTo(a, t).lineTo(t, t).lineTo(t, a).lineTo(-t, a).lineTo(-t, t).lineTo(-a, t).lineTo(-a, -t).lineTo(-t, -t).closePath();
+      const cg = new ExtrudeGeometry(cs, { depth: 0.02, bevelEnabled: false });
+      this.disposables.push(crossM, cg);
+      const cross = new Mesh(cg, crossM);
+      cross.position.set(0, 0.11, 0.175);
+      cross.rotation.x = -0.5;
+      d.add(cross);
       for (const sx of [-1, 1]) {
-        const ring = new Mesh(new TorusGeometry(0.17, 0.018, 8, 20), trimMat);
-        ring.rotation.x = Math.PI / 2;
-        ring.position.set(sx * 0.27, 0.12, 0);
-        d.add(ring);
-        this.disposables.push(ring.geometry);
+        // rotor blade (the guard ring is gone: one draw call less per rotor, nobody sees it at this distance)
         const rg = new BoxGeometry(0.32, 0.012, 0.045);
         this.disposables.push(rg);
         const rotor = new Mesh(rg, slabMat);
-        rotor.position.copy(ring.position);
+        rotor.position.set(sx * 0.27, 0.12, 0);
         d.add(rotor);
         this.rotors.push(rotor);
       }
       this.drones.push(d);
       this.group.add(d);
-      const tg = new CylinderGeometry(0.012, 0.012, 1, 6);
-      this.disposables.push(tg);
-      const tether = new Mesh(tg, glowA);
-      this.tethers.push(tether);
-      this.group.add(tether);
     }
     // REPAIR BAY door (freestanding gate at the ring edge)
     const frameM = new MeshStandardMaterial({ color: 0x1c222c, metalness: 0.8, roughness: 0.4 });
@@ -332,9 +324,6 @@ export class StretcherStage {
     const sign = new Mesh(sg, sm);
     sign.position.set(0, 3.75, 0.0);
     this.door.add(sign);
-    const sign2 = sign.clone();
-    sign2.rotation.y = Math.PI;
-    this.door.add(sign2);
     this.group.add(this.stretcher, this.door);
     // parked far below the floor: visible (so the shader programs precompile) but never in view
     this.group.position.set(0, -80, 0);
@@ -470,6 +459,7 @@ export class StretcherStage {
       // beam
       const bmat = this.beam.material as MeshBasicMaterial;
       bmat.opacity = 0.2 * Math.sin(clamp((t - 1.7) / 1.4, 0, 1) * Math.PI);
+      this.beam.visible = bmat.opacity > 0.002;
       this.beam.position.set(this.bodyCenter.x, 0.45, this.bodyCenter.z);
       this.beam.scale.set(1.0, 1.0 + lift * 0.4, 1.0);
       if (this.fadeT <= 0) this.fadeT = 0;
@@ -511,6 +501,7 @@ export class StretcherStage {
       this.heading = this.heading + angleDiffLocal(this.heading, heading) * (1 - Math.exp(-1.5 * dt * turn));
       this.setStretcher(x, y, z, this.heading, Math.sin(t * 2.2) * 0.04, -0.03 + Math.sin(t * 1.3) * 0.015);
       (this.beam.material as MeshBasicMaterial).opacity = 0;
+      this.beam.visible = false;
       // gesture and gag caption
       if (!this.gestureDone && t > GESTURE_T) this.doGesture();
       if (this.winkT < 0 && this.headPart && t > 5.2) this.winkT = 0;
@@ -556,14 +547,6 @@ export class StretcherStage {
       this.drones[i].position.copy(_v);
       this.drones[i].quaternion.copy(_q);
       this.drones[i].rotateZ(Math.sin(t * 2.4 + i) * 0.12);
-      // tether to the nose corner
-      _w.set(sx * 0.95, 0.2, 2.0).applyQuaternion(_q).add(s.position);
-      const mid = this.tethers[i];
-      mid.position.copy(_v).add(_w).multiplyScalar(0.5);
-      const len = _v.distanceTo(_w);
-      mid.scale.set(1, len, 1);
-      mid.quaternion.setFromUnitVectors(UP, _w.sub(_v).normalize());
-      mid.visible = s.position.y > -10;
     }
   }
 
