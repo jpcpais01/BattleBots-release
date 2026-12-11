@@ -316,6 +316,7 @@ export class ArenaScene implements GameScene {
     this.floorTex.dispose();
     this.atlas.dispose();
     this.envTex.dispose();
+    this.keyLight.dispose(); // frees the shadow map render target
     for (const g of this.geos) g.dispose();
     for (const m of this.mats) m.dispose();
   }

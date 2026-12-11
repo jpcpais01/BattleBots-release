@@ -51,13 +51,36 @@ export function buildPartGeometry(partOrId: PartDef | string): BuiltPair {
   return out;
 }
 
-export function disposePartCache(): void {
-  for (const v of cache.values()) {
-    for (const p of [v.L, v.R]) {
-      if (!p) continue;
-      for (const g of Object.values(p.segments)) g.dispose();
-      p.hand?.geometry.dispose();
-    }
+function disposePair(v: BuiltPair): void {
+  for (const p of [v.L, v.R]) {
+    if (!p) continue;
+    for (const g of Object.values(p.segments)) g.dispose();
+    p.hand?.geometry.dispose();
   }
+}
+
+/** how many live Bots use each cached part: geometry is freed when the last user lets go (GPU memory returns to baseline) */
+const refs = new Map<string, number>();
+
+export function retainPart(id: string): void {
+  refs.set(id, (refs.get(id) ?? 0) + 1);
+}
+
+export function releasePart(id: string): void {
+  const n = (refs.get(id) ?? 0) - 1;
+  if (n > 0) {
+    refs.set(id, n);
+    return;
+  }
+  refs.delete(id);
+  const v = cache.get(id);
+  if (!v) return;
+  disposePair(v);
+  cache.delete(id);
+}
+
+export function disposePartCache(): void {
+  for (const v of cache.values()) disposePair(v);
   cache.clear();
+  refs.clear();
 }

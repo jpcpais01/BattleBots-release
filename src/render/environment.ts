@@ -66,9 +66,10 @@ export function buildEnvironment(renderer: WebGLRenderer, cfg: EnvConfig, size =
     vertexShader: SKY_VERT,
     fragmentShader: SKY_FRAG,
   });
-  env.add(new Mesh(new SphereGeometry(40, 32, 16), sky));
+  const skyGeo = new SphereGeometry(40, 32, 16);
+  env.add(new Mesh(skyGeo, sky));
 
-  const disposables: Array<{ dispose(): void }> = [sky];
+  const disposables: Array<{ dispose(): void }> = [sky, skyGeo];
   const plane = new PlaneGeometry(1, 1);
   disposables.push(plane);
   const tmp = new Vector3();
@@ -116,7 +117,14 @@ export function buildEnvironment(renderer: WebGLRenderer, cfg: EnvConfig, size =
   const rt = pmrem.fromScene(env, 0.015, 0.1, 100, { size });
   pmrem.dispose();
   for (const d of disposables) d.dispose();
-  return rt.texture;
+  // disposing the baked texture must also free its render target (framebuffer + cube UV targets), or every scene leaks one
+  const tex = rt.texture;
+  const texDispose = tex.dispose.bind(tex);
+  tex.dispose = (): void => {
+    texDispose();
+    rt.dispose();
+  };
+  return tex;
 }
 
 /** Dark moody arena: warm overhead truss, cool rim panels, LED ring glow. */

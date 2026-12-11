@@ -14,7 +14,7 @@ import { BotMaterialHandle } from '../render/materials/botMaterial';
 import { SCRAP_PAINTS, MANUFACTURERS } from './data/manufacturers';
 import { deriveStats, resolveBuild, type BuildParts, type DerivedStats } from './data/stats';
 import type { BotBuild, Livery, MakerId, PartDef, Side, Slot } from './data/types';
-import { buildPartGeometry } from './geo/parts';
+import { buildPartGeometry, releasePart, retainPart } from './geo/parts';
 import type { BuiltPart } from './geo/parts/common';
 import { DIGITS } from './geo/parts/common';
 import { computeRigDims, createHurtboxes, createJoints, poseHand, type HandPoseName, type Hurtbox, type Joints, type RigDims, type SideKey } from './rig';
@@ -76,6 +76,10 @@ export class Bot {
 
   private rng: Rng;
   private tmpV = new Vector3();
+  /** skinned-hand skeletons (each owns a bone texture) and the cached part ids this bot holds, released in dispose() */
+  private readonly skeletons: Skeleton[] = [];
+  private retained: string[] = [];
+  private disposed = false;
 
   constructor(build: BotBuild, opts: AssembleOptions = {}) {
     this.build = build;
@@ -89,6 +93,8 @@ export class Bot {
     this.mass = this.stats.mass;
     this.rng = new Rng((opts.seed ?? 1) ^ hashString(this.name));
     this.makers = Array.from(new Set(Object.values(this.parts).map((p) => p.maker)));
+    this.retained = Array.from(new Set(Object.values(this.parts).map((p) => p.id)));
+    for (const id of this.retained) retainPart(id);
     this.attachParts();
     this.hurtboxes = createHurtboxes(this.parts, this.rig, this.joints);
     this.stance = new Stance(this, this.rng.range(0, 6));
@@ -187,6 +193,7 @@ export class Bot {
     J.fingers[side] = fingers;
     J.root.updateMatrixWorld(true);
     const skeleton = new Skeleton(bones);
+    this.skeletons.push(skeleton);
     const pm = this.makeMesh('fists', side, 'hand', hand.geometry, part, J.hand[side], true);
     (pm.mesh as SkinnedMesh).bind(skeleton);
     poseHand(fingers, side, 'fist');
@@ -338,9 +345,15 @@ export class Bot {
     for (const st of this.states) for (const m of st.meshes) m.mat.update(dt);
   }
 
-  /** Put the soles on the floor and return the pelvis height (debug). */
+  /** Free everything this bot owns on the GPU: materials, hand bone textures and (when unshared) the part geometry. */
   dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
     for (const st of this.states) for (const m of st.meshes) m.mat.dispose();
+    for (const sk of this.skeletons) sk.dispose();
+    this.skeletons.length = 0;
+    for (const id of this.retained) releasePart(id);
+    this.retained.length = 0;
   }
 }
 
