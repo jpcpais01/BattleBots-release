@@ -1,0 +1,273 @@
+# BATTLEBOTS — Design Document
+
+> Bot-vs-bot prize fighting. Build your machine from manufacturer parts, take it around the world's cups, and punch other machines until bits fall off. Losers always go home on a floating stretcher, still flashing a peace sign.
+
+Status: v1 design. This document is the source of truth for the Builder. When the code and this doc disagree, fix one of them on purpose.
+
+---
+
+## 1. Pillars (in priority order)
+
+1. **Motion that feels great.** Weight, anticipation, follow-through, impact. Every punch must read clearly and land with hit-stop, shake, sparks and a physical reaction on the victim. No floaty sliding, no foot skating, no T-poses, no snapping between poses.
+2. **Looks expensive.** PBR hard-surface robots, moody arena lighting, bloom on emissives, sparks, smoke, scorch, believable damage. Cohesive art direction over raw feature count.
+3. **Runs at 60 fps on a mid-range Android phone** (target: Adreno 6xx / Mali-G7x class, 2021+). Hard budgets, quality tiers, dynamic resolution.
+4. **AAA UI flow.** Fast, punchy, animated menus. Zero dead clicks. Every screen transition is choreographed.
+5. **Fun and charm.** Mechanical comedy: detached limbs, bobbleheads, the stretcher exit.
+
+---
+
+## 2. Engine and toolchain
+
+**Choice: TypeScript + Three.js (WebGLRenderer, WebGL2) + Vite, shipped as a native Android app with Capacitor. iOS ships later from the same code with Capacitor's iOS target.**
+
+Why:
+- Everything in this game is generated in code (models, textures, animation, audio). A code-first engine with no editor dependency is the most productive route, and Three.js is the most mature, best-documented code-first 3D engine.
+- WebGL2 is universally supported on Android System WebView and iOS WKWebView. Three's WebGPURenderer is the future, but in 2026 it is still measurably slower than WebGLRenderer on many-mesh scenes and has shadow regressions, so we stay on WebGL2 and keep materials TSL-portable where cheap.
+- The same build runs in a desktop/mobile browser, which gives us an instant shareable web preview and lets automated review (Playwright) actually play the game.
+- Capacitor gives a real APK/AAB (Play Store) and IPA from one codebase; native plugins (haptics, status bar, keep-awake, preferences) are available.
+- Godot 4 Mobile was the runner-up (native Vulkan, slightly better raw perf ceiling). It lost on: no in-container toolchain for us, weaker automated-play/review loop, and our content is 100 % procedural anyway, so an editor buys little.
+
+Performance discipline makes up for the WebView cost (see §11): very few draw calls, merged geometry, one shadow map, a single merged post pass, zero per-frame allocations, fixed-step sim.
+
+Libraries (keep it small):
+- `three` (r18x), `postprocessing` (pmndrs; merges effects into one pass), `@fontsource/*` for UI fonts (OFL), `@capacitor/core`, `@capacitor/android`, `@capacitor/haptics`, `@capacitor/preferences`, `@capacitor/screen-orientation`.
+- No physics engine. Fighters use our own kinematic/procedural system; debris uses a tiny custom rigid-body integrator (spheres/boxes vs floor and ring walls). This is cheaper and gives us full art control.
+- No UI framework. Plain DOM + CSS for UI/HUD (crisp at any DPI, cheap), a tiny reactive helper of our own.
+
+Build/deploy:
+- `npm run dev` (Vite), `npm run build` → `dist/`.
+- GitHub Actions: build web → deploy to GitHub Pages (web preview); build Android debug APK via Capacitor + Gradle → upload as workflow artifact (and attach to a GitHub Release on tags).
+- Landscape-only, fullscreen immersive, keep screen on.
+
+---
+
+## 3. Code architecture
+
+```
+src/
+  main.ts                 boot, loading screen, shader pre-compile, scene router
+  core/                   loop (fixed 60 Hz sim + interpolated render), time scale (hit-stop/slow-mo),
+                          input (touch joystick/buttons, keyboard, gamepad), audio (WebAudio synth), save, rng, events, pools
+  render/                 renderer setup, quality tiers, dynamic resolution, post stack, environment (PMREM),
+                          material library (shared hard-surface shader w/ damage), lights, camera rigs
+  bots/
+    data/                 manufacturers.ts, parts.ts (catalog), stats.ts
+    geo/                  hard-surface geometry kit (rounded box, bevel cyl, lathe, extrusions, greebles), part builders per manufacturer
+    rig.ts                joint hierarchy + proportions from parts
+    assemble.ts           BotBuild → Bot instance (meshes merged per part, hurtboxes, sockets)
+  anim/                   pose library, pose blender, two-bone IK, foot planting/stepping, spring-damper secondaries,
+                          hit-reaction physics, move definitions (attacks/taunts/emotes) as data
+  combat/                 Fighter (state machine), moves runtime, hitbox sweeps, damage model, detachment, match rules, AI
+  fx/                     GPU particle system (sparks, smoke, oil, confetti, debris chips), decals, screen FX, debris rigid bodies
+  scenes/                 arena, garage, worldmap, victory, stretcher, menu backdrop
+  ui/                     screens (title, home, garage, shop, map, cup bracket, pre-fight VS, HUD, pause, results), components, styles
+debug/                    window.__bb test API (see §13)
+```
+
+Conventions: no per-frame `new` in hot paths (reuse scratch vectors/quaternions), all tunables in typed constant tables, sim and render decoupled (sim state → render interpolation), deterministic sim with seeded RNG (helps AI tests and replays).
+
+---
+
+## 4. Bots: parts, manufacturers, stats
+
+### 4.1 Slots
+
+A bot is 6 slot choices. Paired slots are always symmetric (left and right use the same part).
+
+| Slot | Contains | Primary stats |
+|------|----------|---------------|
+| **Head** | sensors, optics, neck | Accuracy (crit chance), Reaction (AI/auto-block window), HP |
+| **Chest** | torso shell, shoulder mounts, reactor bay | HP (largest), Armor, Energy capacity |
+| **Core** | waist/pelvis, gyro, battery | Stability (knockdown/stagger resist), Energy regen, turn speed |
+| **Arms** | shoulders, upper arms, forearms | Punch speed, Reach, HP |
+| **Fists** | hands with articulated fingers + special device | Power, Special ability |
+| **Legs** | hips, thighs, shins, feet | Move speed, Dodge, Load capacity, Kick power |
+
+Bot **height** comes from the parts (legs + core + chest + head dimensions; ~1.9 m to 2.8 m). **Weight** is the sum of part masses (~250 kg to 900 kg). Heavier = hits harder and resists stagger, but slower and burns more energy.
+
+**Compatibility (keep it simple):** Legs have a `loadCapacity`. If total mass above the legs exceeds it, the build is "Overloaded": allowed, but −25 % move speed and the garage shows a warning. Two exotic parts (see catalog) need a matching manufacturer partner part ("requires VOLTA Core"). That's it.
+
+**Manufacturer set bonus:** 3+ parts from the same manufacturer gives a small bonus (listed per manufacturer); 6/6 gives the full bonus plus a unique livery.
+
+### 4.2 Manufacturers (5)
+
+Each has a clear design language so silhouettes are readable at a glance.
+
+| Maker | Focus | Design language | Palette | Set bonus |
+|-------|-------|-----------------|---------|-----------|
+| **KODIAK Heavy Industries** | Armor, raw power, mass | Slab armor, thick chamfers, exposed hydraulics, hazard stripes, rivets | Industrial yellow, gunmetal, black | +10 % armor, +stagger resist |
+| **ZEPHYR Motion** | Speed, dodge, combos | Slim, aerodynamic, swept fins, thin limbs, carbon fiber | White, cyan, carbon black | +8 % speed, faster dodge recovery |
+| **TALON Combat Systems** | Offense, crits, aggression | Angular, blade-like plates, forward-raked, mean visor | Crimson, black, brushed steel | +10 % crit chance |
+| **VOLTA Electrodynamics** | Energy, specials | Rounded capsules, glowing coils, transparent energy cells | Deep purple/navy, electric violet/teal emissives | +20 % energy regen |
+| **AEGIS Defense** | Balance, blocking, counters | Clean military, layered plates, shield geometry, panel lines | Olive/sand, orange accents, matte | Block chip damage −30 % |
+
+Each manufacturer makes one part per slot → **30 parts**. Plus 1 starter "Scrapyard" set (bolted-together look, rust, mismatched) for the player's first bot → **36 parts**. Each part has: id, maker, slot, name, tier (1–3), price, mass, HP, armor, and slot-specific stats, plus `geoSeed` for procedural variation.
+
+### 4.3 Fists and specials
+
+Fists have articulated fingers (thumb, index, middle, ring+pinky group; 2 segments each) so they can close into a fist, open, point, thumbs-up and **peace sign**. Each fist's special (Special button, costs energy, cooldown):
+
+| Fist | Special | Effect |
+|------|---------|--------|
+| Scrapyard | **Haymaker** | Big wind-up overhead, high damage |
+| KODIAK | **Piston Punch** | Hydraulic piston fires on impact: huge knockback + stagger |
+| ZEPHYR | **Jet Fist** | Wrist thrusters: dash 3 m forward into a punch |
+| TALON | **Buzzsaw** | Spinning knuckle blades: multi-hit + bleed (damage over time on hit part) |
+| VOLTA | **Tesla Knuckle** | Electric arc: stun 1.2 s, extra damage to Head |
+| AEGIS | **Bulwark Parry** | 0.4 s perfect-parry stance; on parry auto-counter for 2× damage |
+
+### 4.4 Derived fight stats
+
+`maxHP[part]`, `armor` (flat %), `power`, `speed` (walk m/s, attack speed mult), `reach`, `stability`, `energyMax`, `energyRegen`, `critChance`, `dodge` (i-frames length), `mass`. Single function `deriveStats(build)` → used by garage UI and combat.
+
+---
+
+## 5. Procedural models
+
+**Goal:** these must look like real game assets, not primitive soup.
+
+- **Hard-surface kit** (`bots/geo/kit.ts`): rounded/chamfered boxes (with bevel segments so speculars catch edges), beveled cylinders, capsules, lathe profiles, extruded 2D shapes with bevel (for plates, fins, visor shapes), tubes/cables along curves, pistons, bolts, vents/grilles, panel-line insets. All produce indexed BufferGeometry with good normals (smooth within bevels, sharp across hard edges).
+- **Per-part builder** per maker & slot, parameterized by `geoSeed` + dimensions. Layered construction: inner frame (dark metal, mechanical: pistons, cables, joints) + outer armor shells (painted) + accents (emissive strips, lights, decals).
+- **Material IDs in vertex attribute** (`aMat`: paint-primary, paint-secondary, bare metal, dark rubber/frame, emissive, glass/visor) so each part is **one merged mesh and one draw call** with one shared bot shader. Palette from maker livery (overridable later by player paint jobs).
+- **Joints** are visually real: ball/hinge joints with housings so limbs rotate convincingly with no visible gaps.
+- **Detail:** a shared tileable detail texture set generated at boot into a small atlas (procedural canvas/shader: panel lines, scratches, edge wear, grime, hex vents), sampled with triplanar or box mapping in the bot shader. Edge wear driven by a baked per-vertex curvature/edge attribute.
+- Every part has defined **sockets** (attach points) and **hurtbox capsules**.
+
+### 5.1 Bot shader (`render/materials/botMaterial.ts`)
+MeshStandardMaterial extended via `onBeforeCompile` (or a thin custom ShaderMaterial using three's PBR chunks):
+- Per-material-ID albedo/metalness/roughness from a small palette uniform array.
+- Procedural detail: panel lines, scratches, edge wear revealing bare metal, grime in cavities.
+- **Damage uniform per part (0..1)** + hit-point uniforms (last N hit positions in part space): dents (vertex displacement toward inside around hit points), scorch/darkening, scratches increase, cracks emitting orange-hot glow at high damage, flickering emissives when damaged.
+- Hit flash (white-orange fresnel pulse, 80 ms).
+- Rim light term for silhouette readability.
+
+---
+
+## 6. Rig and animation (top priority)
+
+### 6.1 Rig
+Rigid mechanical parts on an Object3D joint hierarchy (no skinning — robots are rigid and this makes detachment trivial):
+`root → pelvis(core) → spine → chest → neck → head`, `chest → clavicle.L/R → upperArm → forearm → hand → fingers`, `pelvis → thigh.L/R → shin → foot (→ toe)`.
+Segment lengths come from the part dimensions, so tall/short/wide bots all animate correctly.
+
+### 6.2 Animation system
+Layered, procedural, data-driven:
+1. **Pose library**: poses authored in code as joint rotations relative to a neutral fight stance, normalized so they work on any proportions (guard, jab extend, hook, uppercut, front kick, block, stagger, knockdown, taunts, victory poses, stretcher lying, peace sign hand, etc.).
+2. **Moves** as data: phases `anticipation → active → recovery`, each with key poses, durations, easing curves (custom cubic beziers / overshoot), root motion, hitbox source (`fist.R`, `foot.L`, ...), damage/knockback, cancel windows, sounds, FX cues.
+3. **Pose blender**: per-joint quaternion slerp with weights and per-body-region masks (upper body attack over lower body locomotion).
+4. **Locomotion**: velocity-driven procedural stepping. Feet are planted in world space; a step triggers when the foot drifts beyond a threshold from its ideal spot; steps are arcs with heel-lift, alternating feet, step rate scales with speed and mass. Two-bone IK places legs; pelvis bobs and sways with weight transfer; chest counter-rotates. **No foot sliding.**
+5. **Secondary motion**: spring-damper on head, antennae, cables, loose damaged parts; torso lean into acceleration; servo jitter at high damage.
+6. **Hit reactions**: impulses applied to a spring layer on spine/chest/head/arm joints in the hit direction (scaled by force/stability), plus root knockback with ground friction; big hits trigger stagger or knockdown moves blended with the physical layer. Head snaps, then springs back.
+7. **IK for attacks**: punch end-effector aims at the target's hurtbox (bounded), so hits visibly connect instead of whiffing past.
+8. **Timing feel**: hit-stop (60–120 ms by force, both fighters freeze, slight vibration of the victim), camera shake (trauma-based, Perlin), brief slow-mo on KO and on part detachment, haptics on phone.
+
+Anticipation must be visible but short (light jab 80 ms, heavy 250–350 ms), recovery leaves openings. Animations should be smooth at 60 fps and look weighty.
+
+---
+
+## 7. Combat
+
+### 7.1 Controls (mobile-first, landscape)
+- **Left thumb:** floating virtual joystick: move/strafe relative to opponent (always faces opponent; lock-on).
+- **Right thumb cluster:** `JAB` (big), `HEAVY` (hook/uppercut, direction-sensitive: hold stick forward = uppercut), `KICK`, `BLOCK` (hold), `SPECIAL` (energy ring around it), `DODGE` (swipe or button; i-frames, direction from stick).
+- Combos: Jab-Jab-Heavy, Jab-Kick, etc. via cancel windows. Input buffer 150 ms.
+- Keyboard: WASD move, J jab, K heavy, L kick, Space block, U special, Shift dodge. Gamepad support.
+
+### 7.2 Hitboxes
+- **Hurtboxes**: capsules per part, attached to joints (head, chest, core, upperArm/forearm L/R, thigh/shin L/R). Hit part = which capsule got hit.
+- **Hitboxes**: spheres on the striking fist/foot active during `active` phase; tested with **swept sphere vs capsule** from last-sim-frame position to current (no tunneling). One hit per target per move-activation.
+- **Body collision**: fighters' torso capsules push apart (mass-weighted) so they never interpenetrate. Ring is a circle/octagon boundary with soft push.
+- Blocking: if blocking and hit comes from the front ±70°, arms take reduced (chip) damage, attacker gets pushback; blocks drain energy.
+
+### 7.3 Damage model
+- Every part has HP. Damage = movePower × fighterPower × (1 − armor) × crit × random(0.9–1.1). Hits to a detached part's area go to the parent (chest).
+- Part damage state (0–1) drives visuals continuously; thresholds add effects: 40 % smoke wisps, 65 % sparks and flicker, 85 % heavy smoke, hot cracks, loose wobble.
+- **Detachment:** when a limb/head part is ≥ 70 % damaged and receives a hit with force ≥ threshold, roll `p = clamp((damage−0.7)/0.3, 0, 1) × forceFactor × 0.6`. On detach: part becomes debris rigid body with the hit impulse + spin, spark fountain + oil spray from the stump, slow-mo 0.4 s, camera punch-in, stump keeps sparking. Rare but possible; tuned so a typical fight sees 0–2 detachments.
+  - One arm lost: fights one-armed (moves using that arm are replaced by shoulder-check).
+  - One leg lost: drops to a hop/limp locomotion mode (slow, comedic, still dangerous).
+  - **Loss conditions**: both arms detached; both legs detached; head detached; **Chest destroyed** (Chest HP 0 → reactor overload: flicker, beeping 1 s, **explosion**, chest blows open, bot collapses). Core HP 0 → collapse KO.
+- **Time-out (90 s)**: winner is the one with the higher remaining total HP %. Draw → the player wins ties (keep it feel-good).
+
+### 7.4 Energy
+Energy bar regen over time; spent by Special, Block (per hit absorbed), Dodge. Low energy = slower attacks.
+
+### 7.5 AI
+Utility-based state machine: spacing (in/out of range), attack selection (weighted by range, opponent state, combo chances), blocking/dodging reactions with reaction-time from Head stats + difficulty, punishing whiffs, retreating when hurt, using specials smartly, targeting damaged parts at higher difficulty. Difficulty tiers per cup. Must look like it is fighting, not twitching: commit to plans for 0.5–1.5 s, add idle feints and stance shifts.
+
+### 7.6 Match flow
+Pre-fight intro (camera flyby, both bots walk in, name cards "VS") → "3, 2, 1, FIGHT!" → fight (90 s) → KO/decision → slow-mo final hit replay angle → **Victory scene** → **Stretcher scene** → Results (rewards, XP, parts won).
+
+---
+
+## 8. Scenes
+
+### 8.1 Arena
+Octagon ring with low walls and glowing LED edge strips; dark concrete/steel floor with roughness variation, painted center logo, scuffs; overhead truss with 4 spotlights (fake volumetric cones, additive), big screens with emissive content, crowd as instanced low-poly silhouettes with phone-light sparkles and wave animation in a vertex shader; haze via fog + gradient backdrop. One main shadow-casting light tightly fit to the ring. Each cup has an arena **theme variant** (colors, logo, backdrop).
+
+### 8.2 Victory scene
+In-arena, after KO: confetti + pyro jets + spotlight on winner, camera orbits low; winner plays a maker-specific victory pose (KODIAK chest pound, ZEPHYR backflip-lite spin, TALON blade-wipe, VOLTA arc-charge, AEGIS salute). Title card "VICTORY" / "DEFEAT" (from the player's view).
+
+### 8.3 Stretcher exit (signature gag)
+A sleek **floating futuristic stretcher** (hover pads with blue glow, small thrusters, bobbing) glides in pulled by two tiny drone medics. The loser lies on it **with all its current damage** (missing parts placed on the stretcher next to it; detached head lies on its side next to the body). As it floats off toward a glowing **"REPAIR BAY"** door, the loser's remaining hand pops up into a **peace sign** (or thumbs-up / little wave / finger-guns; random). If the head is detached, the head turns and winks/blinks its optics at the camera. A small caption pops: *"Relax. They're always fine."* (rotating gag captions). Camera tracks it, then cut to results.
+
+### 8.4 Garage (bot builder)
+Dark studio with a turntable, soft key + rim + floor reflection. Bot rotates (drag to rotate, pinch zoom). Slot tabs around the bot; selecting a slot zooms the camera to that slot. Part list as cards (maker logo color, tier stars, stat deltas green/red vs equipped, owned/price). Stats panel with radar chart: Power, Speed, Armor, Energy, Stability, Reach. Height & weight readout, overload warning, set bonus indicator. Live preview swaps part with a satisfying assembly animation (part flies in, clicks, sparks).
+
+### 8.5 World map and cups
+A stylized holographic globe (dark sphere with glowing continent dots/lines generated procedurally from a low-res land mask, atmosphere fresnel) the player can spin; cup locations are pins with glow. Cups (unlock in order, increasing difficulty and rewards):
+
+1. **Rust Belt Open** — Detroit (intro cup, 3 fights)
+2. **Neon Circuit** — Tokyo (3 fights)
+3. **Iron Canal Classic** — Rotterdam (4 fights)
+4. **Carnival of Steel** — Rio de Janeiro (4 fights)
+5. **Sandstorm Grand Prix** — Dubai (4 fights)
+6. **Glacier Crown** — Reykjavik (4 fights)
+7. **Orbital Championship** — Lunar Dome (final, 5 fights, boss bot)
+
+Cup screen shows a bracket; opponents are pre-built bots with names and personalities ("Grandma Gearbox", "Tin Lizzie", "Kilowatt Kid"...). Winning gives credits; winning a cup unlocks the next and awards a part. Losing a fight in a cup = cup lost, retry (no harsh penalty, just pay repairs? No: keep it free and positive).
+
+### 8.6 Menus / UI
+- Visual style: dark graphite glass panels, angled/clipped corners, thin accent lines, condensed bold display font (e.g. *Chakra Petch* / *Oxanium* / *Rajdhani*), numbers in a mono-ish font, maker accent colors, subtle scanline/noise texture. Big confident typography. Avoid backdrop-filter on low tier (expensive).
+- Motion: every element enters with staggered slide+fade (cubic-bezier .2,.8,.2,1), buttons have press depth + haptic tick + click sound, focus glow. Screen transitions with a diagonal wipe.
+- Screens: Title (bot idling in garage light, "TAP TO START"), Home hub (Play / Garage / Shop / World Map / Settings), Garage, Shop, World Map, Cup Bracket, Pre-fight VS screen, HUD, Pause, Results, Settings (quality tier, sound, haptics, show FPS).
+- **HUD**: top left/right: bot name, maker icons, total HP bar (segmented, with delayed "damage trail"), energy bar; **body damage silhouette** per fighter (head/chest/core/arms/legs, each colored green→yellow→red→flashing, X when detached); center top: timer. Combo counter and damage numbers pop near the target. Big hit text ("CRITICAL!", "PART DESTROYED!", "ARM OFF!"). Controls are semi-transparent, large, and react to press.
+
+---
+
+## 9. Progression and economy
+- Start with a full Scrapyard bot and 1,000 credits.
+- Fights pay 300–2,000 credits by cup tier (+bonus for detachments, flawless). Parts cost 400–6,000.
+- Save in Capacitor Preferences (localStorage on web). Versioned save schema.
+
+---
+
+## 10. Audio
+Procedural WebAudio, no external assets: impact thuds (filtered noise + low sine thump + metallic ringing via inharmonic partials), clanks, servo whines tied to joint velocity (quiet), footstep stomps scaled by mass, sparks crackle, explosion, crowd bed (filtered noise swells, cheers on big hits), UI clicks/whooshes, a simple driving synth music loop for menus and fights (built from a small sequencer). Master/music/SFX volume, ducking on big hits.
+
+---
+
+## 11. Performance budgets and tiers
+
+Targets: **60 fps on mid-range Android**, stable 30+ on low-end, < 300 MB RAM, cold start to title < 4 s.
+
+- Draw calls in fight: **< 120**. Each bot part is one merged mesh (≈ 15 draw calls per bot). Arena merged by material; crowd is 1–2 InstancedMeshes; all particles in 1–2 draw calls (instanced/points with shared atlas).
+- Triangles: bot ≤ 40 k, arena ≤ 80 k.
+- Lighting: 1 shadow-casting directional/spot (shadow map 2048 high / 1024 med / 512 low, tight frustum, updated every frame only around the fighters), + 2–3 non-shadow lights + PMREM env map from a procedurally built arena environment (computed once). No real-time GI.
+- Post: one `EffectPass` merging bloom (mip-chain, threshold on emissives), tonemapping (AgX or ACES), vignette, subtle chromatic aberration pulse on hits, color grade per arena; FXAA/SMAA on high only; MSAA off on mobile.
+- **Dynamic resolution**: render scale adapts (0.6–1.0 of device-pixel-ratio-capped size) to hold frame time; DPR capped at 2 (1.5 on medium).
+- Quality tiers Low/Medium/High auto-picked by GPU string + first-seconds benchmark, overridable in Settings.
+- Fixed 60 Hz sim, render interpolation, no allocations in hot loops, object pools, shader pre-compile at boot (`renderer.compile` on a scene with every material variant) to avoid in-fight hitches.
+
+---
+
+## 12. Milestones
+- **M1 Core**: scaffold, renderer/post/quality, arena, hard-surface kit, all part builders, rig, garage turntable preview.
+- **M2 Fight**: animation system, locomotion, moves, hitboxes, damage + visuals, detachment, AI, HUD, match flow, victory + stretcher.
+- **M3 Meta**: menus, garage UI, shop, world map, cups, saves, audio, settings.
+- **M4 Ship**: Capacitor Android, GitHub Actions APK + Pages preview, perf pass on device, polish.
+
+## 13. Testability (for automated review)
+- `?debug=1` shows FPS/draw calls/triangles overlay.
+- `window.__bb` API: `quickMatch(playerBuild?, enemyBuild?, opts)`, `setAutoPlay(true)` (player bot driven by AI), `getState()` (scene, timer, part HP per fighter, detached parts, fps), `goto(screen)`, `forceDetach(fighter, part)`, `setTimeScale(x)`, `skipTo('victory'|'stretcher')`.
+- URL params: `?scene=arena&autoplay=1&seed=123&quality=high`.
+- No console errors or warnings in a normal session.
