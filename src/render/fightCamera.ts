@@ -123,10 +123,10 @@ export class FightCamera {
       }
       case 'victory': {
         this.orbit += dt * 0.34;
-        const r = 3.6;
-        P.set(this.focus.x + Math.sin(this.orbit) * r, 0.95 + 0.35 * Math.sin(this.modeT * 0.5), this.focus.z + Math.cos(this.orbit) * r);
-        this.inside(P, 4.5);
-        L.set(this.focus.x, 1.55, this.focus.z);
+        const r = 4.9;
+        P.set(this.focus.x + Math.sin(this.orbit) * r, 1.05 + 0.3 * Math.sin(this.modeT * 0.5), this.focus.z + Math.cos(this.orbit) * r);
+        this.inside(P, 4.7);
+        L.set(this.focus.x, 1.25, this.focus.z);
         fovT = narrow ? 50 : 36;
         posRate = 3;
         lookRate = 4;
@@ -134,14 +134,13 @@ export class FightCamera {
       }
       case 'stretcher': {
         // side-on three-quarter, ahead of the stretcher, tracking it
-        const tx = this.travel.x;
-        const tz = this.travel.z;
-        const hh = lerp(1.2, 2.6, smoothstep(2.5, 6.5, Math.abs(this.focus.x)));
-        P.set(this.focus.x - tz * 4.3 - tx * 1.2, hh, this.focus.z + tx * 4.3 - tz * 1.2);
-        L.set(this.focus.x + tx * 0.7, 0.95, this.focus.z + tz * 0.7);
-        fovT = narrow ? 52 : 38;
-        posRate = 3;
-        lookRate = 5.5;
+        // stays inside the ring on the camera side, panning along with the stretcher
+        const fx = this.focus.x;
+        P.set(clamp(fx * 0.62, -3.2, 3.2), 1.55 + 0.25 * smoothstep(3, 7, Math.abs(fx)), 3.9);
+        L.set(fx * 0.92, 0.85 + 0.4 * smoothstep(4, 8, Math.abs(fx)), this.focus.z * 0.9);
+        fovT = narrow ? 54 : 40;
+        posRate = 2.6;
+        lookRate = 5;
         break;
       }
       case 'free':

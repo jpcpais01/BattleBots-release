@@ -77,8 +77,8 @@ export const HUD_CSS = /* css */ `
 .bb-card b{display:block;font-size:calc(var(--u)*4.4);font-weight:800;letter-spacing:.04em;text-transform:uppercase;line-height:1.05;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bb-card i{font-style:normal;font-size:calc(var(--u)*1.5);letter-spacing:.3em;opacity:.8}
 .bb-vstxt{font-size:calc(var(--u)*7);font-weight:800;font-style:italic;color:#ffd23a;text-shadow:0 0 22px rgba(255,190,40,.7),0 4px 0 rgba(0,0,0,.7);animation:bb-vs .7s cubic-bezier(.2,1.4,.4,1) .35s both}
-.bb-result{position:absolute;left:0;right:0;top:16%;text-align:center;opacity:0;pointer-events:none}
-.bb-result b{display:block;font-size:calc(var(--u)*11.5);font-weight:800;font-style:italic;letter-spacing:.08em;text-shadow:0 5px 0 rgba(0,0,0,.6),0 0 44px currentColor}
+.bb-result{position:absolute;left:0;right:0;top:14%;text-align:center;opacity:0;pointer-events:none}
+.bb-result b{display:block;font-size:calc(var(--u)*9);font-weight:800;font-style:italic;letter-spacing:.08em;text-shadow:0 5px 0 rgba(0,0,0,.6),0 0 44px currentColor}
 .bb-result i{display:block;font-style:normal;font-size:calc(var(--u)*2);letter-spacing:.4em;margin-top:.4em;opacity:.9;text-shadow:0 2px 0 rgba(0,0,0,.7)}
 .bb-result.win{color:#ffd23a}.bb-result.lose{color:#ff5a5a}
 .bb-result.in{animation:bb-res .9s cubic-bezier(.2,1.2,.3,1) forwards}

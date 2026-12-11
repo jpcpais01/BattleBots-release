@@ -220,6 +220,8 @@ export class FightHud {
   }
 
   showResult(win: boolean, sub: string): void {
+    for (const e of this.callEls) e.classList.remove('pop');
+    this.comboEl.classList.remove('pop');
     this.resultEl.className = `bb-result ${win ? 'win' : 'lose'} in`;
     this.resultEl.innerHTML = `<b>${win ? 'VICTORY' : 'DEFEAT'}</b><i>${escapeHtml(sub)}</i>`;
   }

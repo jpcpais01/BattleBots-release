@@ -7,6 +7,7 @@ import {
   CylinderGeometry,
   DoubleSide,
   Euler,
+  ExtrudeGeometry,
   Group,
   Matrix4,
   Mesh,
@@ -14,6 +15,7 @@ import {
   MeshStandardMaterial,
   PlaneGeometry,
   Quaternion,
+  Shape,
   SphereGeometry,
   SRGBColorSpace,
   TorusGeometry,
@@ -119,7 +121,7 @@ export class StretcherStage {
   private t = 0;
   private attached = false;
   private bodyOffset = new Vector3();
-  private slabTop = 0.13;
+  private slabTop = 0.2;
   private doorSide = 1;
   private doorPos = new Vector3();
   private start = new Vector3();
@@ -138,6 +140,11 @@ export class StretcherStage {
   private heading = 0;
   private fadeT = 0;
   private lastBlink = 0;
+  private measured = false;
+  private restOffset = 0;
+  private bodyFix = new Vector3();
+  private bodyFixApplied = new Vector3();
+  private bodyBase = new Vector3();
 
   constructor(private host: FightScene) {
     const scene = host.scene;
@@ -154,17 +161,42 @@ export class StretcherStage {
       parent.add(mesh);
       return mesh;
     };
-    // slab, side rails, nose, headrest, glowing plus emblem
-    box(1.5, 0.08, 3.3, slabMat, 0, 0.06, 0);
-    box(0.07, 0.12, 3.3, trimMat, 0.78, 0.1, 0);
-    box(0.07, 0.12, 3.3, trimMat, -0.78, 0.1, 0);
-    box(0.04, 0.04, 3.1, glowA, 0.78, 0.17, 0);
-    box(0.04, 0.04, 3.1, glowA, -0.78, 0.17, 0);
-    const nose = box(1.2, 0.08, 0.5, slabMat, 0, 0.05, 1.8);
-    nose.rotation.x = -0.12;
-    box(1.3, 0.1, 0.5, trimMat, 0, 0.14, 1.25);
-    box(0.5, 0.012, 0.12, glowB, 0, 0.112, -1.2);
-    box(0.12, 0.012, 0.5, glowB, 0, 0.112, -1.2);
+    // sleek rounded hull: bevelled slab, glowing under-rim, padded mattress, pillow, medical plus
+    const rr = (w: number, l: number, r: number): Shape => {
+      const sh = new Shape();
+      const x = -w / 2;
+      const y = -l / 2;
+      sh.moveTo(x + r, y);
+      sh.lineTo(x + w - r, y);
+      sh.quadraticCurveTo(x + w, y, x + w, y + r);
+      sh.lineTo(x + w, y + l - r * 2.2);
+      sh.quadraticCurveTo(x + w, y + l, x + w / 2, y + l + 0.28);
+      sh.quadraticCurveTo(x, y + l, x, y + l - r * 2.2);
+      sh.lineTo(x, y + r);
+      sh.quadraticCurveTo(x, y, x + r, y);
+      return sh;
+    };
+    const hullG = new ExtrudeGeometry(rr(1.5, 3.0, 0.34), { depth: 0.07, bevelEnabled: true, bevelSize: 0.035, bevelThickness: 0.03, bevelSegments: 3, curveSegments: 10 });
+    hullG.rotateX(-Math.PI / 2);
+    this.disposables.push(hullG);
+    const hull = new Mesh(hullG, trimMat);
+    hull.position.set(0, 0.02, 0);
+    this.stretcher.add(hull);
+    const rimG = new ExtrudeGeometry(rr(1.56, 3.06, 0.37), { depth: 0.02, bevelEnabled: false, curveSegments: 10 });
+    rimG.rotateX(-Math.PI / 2);
+    this.disposables.push(rimG);
+    const rim = new Mesh(rimG, glowA);
+    rim.position.set(0, 0.0, 0);
+    this.stretcher.add(rim);
+    const padG = new ExtrudeGeometry(rr(1.12, 2.5, 0.3), { depth: 0.05, bevelEnabled: true, bevelSize: 0.03, bevelThickness: 0.03, bevelSegments: 2, curveSegments: 8 });
+    padG.rotateX(-Math.PI / 2);
+    this.disposables.push(padG);
+    const matt = new Mesh(padG, slabMat);
+    matt.position.set(0, 0.125, -0.1);
+    this.stretcher.add(matt);
+    box(1.0, 0.1, 0.4, trimMat, 0, 0.2, 1.15);
+    box(0.5, 0.012, 0.12, glowB, 0.0, 0.22, -1.34);
+    box(0.12, 0.012, 0.5, glowB, 0.0, 0.22, -1.34);
     // hover pads (underside) and floor glow pools
     const tex = radialTexture();
     this.disposables.push(tex);
@@ -206,7 +238,7 @@ export class StretcherStage {
     // beam (tractor) used during the lift
     const bg = new CylinderGeometry(0.9, 0.9, 1, 20, 1, true);
     this.disposables.push(bg);
-    const bm = new MeshBasicMaterial({ color: new Color(0.3, 1.0, 2.0), transparent: true, opacity: 0.0, blending: AdditiveBlending, depthWrite: false, side: DoubleSide, toneMapped: false });
+    const bm = new MeshBasicMaterial({ color: new Color(0.15, 0.6, 1.4), transparent: true, opacity: 0.0, blending: AdditiveBlending, depthWrite: false, side: DoubleSide, toneMapped: false });
     this.disposables.push(bm);
     this.beam = new Mesh(bg, bm);
     this.beam.position.y = 0.5;
@@ -332,9 +364,9 @@ export class StretcherStage {
     this.door.position.copy(this.doorPos);
     this.door.rotation.y = this.doorSide > 0 ? -Math.PI / 2 : Math.PI / 2;
     // path
-    this.start.set(this.doorSide * 8.2, 1.8, this.bodyCenter.z * 0.5 + 2.4);
+    this.start.set(this.doorSide * 8.4, 1.6, -2.6);
     const perp = _v.set(-this.headDir.z, 0, this.headDir.x);
-    if (perp.x * this.doorSide < 0) perp.multiplyScalar(-1);
+    if (perp.z > 0) perp.multiplyScalar(-1); // arrive from the far side, away from the camera
     // hover alongside on the side facing the door
     this.hover.set(this.bodyCenter.x + perp.x * 1.7, 0.62, this.bodyCenter.z + perp.z * 1.7);
     this.caption = CAPTIONS[host.arena.bots.length ? (host.world.rng.int(0, CAPTIONS.length)) : 0];
@@ -367,6 +399,11 @@ export class StretcherStage {
     sfx('sfx:ui', { kind: 'whoosh' });
     loser.anim.rootY = 0;
     this.blinkBase = loser.detached.head ? 0.8 : 0;
+    this.measured = false;
+    this.restOffset = -this.bodyMinY;
+    this.rollFix = false;
+    this.fadeT = 0;
+    this.winkT = -1;
   }
 
   /** world transform helpers */
@@ -399,15 +436,21 @@ export class StretcherStage {
     if (t >= 1.7 && t < 3.2) {
       const lift = smoothstep(0, 1, clamp((t - 1.7) / 0.9, 0, 1));
       const slide = smoothstep(0, 1, clamp((t - 2.25) / 0.85, 0, 1));
-      bot.root.position.y = lift * (this.hover.y + this.slabTop + 0.04 - this.bodyMinY + 0.0) + Math.sin(t * 5) * 0.012 * lift;
-      this.fixLoserYaw(lift);
+      if (!this.measured && t > 2.45) {
+        // the on-the-back pose has settled: measure how far the lowest point sits below the root
+        _box.setFromObject(bot.root, true);
+        this.restOffset = bot.root.position.y - _box.min.y;
+        this.measured = true;
+      }
+      bot.root.position.y = lift * (this.hover.y + this.slabTop + 0.035 + this.restOffset) + Math.sin(t * 5) * 0.012 * lift;
+      bot.root.rotation.y = this.bodyYaw + Math.PI;
       const k = 1 - slide;
       this.setStretcher(
         lerp(this.bodyCenter.x, this.hover.x, k), this.hover.y + bob * 0.5, lerp(this.bodyCenter.z, this.hover.z, k), this.bodyYaw, 0, 0,
       );
       // beam
       const bmat = this.beam.material as MeshBasicMaterial;
-      bmat.opacity = 0.45 * Math.sin(clamp((t - 1.7) / 1.4, 0, 1) * Math.PI);
+      bmat.opacity = 0.2 * Math.sin(clamp((t - 1.7) / 1.4, 0, 1) * Math.PI);
       this.beam.position.set(this.bodyCenter.x, 0.45, this.bodyCenter.z);
       this.beam.scale.set(1.0, 1.0 + lift * 0.4, 1.0);
       if (this.fadeT <= 0) this.fadeT = 0;
@@ -468,6 +511,11 @@ export class StretcherStage {
         }
       }
     }
+    if (this.attached) {
+      const k = 1 - Math.exp(-3.2 * dt);
+      this.bodyFixApplied.lerp(this.bodyFix, k);
+      bot.root.position.copy(this.bodyBase).add(this.bodyFixApplied);
+    }
     // ---- ambient motion: pads pulse, flames flicker, rotors spin, drones lead the stretcher
     const pulse = 0.85 + 0.15 * Math.sin(t * 9);
     for (const g of this.glows) g.scale.setScalar(pulse);
@@ -475,12 +523,6 @@ export class StretcherStage {
     for (const r of this.rotors) r.rotation.y += dt * 38;
     this.updateDrones(t);
     this.updateWinner();
-  }
-
-  private fixLoserYaw(lift: number): void {
-    const bot = this.loser!.bot;
-    bot.root.rotation.y = this.loser!.yaw;
-    void lift;
   }
 
   private updateDrones(t: number): void {
@@ -523,7 +565,15 @@ export class StretcherStage {
     for (const sl of this.slots) s.attach(sl.holder);
     this.p0.copy(s.position);
     this.heading = this.bodyYaw;
-    // remember the body's local rest so tiny offsets ease out
+    // centre the body on the slab: the offset eases in over the first part of the flight (no pop)
+    _box.setFromObject(bot.root, true);
+    _box.getCenter(_v);
+    s.worldToLocal(_v);
+    _w.set(0, _box.min.y, 0);
+    s.worldToLocal(_w);
+    this.bodyBase.copy(bot.root.position);
+    this.bodyFix.set(-_v.x, this.slabTop + 0.03 - _w.y, -_v.z - 0.1);
+    this.bodyFixApplied.set(0, 0, 0);
     this.bodyOffset.copy(bot.root.position);
     // the slots snap to their exact positions
     for (const sl of this.slots) {
