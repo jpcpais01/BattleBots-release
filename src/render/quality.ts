@@ -28,20 +28,24 @@ export interface QualitySettings {
   maxScale: number;
   /** target frame time ms for the dynamic-res governor */
   targetMs: number;
+  /** tessellation scale for bots and arena geometry (1 = full) */
+  geoDetail: number;
+  /** which bot parts cast shadows: everything, or only the torso block (head, chest, core) */
+  shadowCasters: 'all' | 'torso';
 }
 
 export const QUALITY: Record<QualityTier, QualitySettings> = {
   low: {
     tier: 'low', dprCap: 1.25, shadowMap: 512, bloom: true, bloomLevels: 3, smaa: false, chroma: false,
-    crowd: 200, envSize: 128, texSize: 512, hdr: true, minScale: 0.6, maxScale: 1, targetMs: 20,
+    crowd: 110, envSize: 128, texSize: 512, hdr: true, minScale: 0.6, maxScale: 1, targetMs: 20, geoDetail: 0.5, shadowCasters: 'torso',
   },
   med: {
     tier: 'med', dprCap: 1.5, shadowMap: 1024, bloom: true, bloomLevels: 4, smaa: false, chroma: true,
-    crowd: 380, envSize: 192, texSize: 1024, hdr: true, minScale: 0.6, maxScale: 1, targetMs: 17.5,
+    crowd: 320, envSize: 192, texSize: 1024, hdr: true, minScale: 0.6, maxScale: 1, targetMs: 17.5, geoDetail: 0.78, shadowCasters: 'all',
   },
   high: {
     tier: 'high', dprCap: 2, shadowMap: 2048, bloom: true, bloomLevels: 5, smaa: true, chroma: true,
-    crowd: 600, envSize: 256, texSize: 1024, hdr: true, minScale: 0.7, maxScale: 1, targetMs: 17.5,
+    crowd: 600, envSize: 256, texSize: 1024, hdr: true, minScale: 0.7, maxScale: 1, targetMs: 17.5, geoDetail: 1, shadowCasters: 'all',
   },
 };
 

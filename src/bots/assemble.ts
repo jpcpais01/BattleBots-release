@@ -54,6 +54,12 @@ export interface AssembleOptions {
   seed?: number;
 }
 
+/** which slots cast shadows (low tier: torso block only, so the shadow pass is a handful of draws) */
+let shadowSlots: ReadonlySet<Slot> | null = null;
+export function setShadowCasters(mode: 'all' | 'torso'): void {
+  shadowSlots = mode === 'torso' ? new Set<Slot>(['head', 'chest', 'core']) : null;
+}
+
 export class Bot {
   readonly name: string;
   readonly build: BotBuild;
@@ -109,7 +115,7 @@ export class Bot {
     const mat = new BotMaterialHandle({ livery: liveryFor(part), seed: hashString(`${part.id}.${side}.${segment}`) % 9973, skinned });
     const mesh = skinned ? new SkinnedMesh(geo, mat.material) : new Mesh(geo, mat.material);
     mesh.name = `${slot}.${side}.${segment}`;
-    mesh.castShadow = !skinned;
+    mesh.castShadow = !skinned && (shadowSlots === null || shadowSlots.has(slot));
     mesh.receiveShadow = true;
     if (skinned) mesh.frustumCulled = false;
     joint.add(mesh);

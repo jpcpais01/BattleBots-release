@@ -24,6 +24,20 @@ import {
 } from 'three';
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 
+// ---- tier-dependent tessellation -----------------------------------------------------------------------------------------
+// One global knob scales every primitive's bevel segments / radial counts, so a low-end phone builds roughly half the
+// triangles of the same parts (set from the quality tier before anything is built; geometry is cached afterwards).
+let DETAIL = 1;
+export function setGeoDetail(k: number): void {
+  DETAIL = k;
+}
+export function geoDetail(): number {
+  return DETAIL;
+}
+const dseg = (n: number): number => (DETAIL >= 1 ? n : Math.max(1, Math.round(n * DETAIL)));
+const drad = (n: number): number => (DETAIL >= 1 ? n : Math.max(6, Math.round(n * DETAIL)));
+
+
 export type V3 = [number, number, number];
 export type V2 = [number, number];
 
@@ -99,6 +113,7 @@ export function rawBox(sx: number, sy: number, sz: number, edge = 0.25): Raw {
  * edge: 0 on flat faces, ramping to 1 at the apex of each bevel.
  */
 export function rawRoundedBox(sx: number, sy: number, sz: number, rad: number, seg = 2, edgeGain = 1): Raw {
+  seg = dseg(seg);
   const h: V3 = [sx / 2, sy / 2, sz / 2];
   const r = Math.min(rad, h[0] * 0.999, h[1] * 0.999, h[2] * 0.999);
   if (r < 1e-5) return rawBox(sx, sy, sz, 0.2);
@@ -254,6 +269,7 @@ export interface LP {
 
 /** Fillet the corners of a profile polyline: pts[k] = [r, y, filletRadius?]. Quadratic arcs. */
 export function roundProfile(pts: Array<[number, number, number?]>, defaultRad = 0, segs = 3): LP[] {
+  segs = dseg(segs);
   const out: LP[] = [];
   const n = pts.length;
   for (let k = 0; k < n; k++) {
@@ -300,6 +316,7 @@ export interface LatheOpts {
 
 /** Revolve a profile (r,y pairs, ordered bottom->top on the outer side) around Y. */
 export function rawLathe(profile: LP[], radial = 24, o: LatheOpts = {}): Raw {
+  radial = drad(radial);
   const out = newRaw();
   const np = profile.length;
   if (np < 2) return out;
@@ -430,6 +447,7 @@ export function rawCylinder(rTop: number, rBot: number, h: number, radial = 16, 
 
 /** Capsule along Y: `len` is the straight section; total height = len + 2r. */
 export function rawCapsule(r: number, len: number, radial = 14, rings = 5): Raw {
+  rings = dseg(rings);
   const prof: LP[] = [];
   for (let k = 0; k <= rings; k++) {
     const a = (k / rings) * HALF_PI; // 0 = pole
@@ -449,6 +467,7 @@ export function rawCapsule(r: number, len: number, radial = 14, rings = 5): Raw 
 }
 
 export function rawSphere(r: number, radial = 14, rings = 8): Raw {
+  rings = Math.max(4, dseg(rings));
   const prof: LP[] = [];
   for (let k = 0; k <= rings; k++) {
     const a = (k / rings) * Math.PI;
@@ -458,6 +477,8 @@ export function rawSphere(r: number, radial = 14, rings = 8): Raw {
 }
 
 export function rawTorus(R: number, r: number, radial = 20, tube = 8, arc = Math.PI * 2): Raw {
+  radial = drad(radial);
+  tube = Math.max(5, dseg(tube));
   const out = newRaw();
   const full = Math.abs(arc - Math.PI * 2) < 1e-6;
   const nj = full ? radial : radial + 1;
@@ -613,6 +634,7 @@ export function rawLoft(sections: Section[], o: { k?: number; capTop?: boolean; 
 
 /** Extruded, beveled plate from a 2D outline (XY plane), thickness along Z (centered). */
 export function rawExtrude(points: V2[], thick: number, bevel = 0.006, bevelSeg = 2, crease = 42, edgeGain = 1): Raw {
+  bevelSeg = dseg(bevelSeg);
   const shape = new Shape();
   shape.moveTo(points[0][0], points[0][1]);
   for (let k = 1; k < points.length; k++) shape.lineTo(points[k][0], points[k][1]);
@@ -627,7 +649,7 @@ export function rawExtrude(points: V2[], thick: number, bevel = 0.006, bevelSeg 
     bevelOffset: -bt,
     bevelSegments: bevelSeg,
     steps: 1,
-    curveSegments: 4,
+    curveSegments: dseg(4),
   });
   eg.translate(0, 0, -depth / 2);
   eg.deleteAttribute('uv');
@@ -672,6 +694,7 @@ export function weld(raw: Raw): Raw {
 
 /** Sweep a circle along a polyline (cable, pipe, hose). radius may vary along the path. */
 export function rawTube(path: V3[], radius: number | ((t: number) => number), radial = 8, caps = true): Raw {
+  radial = Math.max(5, dseg(radial));
   const out = newRaw();
   const n = path.length;
   const tangents: Vector3[] = [];

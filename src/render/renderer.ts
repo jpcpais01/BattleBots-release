@@ -8,6 +8,8 @@ import {
 } from 'three';
 import { bus } from '../core/events';
 import { param, paramBool, paramNum } from '../core/params';
+import { setShadowCasters } from '../bots/assemble';
+import { setGeoDetail } from '../bots/geo/kit';
 import { setBotLite } from './materials/botMaterial';
 import { createPostStack, type GradeConfig, type PostStack } from './post';
 import { detectTier, PerfGovernor, QUALITY, readGpuString, type QualitySettings, type QualityTier } from './quality';
@@ -133,6 +135,8 @@ export class GameRenderer {
   private applyShadowQuality(): void {
     this.renderer.shadowMap.enabled = this.quality.shadowMap > 0;
     setBotLite(this.quality.tier === 'low');
+    setGeoDetail(this.quality.geoDetail);
+    setShadowCasters(this.quality.shadowCasters);
   }
 
   /** Switch tier at runtime (settings screen / governor fallback). */
