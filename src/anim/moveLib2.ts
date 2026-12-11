@@ -40,15 +40,15 @@ add({
 
 /** falls: dir 1 = onto the back, -1 = onto the face. */
 function fall(id: string, dir: 1 | -1, lie: number, getup: boolean, ko: boolean): MoveDef {
-  const fz0 = dir === 1 ? 0.52 : -0.4;
-  const pitch = dir === 1 ? -1.42 : 1.38;
+  const fz0 = dir === 1 ? 0.84 : -0.62;
+  const pitch = dir === 1 ? -1.5 : 1.38;
   const pz = dir === 1 ? -0.45 : 0.4;
   const armsLie: SparsePose = dir === 1
     ? { ax0: 0.55, ay0: -0.45, az0: -0.15, aex0: 0.4, aey0: -0.6, ax1: 0.5, ay1: -0.5, az1: -0.2, aex1: 0.4, aey1: -0.6, hand0: 1, hand1: 1 }
     : { ax0: 0.5, ay0: -0.2, az0: 0.7, aex0: 0.5, aey0: 0.0, ax1: 0.55, ay1: -0.2, az1: 0.6, aex1: 0.5, aey1: 0.0, hand0: 1, hand1: 1 };
   const base: SparsePose = {
-    free: 1, look: 0, pPitch: pitch, pY: 0.06, pZ: pz, pYaw: 0, sYaw: 0, sPitch: 0, pDrop: 0, nPitch: dir === 1 ? -0.1 : -0.35,
-    fw0: 1, fw1: 1, fx0: 0.2, fx1: 0.2, fy0: 0.1, fy1: 0.08, fz0, fz1: fz0 - 0.05, fp0: 0.3, fp1: 0.3, fk0: 0.2, fk1: 0.2,
+    free: 1, look: 0, pPitch: pitch, pY: dir === 1 ? -0.1 : 0.06, pZ: pz, pYaw: 0, sYaw: 0, sPitch: 0, pDrop: 0, nPitch: dir === 1 ? -0.1 : -0.35,
+    fw0: 1, fw1: 1, fx0: 0.2, fx1: 0.2, fy0: 0.08, fy1: 0.06, fz0, fz1: fz0 - (dir === 1 ? 0.1 : 0.03), fp0: 0.3, fp1: 0.3, fk0: 0.2, fk1: 0.2,
     ...armsLie,
   };
   const segs: SegDef[] = [
@@ -56,8 +56,8 @@ function fall(id: string, dir: 1 | -1, lie: number, getup: boolean, ko: boolean)
       pPitch: dir === 1 ? -0.32 : 0.3, pDrop: 0.1, sPitch: dir === 1 ? -0.1 : 0.1, nPitch: dir === 1 ? -0.4 : 0.1, look: 0.4,
       ax0: 0.55, ay0: 0.05, az0: 0.05, aex0: 0.9, ax1: 0.55, ay1: 0.05, az1: 0.05, aex1: 0.9,
     }),
-    seg(REC, 0.44, E.in2, { ...base, pY: 0.12 }),
-    seg(REC, 0.16, E.back, { ...base, pPitch: pitch + (dir === 1 ? 0.07 : -0.07), pY: 0.07 }),
+    seg(REC, 0.44, E.in2, { ...base, pY: dir === 1 ? 0.06 : 0.12 }),
+    seg(REC, 0.16, E.back, { ...base, pPitch: pitch + (dir === 1 ? 0.07 : -0.07), pY: dir === 1 ? -0.04 : 0.07 }),
     seg(REC, lie, E.io2, { ...base, nPitch: base.nPitch + 0.05 }),
   ];
   if (getup) {
@@ -300,37 +300,29 @@ add({
   ],
 });
 
-// loser's pose on the stretcher: lying on the back, arms relaxed (the stretcher scene raises a hand)
-add({
-  id: 'lying', kind: 'misc', loop: true, freeBody: true, blendIn: 0.0,
-  segs: [
-    seg(REC, 0.4, E.lin, {
-      free: 1, look: 0, pPitch: -1.5708, pY: 0.05, pZ: 0, nPitch: -0.2, pDrop: 0, sPitch: 0, sYaw: 0, pYaw: 0,
-      fw0: 1, fw1: 1, fx0: 0.14, fx1: 0.14, fy0: 0.05, fy1: 0.05, fz0: 0.9, fz1: 0.88, fp0: 0.5, fp1: 0.5,
-      ax0: 0.3, ay0: -0.95, az0: -0.05, ax1: 0.3, ay1: -0.95, az1: -0.05, aex0: 0.2, aex1: 0.2, hand0: 5, hand1: 5,
-    }),
-  ],
-});
-
-// ---- stretcher gags: lying on the back, one hand pops up (peace / thumbs-up / wave / finger-guns) -------------------------
+// loser's pose on the stretcher: lying on the back, legs nearly straight, arms relaxed (the stretcher scene raises a hand)
 const LYING: SparsePose = {
-  free: 1, look: 0, pPitch: -1.5708, pY: 0.05, pZ: 0, nPitch: -0.2, pDrop: 0, sPitch: 0, sYaw: 0, pYaw: 0,
-  fw0: 1, fw1: 1, fx0: 0.14, fx1: 0.14, fy0: 0.05, fy1: 0.05, fz0: 0.9, fz1: 0.88, fp0: 0.5, fp1: 0.5,
+  // leg / pelvis values match the end pose of koBack so the hand-over from the fall is only an arm tweak
+  free: 1, look: 0, pPitch: -1.5, pY: -0.1, pZ: -0.45, nPitch: -0.2, pDrop: 0, sPitch: 0, sYaw: 0, pYaw: 0,
+  fw0: 1, fw1: 1, fx0: 0.2, fx1: 0.2, fy0: 0.08, fy1: 0.06, fz0: 0.84, fz1: 0.74, fp0: 0.3, fp1: 0.3, fk0: 0.2, fk1: 0.2,
   ax0: 0.3, ay0: -0.95, az0: -0.05, ax1: 0.3, ay1: -0.95, az1: -0.05, aex0: 0.2, aex1: 0.2, hand0: 5, hand1: 5,
 };
+add({ id: 'lying', kind: 'misc', loop: true, seamless: true, freeBody: true, blendIn: 0.0, segs: [seg(REC, 0.4, E.lin, LYING)] });
+
+// ---- stretcher gags: lying on the back, one hand pops up (peace / thumbs-up / wave / finger-guns) -------------------------
 for (const i of [0, 1] as const) {
   const up = (az: number, aex: number, hand: number, extra: SparsePose = {}): SparsePose => ({
     ...LYING, [`ax${i}`]: 0.3, [`ay${i}`]: 0.12, [`az${i}`]: az, [`aex${i}`]: aex, [`aey${i}`]: -0.3, [`hand${i}`]: hand, [`awp${i}`]: -0.2, ...extra,
   });
   const raise = (hand: number): SegDef => seg(REC, 0.45, E.back, up(0.95, 0.35, hand));
-  add({ id: `lyingPeace${i}`, kind: 'misc', loop: true, freeBody: true, blendIn: 0.25, segs: [raise(4), seg(REC, 0.6, E.io2, up(0.97, 0.45, 4)), seg(REC, 0.6, E.io2, up(0.95, 0.3, 4))] });
-  add({ id: `lyingThumb${i}`, kind: 'misc', loop: true, freeBody: true, blendIn: 0.25, segs: [raise(3), seg(REC, 0.5, E.io2, up(0.97, 0.4, 3)), seg(REC, 0.5, E.io2, up(0.94, 0.3, 3))] });
+  add({ id: `lyingPeace${i}`, kind: 'misc', loop: true, seamless: true, freeBody: true, blendIn: 0.25, segs: [raise(4), seg(REC, 0.6, E.io2, up(0.97, 0.45, 4)), seg(REC, 0.6, E.io2, up(0.95, 0.3, 4))] });
+  add({ id: `lyingThumb${i}`, kind: 'misc', loop: true, seamless: true, freeBody: true, blendIn: 0.25, segs: [raise(3), seg(REC, 0.5, E.io2, up(0.97, 0.4, 3)), seg(REC, 0.5, E.io2, up(0.94, 0.3, 3))] });
   add({
-    id: `lyingWave${i}`, kind: 'misc', loop: true, freeBody: true, blendIn: 0.25,
+    id: `lyingWave${i}`, kind: 'misc', loop: true, seamless: true, freeBody: true, blendIn: 0.25,
     segs: [raise(1), seg(REC, 0.22, E.io2, up(0.9, 0.9, 1, { [`awr${i}`]: 0.5 })), seg(REC, 0.22, E.io2, up(0.9, 0.2, 1, { [`awr${i}`]: -0.5 })), seg(REC, 0.22, E.io2, up(0.9, 0.9, 1, { [`awr${i}`]: 0.5 })), seg(REC, 0.22, E.io2, up(0.9, 0.2, 1, { [`awr${i}`]: -0.5 }))],
   });
   add({
-    id: `lyingGuns${i}`, kind: 'misc', loop: true, freeBody: true, blendIn: 0.25,
+    id: `lyingGuns${i}`, kind: 'misc', loop: true, seamless: true, freeBody: true, blendIn: 0.25,
     segs: [raise(2), seg(REC, 0.55, E.io2, up(0.97, 0.45, 2)), seg(REC, 0.06, E.snap, up(1.0, 0.45, 2, { [`awp${i}`]: -0.7 })), seg(REC, 0.4, E.io2, up(0.97, 0.45, 2)), seg(REC, 0.5, E.io2, up(0.97, 0.45, 2))],
   });
 }

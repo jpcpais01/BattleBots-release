@@ -95,6 +95,8 @@ export interface MoveDef {
   /** timeline pauses after this segment index while the hold input is down (block) */
   holdAfter?: number;
   loop?: boolean;
+  /** looping move whose first key equals its last pose (no snap back to the guard pose at the loop seam) */
+  seamless?: boolean;
   /** crossfade from the current pose (seconds) */
   blendIn?: number;
   energy?: number;
@@ -177,7 +179,7 @@ export function compileMove(def: MoveDef): CompiledMove {
   chans.forEach((c, ti) => {
     trackOff[ti] = keyT.length;
     keyT.push(0);
-    keyV.push(startPose[c] ?? GUARD[c]);
+    keyV.push(def.seamless ? (segCh[segs.length - 1].get(c) ?? GUARD[c]) : (startPose[c] ?? GUARD[c]));
     keyE.push(0);
     segs.forEach((s, si) => {
       keyT.push(segEnd[si]);

@@ -341,7 +341,7 @@ export class AIController {
         best = t;
       }
     };
-    test('head', o.detached.head ? 0 : o.partFrac('head') * 1.0);
+    test('head', o.detached.head ? 0 : o.partFrac('head') * 0.85);
     test('arms', Math.max(o.detached.armL || o.hp.armL <= 0 ? 0 : o.partFrac('armL'), o.detached.armR || o.hp.armR <= 0 ? 0 : o.partFrac('armR')) * 0.95);
     test('chest', o.partFrac('chest') * 0.9);
     test('core', o.partFrac('core'));

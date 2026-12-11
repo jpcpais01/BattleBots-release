@@ -56,7 +56,7 @@ export class ReactionSprings {
    * armIdx = which arm spring set (0 lead / 1 rear) when part = 'arm'; lat = off-center factor (-1..1) twisting the part.
    */
   hit(part: HitPart, dx: number, dy: number, dz: number, force: number, armIdx = 0, lat = 0): void {
-    const f = force * this.gain;
+    const f = force * this.gain * 1.3;
     const v = this.v;
     switch (part) {
       case 'head':

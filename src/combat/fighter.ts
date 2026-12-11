@@ -600,7 +600,7 @@ export class Fighter {
     if (d.id === 'dodgeBack' || d.id === 'dodgeL' || d.id === 'dodgeR' || d.id === 'dodgeSlip') this.energy = Math.max(0, this.energy - TUNE.dodgeCost);
     if (d.energy !== undefined) this.energy = Math.max(0, this.energy - d.energy);
     if (d.cooldown !== undefined && d.kind === 'special') this.specialCd = d.cooldown;
-    this.aimFlip = d.kind === 'strike' && !d.id.startsWith('kick') && this.rng.chance(0.45);
+    this.aimFlip = d.kind === 'strike' && !d.id.startsWith('kick') && this.rng.chance(0.6);
   }
 
   // ---- locomotion -----------------------------------------------------------------------------------
@@ -705,9 +705,10 @@ export class Fighter {
     this.poise = this.poiseMax * 0.6;
   }
 
-  enterKO(front: boolean): void {
+  enterKO(_front: boolean): void {
     this.state = 'ko';
-    this.runner.start(front ? MOVES.koFront : MOVES.koBack, 1);
+    // a knocked-out bot always ends up on its back: the stretcher stage lays it out supine
+    this.runner.start(MOVES.koBack, 1);
     this.runner.holdInput = true;
     this.buf.length = 0;
   }

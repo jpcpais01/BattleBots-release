@@ -3,7 +3,7 @@ export const TUNE = {
   /** global damage multiplier on top of move damage x fighter power */
   dmgScale: 1.25,
   /** heads are protected by the helmet: more HP, less damage */
-  headHpMul: 1.7,
+  headHpMul: 2.0,
   headDmgMul: 0.85,
   /** neck bolts hold: scales the detach chance of the head */
   headDetachMul: 0.7,

@@ -137,7 +137,7 @@ export class FightCamera {
         // stays inside the ring on the camera side, panning along with the stretcher
         const fx = this.focus.x;
         P.set(clamp(fx * 0.62, -3.2, 3.2), 1.55 + 0.25 * smoothstep(3, 7, Math.abs(fx)), 3.9);
-        L.set(fx * 0.92, 0.85 + 0.4 * smoothstep(4, 8, Math.abs(fx)), this.focus.z * 0.9);
+        L.set(fx * 0.92, 0.85 + 1.15 * smoothstep(4, 8, Math.abs(fx)), this.focus.z * 0.9);
         fovT = narrow ? 54 : 40;
         posRate = 2.6;
         lookRate = 5;

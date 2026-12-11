@@ -378,7 +378,7 @@ export class Animator {
     } else {
       let target = Infinity;
       let maxY = Infinity;
-      const Lb = L * 0.95;
+      const Lb = L * 0.965;
       const Lm = L * 0.985;
       for (let i = 0; i < 2; i++) {
         if (!this.legPresent[i] || this.footPoseW[i] > 0.5) continue;

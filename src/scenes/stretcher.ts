@@ -369,7 +369,8 @@ export class StretcherStage {
     if (perp.z > 0) perp.multiplyScalar(-1); // arrive from the far side, away from the camera
     // hover alongside on the side facing the door
     this.hover.set(this.bodyCenter.x + perp.x * 1.7, 0.62, this.bodyCenter.z + perp.z * 1.7);
-    this.caption = CAPTIONS[host.arena.bots.length ? (host.world.rng.int(0, CAPTIONS.length)) : 0];
+    const rc = host.world.rng;
+    this.caption = rc.chance(0.5) ? CAPTIONS[0] : CAPTIONS[rc.int(0, CAPTIONS.length)];
     this.headPart = null;
     this.slots = [];
     // parts: collect and plan their slots on the slab
@@ -572,7 +573,7 @@ export class StretcherStage {
     _w.set(0, _box.min.y, 0);
     s.worldToLocal(_w);
     this.bodyBase.copy(bot.root.position);
-    this.bodyFix.set(-_v.x, this.slabTop + 0.03 - _w.y, -_v.z - 0.1);
+    this.bodyFix.set(-_v.x, this.slabTop - 0.1 - _w.y, -_v.z - 0.1);
     this.bodyFixApplied.set(0, 0, 0);
     this.bodyOffset.copy(bot.root.position);
     // the slots snap to their exact positions
