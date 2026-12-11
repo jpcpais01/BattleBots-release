@@ -732,9 +732,9 @@ export class FightScene implements GameScene {
           if (r < dt * 9) P.smoke(cx, cy + 0.05, cz, 1, 0.3, 1.5, 1.1, 0.12);
           if (r < dt * 2.2) P.sparks(cx, cy, cz, 0, 0.8, 0, 3, 2.4);
         } else if (frac >= 0.65) {
-          if (r < dt * 2.2) P.sparks(cx, cy, cz, 0, 0.6, 0, 3, 2.1);
-          if (r < dt * 3) P.smoke(cx, cy, cz, 1, 0.22, 1.0, 0.7, 0.2);
-        } else if (r < dt * 2.4) P.smoke(cx, cy + 0.04, cz, 1, 0.18, 0.9, 0.55, 0.28);
+          if (r < dt * 3.4) P.sparks(cx, cy, cz, 0, 0.6, 0, 3, 2.1);
+          if (r < dt * 5.5) P.smoke(cx, cy, cz, 1, 0.28, 1.1, 0.75, 0.22);
+        } else if (r < dt * 4.6) P.smoke(cx, cy + 0.04, cz, 1, 0.24, 1.1, 0.6, 0.3);
       }
     }
     for (let i = this.stumps.length - 1; i >= 0; i--) {

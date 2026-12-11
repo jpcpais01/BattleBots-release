@@ -253,9 +253,11 @@ if ( bbI == 2 ) {
 }
 
 // ---- wear: edge chipping + scratches reveal bare metal
-float chip = smoothstep( 0.58, 1.05, edgePos * ( 0.5 + 1.1 * grainV ) + ( d1.g - 0.35 ) * 0.14 );
-float scrM = smoothstep( 0.5, 0.88, d1.g ) * ( 0.1 + uDamage * 0.9 );
-float wearMask = clamp( chip + scrM * 0.8, 0.0, 1.0 ) * wearAmt;
+// visual damage rises fast at first (a bot at 40% already looks beaten up) and saturates toward 100%
+float dv = pow( clamp( uDamage, 0.0, 1.0 ), 0.62 );
+float chip = smoothstep( 0.58 - 0.26 * dv, 1.05 - 0.2 * dv, edgePos * ( 0.5 + 1.1 * grainV ) + ( d1.g - 0.35 ) * 0.14 );
+float scrM = smoothstep( 0.5 - 0.12 * dv, 0.88 - 0.1 * dv, d1.g ) * ( 0.1 + dv * 0.9 );
+float wearMask = clamp( chip + scrM * 0.8, 0.0, 1.0 ) * clamp( wearAmt + dv * 0.5, 0.0, 1.0 );
 if ( bbI <= 3 ) {
   base = mix( base, uPalC[ 2 ] * 0.92, wearMask );
   myMetal = mix( myMetal, 1.0, wearMask );
@@ -293,16 +295,16 @@ if ( bbI <= 3 ) {
 }
 
 // ---- damage visuals (part wide)
-float dmg = uDamage;
+float dmg = dv;
 float dentSum = 0.0;
 float scorch = 0.0;
 float heat = 0.0;
 if ( dmg > 0.001 || uHitCount > 0.5 ) {
   // soot / paint loss spreads with damage
   float sootN = smoothstep( 0.3, 0.8, d1b.r * 0.55 + d1.r * 0.45 + edgePos * 0.3 );
-  float soot = clamp( dmg * ( 0.2 + 0.85 * sootN ) * 1.1, 0.0, 1.0 );
+  float soot = clamp( dmg * ( 0.28 + 0.9 * sootN ) * 1.15, 0.0, 1.0 );
   if ( bbI <= 3 ) {
-    base = mix( base, vec3( 0.025, 0.023, 0.022 ), soot * 0.78 );
+    base = mix( base, vec3( 0.025, 0.023, 0.022 ), soot * 0.86 );
     myRough = mix( myRough, 0.88, soot * 0.7 );
     myMetal = mix( myMetal, 0.35, soot * 0.4 );
   }
@@ -324,8 +326,8 @@ if ( dmg > 0.001 || uHitCount > 0.5 ) {
     float regN = d1.r * 0.5 + d1b.r * 0.5 + ( e1.g - 0.5 ) * 0.2;
     float thr = 1.12 - dmg * 0.72;
     float region = max( smoothstep( thr, thr + 0.1, regN ), clamp( scorch * 1.4, 0.0, 1.0 ) );
-    float crack = e1c.r * region * smoothstep( 0.22, 0.5, max( dmg, scorch * 0.8 ) );
-    float hotT = smoothstep( 0.68, 0.98, dmg );
+    float crack = e1c.r * region * smoothstep( 0.2, 0.46, max( dmg, scorch * 0.8 ) );
+    float hotT = smoothstep( 0.68, 0.98, uDamage );
     float flick = 0.7 + 0.3 * sin( uTime * 11.0 + bbP.x * 17.0 + bbP.z * 13.0 ) * sin( uTime * 7.3 + bbP.y * 19.0 );
     if ( bbI <= 3 ) {
       base = mix( base, vec3( 0.01 ), crack * 0.8 );
@@ -502,7 +504,7 @@ export class BotMaterialHandle {
     this.hitHead = (this.hitHead + 1) % HIT_MAX;
     this.hitN = Math.min(HIT_MAX, this.hitN + 1);
     this.uHitP.value[i].set(p.x, p.y, p.z, radius);
-    const sev = 0.35 + 0.65 * this.damage;
+    const sev = 0.5 + 0.5 * Math.pow(this.damage, 0.62);
     this.uHitS.value[i].set(strength * 0.032, Math.min(1, strength * sev * 0.9), strength, i);
     this.uHitCount.value = this.hitN;
     this.flash = 1;
