@@ -272,7 +272,11 @@ export class AIController {
         const r = this.rng.next();
         const pd = DIFFICULTY.pDodge[d] * this.style.dodge;
         const pb = DIFFICULTY.pBlock[d] * this.style.guard;
-        if (r < pd && this.dodgeCd <= 0 && f.energy > 16) {
+        const parryReady = f.specialId() === 'parry' && f.specialCd <= 0 && f.energy >= 52;
+        if (parryReady && this.rng.chance(Math.min(0.9, 0.25 + DIFFICULTY.pSpecial[d] * 0.85))) {
+          // Bulwark Parry is a reactive special: fire it into the incoming strike
+          inp.pressSpecial = true;
+        } else if (r < pd && this.dodgeCd <= 0 && f.energy > 16) {
           this.dodgeCd = 1.0;
           const wide = o.runner.cm?.id === 'hook' || o.runner.cm?.id === 'haymaker' || o.runner.cm?.id === 'roundhouse';
           inp.pressDodge = true;
@@ -324,7 +328,7 @@ export class AIController {
     w.weave = 0.35;
     // bait: a quick step-in / step-out that draws a guard or a dodge, then the real string (D2+)
     if (d >= 1 && dist < pr + 1.5 && dist > pr - 0.2) w.feint = 0.08 + 0.07 * d;
-    const ready = f.specialCd <= 0 && f.energy >= 52 && f.specialId() !== null;
+    const ready = f.specialCd <= 0 && f.energy >= 52 && f.specialId() !== null && f.specialId() !== 'parry';
     if (ready) w.special = DIFFICULTY.pSpecial[d] * st.special * (o.state === 'stun' || o.state === 'stagger' || o.state === 'zapped' || o.recovering ? 2.4 : o.blocking ? 1.1 : 0.45);
     if (f.oneLegged) w.rush *= 0.7;
     // pick

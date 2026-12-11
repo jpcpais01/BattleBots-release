@@ -13,9 +13,9 @@ export const TUNE = {
   headDetachMul: 0.35,
   /** qualifying hits (part >= 70% damaged, forceful) a part must take before a detach roll is allowed */
   headQualHits: 2,
-  limbQualHits: 1,
+  limbQualHits: 2,
   /** limbs come off more readily than the head, so arms / legs KOs can happen */
-  limbDetachMul: 1.3,
+  limbDetachMul: 0.65,
   /** inner apothem of the ring walls (m) */
   ringApothem: 4.9,
   matchSeconds: 90,
@@ -31,7 +31,9 @@ export const TUNE = {
   poiseDelay: 1.4,
   /** detach: hit force needed and chance cap */
   detachForce: 0.45,
-  detachChance: 0.32,
+  detachChance: 0.3,
+  /** a part already at 0 HP (frac 1) is very likely to come off on the next solid hit */
+  deadPartDetachMul: 2.6,
   /** energy */
   dodgeCost: 12,
   specialCost: 45,
@@ -62,4 +64,6 @@ export const DIFFICULTY = {
   spacingNoise: [0.55, 0.4, 0.28, 0.18, 0.1],
   /** damage multiplier for the AI side (assist at low tiers, bite at the top) */
   dmgMul: [0.9, 1.05, 1.08, 1.12, 1.18],
+  /** global damage on both sides per tier: easy fights end by KO instead of dragging to a 90 s decision */
+  tierDmg: [2.3, 1.7, 1.3, 1.15, 1.05],
 };

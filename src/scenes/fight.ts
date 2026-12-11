@@ -136,6 +136,7 @@ export class FightScene implements GameScene {
       f.walkTo = null;
     }
     fb.dmgMul = DIFFICULTY.dmgMul[this.difficulty - 1];
+    this.world.tierDmg = DIFFICULTY.tierDmg[this.difficulty - 1];
     this.ai[1] = new AIController(fb, this.difficulty, this.rng.fork('ai1'));
     if (this.autoplay) this.ai[0] = new AIController(fa, clamp(this.difficulty + 0, 1, 5), this.rng.fork('ai0'));
     this.world.sink = {

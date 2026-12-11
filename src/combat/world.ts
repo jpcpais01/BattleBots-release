@@ -56,6 +56,8 @@ const WALL_N: Array<[number, number]> = Array.from({ length: 8 }, (_, k) => [Mat
 export class World {
   readonly f: [Fighter, Fighter];
   sink: WorldSink = {};
+  /** global damage multiplier of the difficulty tier */
+  tierDmg = 1;
   rng: Rng;
   /** match clock (s), only runs while live */
   time = 0;
@@ -375,7 +377,7 @@ export class World {
     const crit = rng.chance(a.stats.critChance * (h.multi ? 0.2 : 1));
     let counter = false;
     if (d.state === 'move' && d.runner.phase === 0 && (d.runner.cm?.def.kind === 'strike' || d.runner.cm?.def.kind === 'special')) counter = true;
-    let dmg = h.dmg * pw * TUNE.dmgScale * rng.range(0.9, 1.1) * (crit ? TUNE.critMul : 1) * (1 - d.stats.armor) * a.dmgMul;
+    let dmg = h.dmg * pw * TUNE.dmgScale * rng.range(0.9, 1.1) * (crit ? TUNE.critMul : 1) * (1 - d.stats.armor) * a.dmgMul * this.tierDmg;
     if (w.part === 'head') dmg *= (h.headBonus ?? 1) * TUNE.headDmgMul;
     else if (w.part === 'legL' || w.part === 'legR') dmg *= TUNE.legDmgMul;
     if (counter) dmg *= 1.2;
@@ -435,7 +437,7 @@ export class World {
       // the head's neck bolts need several solid hits before a roll is even allowed
       const q = (d.qualHits[part] = (d.qualHits[part] ?? 0) + 1);
       if (q >= (part === 'head' ? TUNE.headQualHits : TUNE.limbQualHits)) {
-        const p = clamp((frac - 0.7) / 0.3, 0, 1) * clamp(h.force / 0.9, 0.3, 1.4) * TUNE.detachChance * (part === 'head' ? TUNE.headDetachMul : TUNE.limbDetachMul) * (crit ? 1.25 : 1);
+        const p = clamp((frac - 0.7) / 0.3, 0, 1) * clamp(h.force / 0.9, 0.3, 1.4) * TUNE.detachChance * (part === 'head' ? TUNE.headDetachMul : TUNE.limbDetachMul) * (crit ? 1.25 : 1) * (frac >= 0.999 ? TUNE.deadPartDetachMul : 1);
         if (rng.chance(p)) detached = true;
       }
     }

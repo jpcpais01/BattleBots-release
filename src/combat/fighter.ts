@@ -665,8 +665,8 @@ export class Fighter {
     this.state = 'move';
     if (d.id === 'dodgeBack' || d.id === 'dodgeL' || d.id === 'dodgeR' || d.id === 'dodgeSlip') this.energy = Math.max(0, this.energy - TUNE.dodgeCost);
     if (d.energy !== undefined) this.energy = Math.max(0, this.energy - d.energy);
-    if (d.cooldown !== undefined && d.kind === 'special') this.specialCd = d.cooldown;
-    if (d.kind === 'special') this.specialUses++;
+    if (d.cooldown !== undefined && (d.kind === 'special' || d.id === 'parry')) this.specialCd = d.cooldown;
+    if (d.kind === 'special' || d.id === 'parry') this.specialUses++;
     else if (d.kind === 'dodge') this.dodges++;
     this.aimFlip = d.kind === 'strike' && !d.id.startsWith('kick') && this.rng.chance(0.6);
   }

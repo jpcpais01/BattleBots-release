@@ -41,7 +41,7 @@ for (const [a, b] of pairs) {
       if (st.outcome || st.time > 91) break;
     }
     const f = st.fighters;
-    const det = f[0].detached.length + f[1].detached.length;
+    const det = [...f[0].detached, ...f[1].detached].filter((k) => !k.startsWith('fist')).length;
     rows.push({ a, b, s, method: st.outcome?.method ?? 'none', winner: st.outcome?.winner, time: st.outcome?.time ?? st.time, det, hits: st.hits, hp: [f[0].hpPct, f[1].hpPct], gone: [f[0].detached.join('+'), f[1].detached.join('+')], parts: [f[0].hp, f[1].hp], combo: [f[0].maxCombo, f[1].maxCombo], sp: [f[0].specials, f[1].specials], dodges: [f[0].dodges, f[1].dodges] });
     console.log(JSON.stringify(rows[rows.length - 1]));
   }
