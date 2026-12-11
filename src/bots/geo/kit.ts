@@ -416,12 +416,14 @@ function orientToNormals(raw: Raw): void {
 export function rawCylinder(rTop: number, rBot: number, h: number, radial = 16, bevel = 0, bevelSeg = 2, o: LatheOpts & { capTop?: boolean; capBot?: boolean } = {}): Raw {
   const hh = h / 2;
   const pts: Array<[number, number, number?]> = [];
-  const capBot = o.capBot ?? true;
-  const capTop = o.capTop ?? true;
+  const capBot = (o.capBot ?? true) && rBot > 1e-4;
+  const capTop = (o.capTop ?? true) && rTop > 1e-4;
+  const cone = rTop <= 1e-4 || rBot <= 1e-4; // apex has no bevel (degenerate segments)
+  const bv = cone ? 0 : bevel;
   if (capBot) pts.push([0, -hh]);
-  pts.push([rBot, -hh, bevel], [rTop, hh, bevel]);
+  pts.push([rBot, -hh, bv], [rTop, hh, bv]);
   if (capTop) pts.push([0, hh]);
-  const prof = roundProfile(pts, bevel, bevelSeg + 1);
+  const prof = roundProfile(pts, bv, bevelSeg + 1);
   // cap fan centers need sharp normals: handled by crease split in lathe
   return rawLathe(prof, radial, o);
 }
