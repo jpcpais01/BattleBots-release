@@ -252,14 +252,29 @@ if ( bbI == 2 ) {
   }
 }
 
+// ---- damage locality: a broad field around the recent hit points (damage tells where the fight happened, not a uniform skin)
+float loc = 0.0;
+if ( uHitCount > 0.5 ) {
+  for ( int i = 0; i < HIT_N; i ++ ) {
+    if ( i >= int( uHitCount ) ) break;
+    vec3 ld = bbP - uHitP[ i ].xyz;
+    float lr = uHitP[ i ].w;
+    loc += exp( - dot( ld, ld ) / ( lr * lr * 16.0 ) ) * ( 0.55 + 0.45 * min( 1.0, uHitS[ i ].y * 1.4 ) );
+  }
+  loc = clamp( loc, 0.0, 1.0 );
+}
+// a heavily damaged part is battered all over, but still worst where it was hit
+float spread = smoothstep( 0.55, 1.0, uDamage );
+float locW = clamp( loc + spread * 0.55, 0.0, 1.0 );
+
 // ---- wear: edge chipping + scratches reveal bare metal
 // visual damage rises fast at first (a bot at 40% already looks beaten up) and saturates toward 100%
 float dv = pow( clamp( uDamage, 0.0, 1.0 ), 0.62 );
 float chip = smoothstep( 0.58 - 0.26 * dv, 1.05 - 0.2 * dv, edgePos * ( 0.5 + 1.1 * grainV ) + ( d1.g - 0.35 ) * 0.14 );
-float scrM = smoothstep( 0.5 - 0.12 * dv, 0.88 - 0.1 * dv, d1.g ) * ( 0.1 + dv * 0.9 );
-float wearMask = clamp( chip + scrM * 0.8, 0.0, 1.0 ) * clamp( wearAmt + dv * 0.5, 0.0, 1.0 );
+float scrM = smoothstep( 0.5 - 0.12 * dv, 0.88 - 0.1 * dv, d1.g ) * ( 0.1 + dv * 0.9 ) * mix( 0.25, 1.0, locW );
+float wearMask = clamp( chip * mix( 0.45, 1.0, locW ) + scrM * 0.8, 0.0, 1.0 ) * clamp( wearAmt + dv * 0.5 * locW, 0.0, 1.0 );
 if ( bbI <= 3 ) {
-  base = mix( base, uPalC[ 2 ] * 0.92, wearMask );
+  base = mix( base, uPalC[ 2 ] * 0.7, wearMask );
   myMetal = mix( myMetal, 1.0, wearMask );
   myRough = mix( myRough, 0.34 + grainV * 0.16, wearMask );
 }
@@ -302,7 +317,7 @@ float heat = 0.0;
 if ( dmg > 0.001 || uHitCount > 0.5 ) {
   // soot / paint loss spreads with damage
   float sootN = smoothstep( 0.3, 0.8, d1b.r * 0.55 + d1.r * 0.45 + edgePos * 0.3 );
-  float soot = clamp( dmg * ( 0.28 + 0.9 * sootN ) * 1.15, 0.0, 1.0 );
+  float soot = clamp( dmg * ( 0.28 + 0.9 * sootN ) * 1.15, 0.0, 1.0 ) * mix( 0.12, 1.0, locW );
   if ( bbI <= 3 ) {
     base = mix( base, vec3( 0.025, 0.023, 0.022 ), soot * 0.86 );
     myRough = mix( myRough, 0.88, soot * 0.7 );
@@ -326,12 +341,12 @@ if ( dmg > 0.001 || uHitCount > 0.5 ) {
     float regN = d1.r * 0.5 + d1b.r * 0.5 + ( e1.g - 0.5 ) * 0.2;
     float thr = 1.12 - dmg * 0.72;
     float region = max( smoothstep( thr, thr + 0.1, regN ), clamp( scorch * 1.4, 0.0, 1.0 ) );
-    float crack = e1c.r * region * smoothstep( 0.2, 0.46, max( dmg, scorch * 0.8 ) );
-    float hotT = smoothstep( 0.68, 0.98, uDamage );
+    float crack = e1c.r * region * smoothstep( 0.2, 0.46, max( dmg, scorch * 0.8 ) ) * clamp( loc * 1.5 + spread * 0.5, 0.0, 1.0 );
+    float hotT = smoothstep( 0.82, 1.0, uDamage );
     float flick = 0.7 + 0.3 * sin( uTime * 11.0 + bbP.x * 17.0 + bbP.z * 13.0 ) * sin( uTime * 7.3 + bbP.y * 19.0 );
     if ( bbI <= 3 ) {
       base = mix( base, vec3( 0.01 ), crack * 0.8 );
-      myEmissive += vec3( 1.0, 0.36, 0.07 ) * crack * hotT * 2.0 * flick;
+      myEmissive += vec3( 1.0, 0.36, 0.07 ) * crack * hotT * 1.5 * flick * clamp( loc * 1.8 + 0.1, 0.0, 1.0 );
       bumpH -= crack * 0.7;
     }
   }
