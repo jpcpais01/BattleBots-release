@@ -36,6 +36,15 @@ export function initBotMaterials(): DetailTextures {
   return detailTex;
 }
 
+/** Low tier: skip the derivative bump + two extra detail fetches (phones with weak GPUs). */
+let liteMode = false;
+const liveHandles = new Set<{ applyLite(): void }>();
+export function setBotLite(on: boolean): void {
+  if (liteMode === on) return;
+  liteMode = on;
+  for (const h of liveHandles) h.applyLite();
+}
+
 export function setBotTime(t: number): void {
   botGlobals.uTime.value = t;
 }
@@ -170,8 +179,13 @@ vec3 bbP = vA.xyz;
 vec3 bbN = normalize( vB.xyz );
 vec2 bbUV = bbBoxUV( bbP + uSeed, bbN ) * uLiv.z;
 vec4 d1 = texture2D( uDetail, bbUV * 1.15 );
+#ifdef BOT_LITE
+vec4 d1b = d1.brga;
+vec4 e1 = d1.agbr;
+#else
 vec4 d1b = texture2D( uDetail, bbUV.yx * 0.37 + 0.31 );
 vec4 e1 = texture2D( uDetail2, bbUV * 2.3 );
+#endif
 float edgeV = vA.w;
 float edgePos = max( edgeV, 0.0 );
 float cav = max( -edgeV, 0.0 );
@@ -359,7 +373,9 @@ const FRAG_NORMAL = /* glsl */ `
     normal = nV;
   }
 #endif
+#ifndef BOT_LITE
   normal = bbBump( - vViewPosition, normal, bumpH, 0.5 );
+#endif
 }
 `;
 
@@ -424,10 +440,22 @@ export class BotMaterialHandle {
     const skinned = !!opts.skinned;
     const m = new MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0 });
     m.name = 'BotMaterial';
-    if (skinned) m.defines = { BOT_SKINNED: '' };
-    m.customProgramCacheKey = (): string => CACHE_KEY + (skinned ? '-skin' : '');
+    m.defines = {};
+    if (skinned) m.defines.BOT_SKINNED = '';
+    if (liteMode) m.defines.BOT_LITE = '';
+    m.customProgramCacheKey = (): string => CACHE_KEY + (skinned ? '-skin' : '') + (m.defines && 'BOT_LITE' in m.defines ? '-lite' : '');
+    liveHandles.add(this);
     m.onBeforeCompile = (shader): void => this.patch(shader);
     this.material = m;
+  }
+
+  /** re-evaluate the quality define (called when the tier changes at runtime) */
+  applyLite(): void {
+    const m = this.material;
+    m.defines = m.defines ?? {};
+    if (liteMode) m.defines.BOT_LITE = '';
+    else delete m.defines.BOT_LITE;
+    m.needsUpdate = true;
   }
 
   private patch(shader: WebGLProgramParametersWithUniforms): void {
@@ -501,6 +529,7 @@ export class BotMaterialHandle {
   }
 
   dispose(): void {
+    liveHandles.delete(this);
     this.material.dispose();
   }
 }

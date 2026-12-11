@@ -4,7 +4,10 @@
 //
 //   node tools/shots.mjs                 # everything
 //   node tools/shots.mjs garage arena    # subsets: garage | arena | damage | all
+//   node tools/shots.mjs one <name> "<query>" [w h]     # single shot, e.g. "scene=arena&theme=neon&a=talon&b=volta"
+//   PRE="window.__bb.detach('arms','L',1)" FRAMES=40 node tools/shots.mjs one x "scene=arena"   # run JS first, then N frames
 //   SHOTS_PORT=5199 node tools/shots.mjs
+//   Software GL (SwiftShader) is slow (2-4 fps): FPS in the JSON is not representative, draw calls / triangles are.
 import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
