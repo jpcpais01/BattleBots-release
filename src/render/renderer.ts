@@ -23,6 +23,8 @@ export interface FrameStats {
   /** draw calls of the visible scene pass only (what DESIGN §11 budgets: < 120) */
   sceneCalls: number;
   sceneTriangles: number;
+  /** triangles rendered into the shadow map */
+  shadowTriangles: number;
   geometries: number;
   textures: number;
   programs: number;
@@ -42,7 +44,7 @@ export class GameRenderer {
   governor: PerfGovernor;
   post: PostStack;
   stats: FrameStats = {
-    fps: 0, frameMs: 0, calls: 0, triangles: 0, shadowCalls: 0, sceneCalls: 0, sceneTriangles: 0,
+    fps: 0, frameMs: 0, calls: 0, triangles: 0, shadowCalls: 0, sceneCalls: 0, sceneTriangles: 0, shadowTriangles: 0,
     geometries: 0, textures: 0, programs: 0,
   };
 
@@ -55,6 +57,7 @@ export class GameRenderer {
   private fpsAcc = 0;
   private fpsN = 0;
   private shadowCallsAcc = 0;
+  private shadowTrisAcc = 0;
   private overlay: HTMLElement | null = null;
   private overlayT = 0;
 
@@ -103,8 +106,10 @@ export class GameRenderer {
     const origShadow = sm.render.bind(sm);
     sm.render = (lights, s, c): void => {
       const c0 = renderer.info.render.calls;
+      const t0 = renderer.info.render.triangles;
       origShadow(lights, s, c);
       this.shadowCallsAcc = renderer.info.render.calls - c0;
+      this.shadowTrisAcc = renderer.info.render.triangles - t0;
     };
 
     // scene-pass counters (shadow + scene inside RenderPass)
@@ -114,7 +119,8 @@ export class GameRenderer {
       origRP(r, inB, outB, dt, mask);
       this.stats.shadowCalls = this.shadowCallsAcc;
       this.stats.sceneCalls = renderer.info.render.calls - this.shadowCallsAcc;
-      this.stats.sceneTriangles = renderer.info.render.triangles;
+      this.stats.sceneTriangles = renderer.info.render.triangles - this.shadowTrisAcc;
+      this.stats.shadowTriangles = this.shadowTrisAcc;
     };
 
     if (paramBool('debug', false)) this.createOverlay(parent);
@@ -255,7 +261,7 @@ export class GameRenderer {
     this.overlay!.textContent =
       `FPS ${s.fps.toFixed(0).padStart(3)}   ${s.frameMs.toFixed(1)} ms\n` +
       `calls ${s.sceneCalls} scene + ${s.shadowCalls} shadow  (${s.calls} total)\n` +
-      `tris  ${(s.sceneTriangles / 1000).toFixed(1)}k scene  (${(s.triangles / 1000).toFixed(1)}k total)\n` +
+      `tris  ${(s.sceneTriangles / 1000).toFixed(1)}k scene + ${(s.shadowTriangles / 1000).toFixed(1)}k shadow\n` +
       `geo ${s.geometries}  tex ${s.textures}  prog ${s.programs}\n` +
       `tier ${this.quality.tier}  scale ${this.governor.scale.toFixed(2)}  dpr ${this.pixelRatio.toFixed(2)}\n` +
       `${this.cssW}x${this.cssH}  ${this.gpu.slice(0, 38)}`;

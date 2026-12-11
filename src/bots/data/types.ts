@@ -25,6 +25,8 @@ export interface Livery {
   rust: number;
   /** emissive HDR multiplier */
   glow: number;
+  /** procedural detail frequency multiplier (1 = bot scale; <1 = coarser, for architecture) */
+  detailScale?: number;
 }
 
 export interface Manufacturer {

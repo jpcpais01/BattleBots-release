@@ -54,7 +54,7 @@ interface PaletteUniforms {
 const paletteCache = new Map<string, PaletteUniforms>();
 
 function liveryKey(l: Livery): string {
-  return [l.primary, l.secondary, l.metal, l.dark, l.emissive, l.emissive2, l.glass, l.paintRough, l.paintMetal, l.secRough, l.secMetal, l.rust, l.glow].join('|');
+  return [l.primary, l.secondary, l.metal, l.dark, l.emissive, l.emissive2, l.glass, l.paintRough, l.paintMetal, l.secRough, l.secMetal, l.rust, l.glow, l.detailScale ?? 1].join('|');
 }
 
 function paletteFor(l: Livery): PaletteUniforms {
@@ -77,7 +77,7 @@ function paletteFor(l: Livery): PaletteUniforms {
       new Vector4(0, 0, 0, 0),
       new Vector4(0, 0, 0, 0),
     ]),
-    uLiv: new Uniform(new Vector4(l.rust, l.glow, 0, 0)),
+    uLiv: new Uniform(new Vector4(l.rust, l.glow, l.detailScale ?? 1, 0)),
   };
   paletteCache.set(key, p);
   return p;
@@ -168,7 +168,7 @@ int bbI = int( bbId );
 float bbVar = floor( ( bbCode - bbId - 0.05 ) / 0.15 + 0.5 );
 vec3 bbP = vA.xyz;
 vec3 bbN = normalize( vB.xyz );
-vec2 bbUV = bbBoxUV( bbP + uSeed, bbN );
+vec2 bbUV = bbBoxUV( bbP + uSeed, bbN ) * uLiv.z;
 vec4 d1 = texture2D( uDetail, bbUV * 1.15 );
 vec4 d1b = texture2D( uDetail, bbUV.yx * 0.37 + 0.31 );
 vec4 e1 = texture2D( uDetail2, bbUV * 2.3 );
@@ -292,16 +292,6 @@ if ( dmg > 0.001 || uHitCount > 0.5 ) {
     myRough = mix( myRough, 0.88, soot * 0.7 );
     myMetal = mix( myMetal, 0.35, soot * 0.4 );
   }
-  // cracks: thin dark lines first, hot glow at high damage
-  float crackVis = smoothstep( 0.9 - dmg * 1.15, 1.02 - dmg * 0.6, d1b.r * 0.55 + e1.a * 0.55 );
-  float crack = e1.r * crackVis * smoothstep( 0.25, 0.55, dmg );
-  float hotT = smoothstep( 0.62, 0.95, dmg );
-  float flick = 0.7 + 0.3 * sin( uTime * 11.0 + bbP.x * 17.0 + bbP.z * 13.0 ) * sin( uTime * 7.3 + bbP.y * 19.0 );
-  if ( bbI <= 3 ) {
-    base = mix( base, vec3( 0.01 ), crack * 0.85 );
-    myEmissive += vec3( 1.0, 0.36, 0.07 ) * crack * hotT * 3.2 * flick;
-    bumpH -= crack * 0.8;
-  }
   // per hit: dent (done in normal stage), scorch, heat
   for ( int i = 0; i < HIT_N; i ++ ) {
     if ( i >= int( uHitCount ) ) break;
@@ -314,6 +304,21 @@ if ( dmg > 0.001 || uHitCount > 0.5 ) {
     heat += uHitS[ i ].z * qs;
   }
   scorch = clamp( scorch, 0.0, 1.0 );
+  // cracks: only in regions (grows with damage) and around hits; dark lines first, hot glow when nearly destroyed
+  {
+    vec4 e1c = texture2D( uDetail2, bbUV * 0.85 + 0.17 );
+    float regN = d1.r * 0.5 + d1b.r * 0.5 + ( e1.g - 0.5 ) * 0.2;
+    float thr = 1.12 - dmg * 0.72;
+    float region = max( smoothstep( thr, thr + 0.1, regN ), clamp( scorch * 1.4, 0.0, 1.0 ) );
+    float crack = e1c.r * region * smoothstep( 0.22, 0.5, max( dmg, scorch * 0.8 ) );
+    float hotT = smoothstep( 0.68, 0.98, dmg );
+    float flick = 0.7 + 0.3 * sin( uTime * 11.0 + bbP.x * 17.0 + bbP.z * 13.0 ) * sin( uTime * 7.3 + bbP.y * 19.0 );
+    if ( bbI <= 3 ) {
+      base = mix( base, vec3( 0.01 ), crack * 0.8 );
+      myEmissive += vec3( 1.0, 0.36, 0.07 ) * crack * hotT * 2.0 * flick;
+      bumpH -= crack * 0.7;
+    }
+  }
   if ( bbI <= 3 ) {
     float sc = scorch * ( 0.55 + 0.45 * d1b.r );
     base = mix( base, vec3( 0.018, 0.016, 0.015 ), sc * 0.9 );

@@ -29,6 +29,13 @@ async function boot(): Promise<void> {
   const gl = new GameRenderer(app, placeholderScene, placeholderCam);
   await nextFrame();
 
+  // canvas-drawn text (arena screens) needs the UI font loaded up front
+  if (document.fonts) {
+    await Promise.race([
+      Promise.all([document.fonts.load('800 40px Oxanium'), document.fonts.load('600 24px Oxanium')]),
+      new Promise((r) => setTimeout(r, 1500)),
+    ]).catch(() => undefined);
+  }
   progress(0.2, 'FORGING MATERIALS');
   await nextFrame();
   initBotMaterials();

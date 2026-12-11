@@ -33,15 +33,15 @@ export interface QualitySettings {
 export const QUALITY: Record<QualityTier, QualitySettings> = {
   low: {
     tier: 'low', dprCap: 1.25, shadowMap: 512, bloom: true, bloomLevels: 3, smaa: false, chroma: false,
-    crowd: 220, envSize: 128, texSize: 512, hdr: true, minScale: 0.6, maxScale: 1, targetMs: 20,
+    crowd: 200, envSize: 128, texSize: 512, hdr: true, minScale: 0.6, maxScale: 1, targetMs: 20,
   },
   med: {
     tier: 'med', dprCap: 1.5, shadowMap: 1024, bloom: true, bloomLevels: 4, smaa: false, chroma: true,
-    crowd: 420, envSize: 192, texSize: 1024, hdr: true, minScale: 0.6, maxScale: 1, targetMs: 17.5,
+    crowd: 380, envSize: 192, texSize: 1024, hdr: true, minScale: 0.6, maxScale: 1, targetMs: 17.5,
   },
   high: {
     tier: 'high', dprCap: 2, shadowMap: 2048, bloom: true, bloomLevels: 5, smaa: true, chroma: true,
-    crowd: 720, envSize: 256, texSize: 1024, hdr: true, minScale: 0.7, maxScale: 1, targetMs: 17.5,
+    crowd: 600, envSize: 256, texSize: 1024, hdr: true, minScale: 0.7, maxScale: 1, targetMs: 17.5,
   },
 };
 

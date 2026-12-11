@@ -15,7 +15,7 @@ const HP = Math.PI / 2;
 function coil(g: Geo, y0: number, y1: number, R: number, n: number, r = 0.0105, p: [number, number, number] = [0, 0, 0]): void {
   for (let k = 0; k < n; k++) {
     const y = y0 + ((y1 - y0) * k) / Math.max(1, n - 1);
-    g.torus(R, r, { p: [p[0], p[1] + y, p[2]], r: [HP, 0, 0], m: E, radial: 16, tube: 5 });
+    g.torus(R, r, { p: [p[0], p[1] + y, p[2]], r: [HP, 0, 0], m: E, radial: 12, tube: 4 });
   }
 }
 
@@ -23,7 +23,7 @@ export function head(part: PartDef<'head'>): BuiltPart {
   const { height: h, width: w, depth: d, neck } = part.dims;
   const g = new Geo();
   g.capsule(0.04, neck + 0.02, { p: [0, -neck / 2 + 0.02, 0], m: D, v: Var.A, radial: 10, rings: 3 });
-  g.torus(0.05, 0.012, { p: [0, -neck * 0.2, 0], r: [HP, 0, 0], m: E, radial: 14, tube: 5 });
+  g.torus(0.05, 0.012, { p: [0, -neck * 0.2, 0], r: [HP, 0, 0], m: E, radial: 12, tube: 4 });
   // rounded dome skull
   g.loft([
     { y: 0.0, w: w * 0.62, d: d * 0.62, r: 0.04 },
@@ -41,13 +41,13 @@ export function head(part: PartDef<'head'>): BuiltPart {
   g.box([w * 0.34, 0.008, 0.012], { p: [0, h * 0.13, d * 0.495], m: E }, 0.1);
   // floating halo ring behind the head (support spokes + emissive inner band)
   const HR = w * 0.62;
-  g.torus(HR, 0.014, { p: [0, h * 0.58, -d * 0.2], r: [HP * 0.92, 0, 0], m: M, v: Var.A, radial: 28, tube: 6 });
-  g.torus(HR - 0.014, 0.008, { p: [0, h * 0.58, -d * 0.2], r: [HP * 0.92, 0, 0], m: E, radial: 28, tube: 5 });
+  g.torus(HR, 0.014, { p: [0, h * 0.58, -d * 0.2], r: [HP * 0.92, 0, 0], m: M, v: Var.A, radial: 22, tube: 5 });
+  g.torus(HR - 0.014, 0.008, { p: [0, h * 0.58, -d * 0.2], r: [HP * 0.92, 0, 0], m: E, radial: 22, tube: 4 });
   g.both((gg, s) => {
     gg.capsule(0.015, 0.1, { p: [s * w * 0.46, h * 0.56, -d * 0.1], r: [0, 0, HP * 0.2 * s - HP * 0.0], m: M, radial: 6, rings: 2 });
     // ear coil pods
     gg.capsule(0.034, 0.06, { p: [s * (w * 0.52), h * 0.46, 0], m: S, radial: 10, rings: 3 });
-    gg.torus(0.04, 0.008, { p: [s * (w * 0.52), h * 0.46, 0], r: [0, HP, 0], m: E, radial: 12, tube: 5 });
+    gg.torus(0.04, 0.008, { p: [s * (w * 0.52), h * 0.46, 0], r: [0, HP, 0], m: E, radial: 12, tube: 4 });
   });
   // crown electrode
   g.capsule(0.012, 0.07, { p: [0, h * 1.03, -d * 0.04], m: M, radial: 6, rings: 2 });
@@ -76,23 +76,23 @@ export function chest(part: PartDef<'chest'>): BuiltPart {
   // central energy window: metal bezel, glass cell, glowing core column, charge ladder
   g.cyl(w * 0.27, w * 0.27, 0.06, 24, 0.008, { p: [0, h * 0.56, d * 0.455], r: [HP * 0.92, 0, 0], m: M, v: Var.A, bevelSeg: 1 });
   g.cyl(w * 0.215, w * 0.215, 0.08, 24, 0.004, { p: [0, h * 0.56, d * 0.455], r: [HP * 0.92, 0, 0], m: D, e: -0.5 });
-  g.capsule(w * 0.15, h * 0.2, { p: [0, h * 0.56, d * 0.44], m: GL, v: Var.A, radial: 16, rings: 5 });
+  g.capsule(w * 0.15, h * 0.2, { p: [0, h * 0.56, d * 0.44], m: GL, v: Var.A, radial: 12, rings: 4 });
   g.capsule(w * 0.045, h * 0.28, { p: [0, h * 0.56, d * 0.435], m: E, v: Var.A, radial: 10, rings: 3 });
-  g.torus(w * 0.24, 0.012, { p: [0, h * 0.56, d * 0.445], r: [-0.25, 0, 0], m: E, radial: 28, tube: 5 });
+  g.torus(w * 0.24, 0.012, { p: [0, h * 0.56, d * 0.445], r: [-0.25, 0, 0], m: E, radial: 22, tube: 4 });
   // side energy cells (visible tubes in brackets)
   g.both((gg, s) => {
     gg.capsule(0.045, h * 0.36, { p: [s * w * 0.405, h * 0.52, d * 0.3], r: [0, 0, 0], m: GL, v: Var.A, radial: 12, rings: 4 });
     for (const y of [0.3, 0.76]) gg.cyl(0.058, 0.058, 0.03, 12, 0.005, { p: [s * w * 0.405, h * y, d * 0.3], m: M, v: Var.A });
     // shoulder pod: socket sphere + coil ring
     gg.sphere(0.13, { p: [s * (shoulderX - 0.04), shoulderY, 0], m: S, radial: 14, rings: 7 });
-    gg.torus(0.135, 0.013, { p: [s * (shoulderX - 0.04), shoulderY, 0], r: [0, HP, 0], m: E, radial: 20, tube: 5 });
-    gg.torus(0.135, 0.013, { p: [s * (shoulderX - 0.04), shoulderY, 0], r: [HP * 0.4, HP, 0], m: M, v: Var.A, radial: 20, tube: 5 });
+    gg.torus(0.135, 0.013, { p: [s * (shoulderX - 0.04), shoulderY, 0], r: [0, HP, 0], m: E, radial: 14, tube: 4 });
+    gg.torus(0.135, 0.013, { p: [s * (shoulderX - 0.04), shoulderY, 0], r: [HP * 0.4, HP, 0], m: M, v: Var.A, radial: 14, tube: 4 });
     // collar yoke linking shoulder pod and drum
     gg.capsule(0.05, shoulderX - w * 0.44, { p: [s * (w * 0.44 + (shoulderX - w * 0.44) * 0.5), shoulderY + 0.02, 0], r: [0, 0, HP], m: P, radial: 12, rings: 3 });
   });
   // neck dock
   g.cyl(0.085, 0.11, 0.07, 16, 0.006, { p: [0, neckY - 0.015, 0], m: D, v: Var.A });
-  g.torus(0.09, 0.012, { p: [0, neckY + 0.02, 0], r: [HP, 0, 0], m: E, radial: 18, tube: 5 });
+  g.torus(0.09, 0.012, { p: [0, neckY + 0.02, 0], r: [HP, 0, 0], m: E, radial: 14, tube: 4 });
   g.cyl(0.11, 0.13, 0.05, 16, 0, { p: [0, 0.012, 0], m: M, v: Var.A });
   return { segments: { chest: g.toGeometry() }, sockets: { reactor: [0, h * 0.56, d * 0.5], neck: [0, neckY, 0] } };
 }
@@ -121,7 +121,7 @@ export function core(part: PartDef<'core'>): BuiltPart {
   g.sphere(0.09, { p: [0, h, 0], m: S, radial: 12, rings: 6 });
   g.both((gg, s) => {
     gg.sphere(0.095, { p: [s * hipX, -hipDrop, 0], m: S, radial: 12, rings: 6 });
-    gg.torus(0.1, 0.011, { p: [s * hipX, -hipDrop, 0], r: [0, HP, 0], m: E, radial: 16, tube: 5 });
+    gg.torus(0.1, 0.011, { p: [s * hipX, -hipDrop, 0], r: [0, HP, 0], m: E, radial: 12, tube: 4 });
     gg.capsule(0.05, hipX * 0.5, { p: [s * hipX * 0.5, -ph * 0.28, 0], r: [0, 0, HP], m: P, radial: 10, rings: 3 });
   });
   g.cbox([pw * 0.4, ph * 0.7, 0.07], 0.02, { p: [0, 0, -pd * 0.5], m: D, v: Var.A });
@@ -132,7 +132,7 @@ export function arms(part: PartDef<'arms'>): BuiltPart {
   const { upper, fore, rU, rF } = part.dims;
   const u = new Geo();
   u.sphere(0.1, { p: [0, 0, 0], m: D, v: Var.A, radial: 12, rings: 6 });
-  u.capsule(rU * 1.12, upper * 0.62, { p: [0, -upper * 0.5, 0], m: P, radial: 16, rings: 5 });
+  u.capsule(rU * 1.12, upper * 0.62, { p: [0, -upper * 0.5, 0], m: P, radial: 12, rings: 4 });
   coil(u, -upper * 0.82, -upper * 0.18, rU * 1.2, 5, 0.011);
   for (const y of [-upper * 0.14, -upper * 0.86]) u.cyl(rU * 1.2, rU * 1.2, 0.025, 16, 0.005, { p: [0, y, 0], m: M, v: Var.A });
   // glass cell strip on the outer side
@@ -140,11 +140,11 @@ export function arms(part: PartDef<'arms'>): BuiltPart {
   u.sphere(0.064, { p: [0, -upper, 0], m: D, v: Var.A, radial: 10, rings: 5 });
   const f = new Geo();
   f.sphere(0.058, { p: [0, 0, 0], m: D, v: Var.A, radial: 10, rings: 5 });
-  f.capsule(rF * 1.08, fore * 0.62, { p: [0, -fore * 0.5, 0], m: P, radial: 16, rings: 5, s: [1, 1, 1.02] });
+  f.capsule(rF * 1.08, fore * 0.62, { p: [0, -fore * 0.5, 0], m: P, radial: 12, rings: 4, s: [1, 1, 1.02] });
   coil(f, -fore * 0.88, -fore * 0.3, rF * 1.16, 4, 0.011);
   f.capsule(rF * 0.28, fore * 0.3, { p: [rF * 1.08, -fore * 0.5, 0], m: GL, v: Var.A, radial: 8, rings: 3 });
   f.cyl(rF * 0.92, rF * 1.0, 0.07, 16, 0.005, { p: [0, -fore + 0.035, 0], m: S });
-  f.torus(rF * 0.96, 0.011, { p: [0, -fore + 0.07, 0], r: [HP, 0, 0], m: E, radial: 16, tube: 5 });
+  f.torus(rF * 0.96, 0.011, { p: [0, -fore + 0.07, 0], r: [HP, 0, 0], m: E, radial: 12, tube: 4 });
   return { segments: { upper: u.toGeometry(), fore: f.toGeometry() }, sockets: { elbow: [0, -upper, 0], wrist: [0, -fore, 0] } };
 }
 
@@ -152,7 +152,7 @@ const voltaHand: HandStyle = {
   palm(g, d) {
     g.sphere(d.palmT * 0.5, { p: [0, 0, 0], m: D, v: Var.A, radial: 10, rings: 5 });
     g.capsule(d.palmT * 0.56, d.palmLen * 0.62, { p: [0, -d.palmLen * 0.5, 0], m: P, radial: 12, rings: 4, s: [1, 1, d.palmW / d.palmT * 0.9] });
-    g.torus(d.palmT * 0.62, 0.01, { p: [0, -d.palmLen * 0.14, 0], r: [HP, 0, 0], m: E, radial: 14, tube: 5 });
+    g.torus(d.palmT * 0.62, 0.01, { p: [0, -d.palmLen * 0.14, 0], r: [HP, 0, 0], m: E, radial: 12, tube: 4 });
     // knuckle bar with four arc electrodes
     g.cbox([d.palmT * 0.9, 0.034, d.palmW * 1.04], 0.01, { p: [d.palmT * 0.2, -d.palmLen * 1.0, 0], m: M, v: Var.A });
     for (const z of [-0.055, -0.018, 0.018, 0.055]) {
@@ -179,13 +179,13 @@ export function legs(part: PartDef<'legs'>): BuiltPart {
   const { thigh, shin, footH, footLen, footW, rT, rS } = part.dims;
   const t = new Geo();
   t.sphere(0.1, { p: [0, 0, 0], m: D, v: Var.A, radial: 12, rings: 6 });
-  t.capsule(rT * 1.12, thigh * 0.62, { p: [0, -thigh * 0.5, 0], m: P, radial: 16, rings: 5 });
+  t.capsule(rT * 1.12, thigh * 0.62, { p: [0, -thigh * 0.5, 0], m: P, radial: 12, rings: 4 });
   coil(t, -thigh * 0.78, -thigh * 0.22, rT * 1.2, 4, 0.011);
   t.capsule(rT * 0.28, thigh * 0.34, { p: [rT * 1.14, -thigh * 0.5, 0], m: GL, v: Var.A, radial: 8, rings: 3 });
   t.sphere(0.07, { p: [0, -thigh, 0], m: D, v: Var.A, radial: 10, rings: 5 });
   const s = new Geo();
   s.sphere(0.064, { p: [0, 0, 0], m: D, v: Var.A, radial: 10, rings: 5 });
-  s.capsule(rS * 1.15, shin * 0.6, { p: [0, -shin * 0.5, 0], m: P, radial: 16, rings: 5 });
+  s.capsule(rS * 1.15, shin * 0.6, { p: [0, -shin * 0.5, 0], m: P, radial: 12, rings: 4 });
   // shin energy cell window
   s.cbox([rS * 1.5, shin * 0.46, 0.05], 0.012, { p: [0, -shin * 0.5, rS * 1.0], m: M, v: Var.A });
   s.capsule(rS * 0.4, shin * 0.34, { p: [0, -shin * 0.5, rS * 1.04], m: GL, v: Var.A, radial: 10, rings: 4 });
@@ -200,7 +200,7 @@ export function legs(part: PartDef<'legs'>): BuiltPart {
     { y: footH * 0.1, w: footW * 0.7, d: footLen * 0.46, r: 0.05, cz: footLen * 0.0 },
   ], { m: P, k: 3 });
   f.cbox([footW * 0.74, 0.024, footLen * 0.84], 0.008, { p: [0, -footH + 0.012, footLen * 0.2], m: D, v: Var.A });
-  f.torus(footW * 0.5, 0.01, { p: [0, -footH * 0.3, footLen * 0.26], r: [HP, 0, 0], m: E, radial: 16, tube: 5 });
+  f.torus(footW * 0.5, 0.01, { p: [0, -footH * 0.3, footLen * 0.26], r: [HP, 0, 0], m: E, radial: 12, tube: 4 });
   f.capsule(0.022, footW * 0.5, { p: [0, -footH * 0.6, footLen * 0.66], r: [0, 0, HP], m: S, radial: 8, rings: 2 });
   return {
     segments: { thigh: t.toGeometry(), shin: s.toGeometry(), foot: f.toGeometry() },

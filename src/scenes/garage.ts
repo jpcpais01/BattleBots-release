@@ -190,6 +190,13 @@ export class GarageScene implements GameScene {
     this.mountBot();
     ctx.gl.setGrade(this.grade, this.tone);
     this.frameBot();
+    if (opts.focus) {
+      // dev: ?focus=chest|head|arms|fists|legs|core snaps the camera to that slot
+      this.focusSlot(opts.focus as Slot);
+      this.rig.focus.copy(this.rig.focusTarget);
+      this.rig.distance = this.rig.distTarget;
+    }
+    if (opts.dist) this.rig.distance = this.rig.distTarget = Number(opts.dist);
     const dmg = Number(opts.damage ?? 0);
     if (dmg > 0) {
       this.bot.setAllDamage(dmg);

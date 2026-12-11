@@ -43,7 +43,7 @@ export function installBB(router: SceneRouter, gl: GameRenderer, loop: GameLoop)
         fps: +s.fps.toFixed(1),
         frameMs: +s.frameMs.toFixed(2),
         drawCalls: { scene: s.sceneCalls, shadow: s.shadowCalls, total: s.calls },
-        triangles: { scene: s.sceneTriangles, total: s.triangles },
+        triangles: { scene: s.sceneTriangles, shadow: s.shadowTriangles, total: s.triangles },
         memory: { geometries: s.geometries, textures: s.textures, programs: s.programs },
         timeScale: loop.timeScale,
         simTime: +loop.simTime.toFixed(2),
