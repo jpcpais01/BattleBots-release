@@ -1,0 +1,25 @@
+{
+  "name": "battlebots",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "BATTLEBOTS - 3D mobile robot prize-fighting game",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host",
+    "typecheck": "tsc --noEmit",
+    "shots": "node tools/shots.mjs"
+  },
+  "dependencies": {
+    "@fontsource/chakra-petch": "^5.3.1",
+    "@fontsource/oxanium": "^5.3.1",
+    "postprocessing": "^6.39.6",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.187.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2"
+  }
+}

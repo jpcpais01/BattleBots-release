@@ -1,0 +1,78 @@
+import { Matrix4, Quaternion, Vector3 } from 'three';
+
+/**
+ * Analytic two-bone IK in the parent space of the root joint.
+ * Limbs hang along -Y in joint-local space; the hinge (knee/elbow) bends the lower bone about the
+ * limb-plane normal. Allocation-free after module load.
+ */
+const _dirT = new Vector3();
+const _perp = new Vector3();
+const _n = new Vector3();
+const _x = new Vector3();
+const _y = new Vector3();
+const _z = new Vector3();
+const _m = new Matrix4();
+const _q = new Quaternion();
+
+export interface TwoBoneResult {
+  /** unit vector root->mid joint */
+  dir1: Vector3;
+  /** unit vector mid joint->end */
+  dir2: Vector3;
+  /** hinge flexion angle (0 = straight) */
+  flex: number;
+  /** limb-plane normal (rotation axis from dir1 to dir2), parent space */
+  normal: Vector3;
+  /** true when the target was out of reach and got clamped */
+  clamped: boolean;
+}
+
+export function makeTwoBoneResult(): TwoBoneResult {
+  return { dir1: new Vector3(), dir2: new Vector3(), flex: 0, normal: new Vector3(), clamped: false };
+}
+
+/**
+ * @param root joint position, target wanted end position (same space), l1/l2 bone lengths
+ * @param pole direction the mid joint (knee/elbow) should point towards
+ */
+export function solveTwoBone(root: Vector3, target: Vector3, l1: number, l2: number, pole: Vector3, out: TwoBoneResult): TwoBoneResult {
+  _dirT.subVectors(target, root);
+  const rawD = _dirT.length() || 1e-6;
+  _dirT.multiplyScalar(1 / rawD);
+  const maxD = (l1 + l2) * 0.9995;
+  const minD = Math.abs(l1 - l2) + 1e-3;
+  const d = Math.min(maxD, Math.max(minD, rawD));
+  out.clamped = rawD > maxD;
+  const cosA = Math.min(1, Math.max(-1, (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d)));
+  const A = Math.acos(cosA);
+  const cosK = Math.min(1, Math.max(-1, (l1 * l1 + l2 * l2 - d * d) / (2 * l1 * l2)));
+  out.flex = Math.PI - Math.acos(cosK);
+  _perp.copy(pole).addScaledVector(_dirT, -pole.dot(_dirT));
+  if (_perp.lengthSq() < 1e-8) _perp.set(0, 0, 1).addScaledVector(_dirT, -_dirT.z);
+  _perp.normalize();
+  out.dir1.copy(_dirT).multiplyScalar(Math.cos(A)).addScaledVector(_perp, Math.sin(A));
+  // mid joint position, then direction to the (clamped) end point
+  _n.copy(root).addScaledVector(out.dir1, l1);
+  _x.copy(root).addScaledVector(_dirT, d).sub(_n);
+  out.dir2.copy(_x).normalize();
+  out.normal.crossVectors(_perp, _dirT).normalize();
+  return out;
+}
+
+/**
+ * Convert an IK solution into local joint rotations.
+ * The upper bone frame has Y = -dir1 (limb axis) and Z as close to `forward` as possible; the lower
+ * bone is the hinge rotation about the plane normal expressed in the upper bone frame.
+ */
+export function applyLimbRotations(res: TwoBoneResult, forward: Vector3, upperOut: Quaternion, lowerOut: Quaternion): void {
+  _y.copy(res.dir1).negate();
+  _z.copy(forward).addScaledVector(_y, -forward.dot(_y));
+  if (_z.lengthSq() < 1e-8) _z.set(1, 0, 0).addScaledVector(_y, -_y.x);
+  _z.normalize();
+  _x.crossVectors(_y, _z);
+  _m.makeBasis(_x, _y, _z);
+  upperOut.setFromRotationMatrix(_m);
+  _q.copy(upperOut).invert();
+  _n.copy(res.normal).applyQuaternion(_q);
+  lowerOut.setFromAxisAngle(_n, res.flex);
+}

@@ -1,0 +1,179 @@
+import {
+  BlendFunction,
+  BloomEffect,
+  ChromaticAberrationEffect,
+  Effect,
+  EffectComposer,
+  EffectPass,
+  RenderPass,
+  SMAAEffect,
+  SMAAPreset,
+  ToneMappingEffect,
+  ToneMappingMode,
+  VignetteEffect,
+} from 'postprocessing';
+import { Color, HalfFloatType, type Camera, type Scene, UnsignedByteType, Uniform, Vector2, type WebGLRenderer } from 'three';
+import type { QualitySettings } from './quality';
+
+const GRADE_FRAG = /* glsl */ `
+uniform vec3 uShadowTint;
+uniform vec3 uHighTint;
+uniform float uSat;
+uniform float uContrast;
+uniform float uExposure;
+uniform float uLift;
+
+void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
+  vec3 c = inputColor.rgb * uExposure;
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  c = mix(vec3(l), c, uSat);
+  // split toning: cool/warm tints weighted by luminance
+  float w = smoothstep(0.02, 1.2, l);
+  c *= mix(uShadowTint, uHighTint, w);
+  // contrast pivot around mid grey (linear) + gentle shadow lift
+  c = max((c - 0.18) * uContrast + 0.18, 0.0);
+  c += uLift * (1.0 - w) * 0.02;
+  outputColor = vec4(c, inputColor.a);
+}
+`;
+
+export interface GradeConfig {
+  shadowTint: [number, number, number];
+  highTint: [number, number, number];
+  saturation: number;
+  contrast: number;
+  exposure: number;
+  lift: number;
+}
+
+export const DEFAULT_GRADE: GradeConfig = {
+  shadowTint: [0.93, 0.98, 1.1],
+  highTint: [1.06, 1.0, 0.94],
+  saturation: 1.12,
+  contrast: 1.08,
+  exposure: 1.0,
+  lift: 0.4,
+};
+
+/** Light split-tone / saturation / contrast grade, merged into the single EffectPass. */
+export class GradeEffect extends Effect {
+  constructor(cfg: GradeConfig = DEFAULT_GRADE) {
+    super('GradeEffect', GRADE_FRAG, {
+      blendFunction: BlendFunction.NORMAL,
+      uniforms: new Map<string, Uniform>([
+        ['uShadowTint', new Uniform(new Color(...cfg.shadowTint))],
+        ['uHighTint', new Uniform(new Color(...cfg.highTint))],
+        ['uSat', new Uniform(cfg.saturation)],
+        ['uContrast', new Uniform(cfg.contrast)],
+        ['uExposure', new Uniform(cfg.exposure)],
+        ['uLift', new Uniform(cfg.lift)],
+      ]),
+    });
+  }
+
+  apply(cfg: GradeConfig): void {
+    (this.uniforms.get('uShadowTint')!.value as Color).setRGB(...cfg.shadowTint);
+    (this.uniforms.get('uHighTint')!.value as Color).setRGB(...cfg.highTint);
+    this.uniforms.get('uSat')!.value = cfg.saturation;
+    this.uniforms.get('uContrast')!.value = cfg.contrast;
+    this.uniforms.get('uExposure')!.value = cfg.exposure;
+    this.uniforms.get('uLift')!.value = cfg.lift;
+  }
+}
+
+export interface PostStack {
+  composer: EffectComposer;
+  renderPass: RenderPass;
+  /** the one merged pass: bloom + chroma + grade + tonemap + vignette */
+  effectPass: EffectPass;
+  smaaPass: EffectPass | null;
+  bloom: BloomEffect;
+  chroma: ChromaticAberrationEffect | null;
+  grade: GradeEffect;
+  tone: ToneMappingEffect;
+  vignette: VignetteEffect;
+  /** draw calls spent inside RenderPass during the last frame (shadow + scene) */
+  setScene(scene: Scene, camera: Camera): void;
+  setGrade(cfg: GradeConfig): void;
+  setToneMode(mode: 'agx' | 'aces'): void;
+  /** brief chromatic-aberration kick, decays automatically via update() */
+  pulseChroma(amount: number): void;
+  update(dt: number): void;
+}
+
+export function createPostStack(renderer: WebGLRenderer, scene: Scene, camera: Camera, q: QualitySettings): PostStack {
+  const composer = new EffectComposer(renderer, {
+    frameBufferType: q.hdr ? HalfFloatType : UnsignedByteType,
+    multisampling: 0,
+    depthBuffer: true,
+    stencilBuffer: false,
+  });
+  const renderPass = new RenderPass(scene, camera);
+  composer.addPass(renderPass);
+
+  const bloom = new BloomEffect({
+    blendFunction: BlendFunction.ADD,
+    mipmapBlur: true,
+    levels: q.bloomLevels,
+    luminanceThreshold: 1.0,
+    luminanceSmoothing: 0.35,
+    intensity: 0.9,
+    radius: 0.72,
+  });
+  if (!q.bloom) bloom.blendMode.setBlendFunction(BlendFunction.SKIP);
+
+  const chroma = q.chroma
+    ? new ChromaticAberrationEffect({ offset: new Vector2(0, 0), radialModulation: true, modulationOffset: 0.2 })
+    : null;
+
+  const grade = new GradeEffect(DEFAULT_GRADE);
+  const tone = new ToneMappingEffect({ mode: ToneMappingMode.AGX });
+  const vignette = new VignetteEffect({ offset: 0.32, darkness: 0.62 });
+
+  const effects: Effect[] = [bloom];
+  if (chroma) effects.push(chroma);
+  effects.push(grade, tone, vignette);
+  const effectPass = new EffectPass(camera, ...effects);
+  composer.addPass(effectPass);
+
+  let smaaPass: EffectPass | null = null;
+  if (q.smaa) {
+    smaaPass = new EffectPass(camera, new SMAAEffect({ preset: SMAAPreset.MEDIUM }));
+    composer.addPass(smaaPass);
+  }
+
+  let chromaAmt = 0;
+  const post: PostStack = {
+    composer,
+    renderPass,
+    effectPass,
+    smaaPass,
+    bloom,
+    chroma,
+    grade,
+    tone,
+    vignette,
+    setScene(s: Scene, c: Camera): void {
+      renderPass.mainScene = s;
+      renderPass.mainCamera = c;
+      effectPass.mainCamera = c;
+      if (smaaPass) smaaPass.mainCamera = c;
+    },
+    setGrade(cfg: GradeConfig): void {
+      grade.apply(cfg);
+    },
+    setToneMode(mode: 'agx' | 'aces'): void {
+      tone.mode = mode === 'agx' ? ToneMappingMode.AGX : ToneMappingMode.ACES_FILMIC;
+    },
+    pulseChroma(amount: number): void {
+      chromaAmt = Math.max(chromaAmt, amount);
+    },
+    update(dt: number): void {
+      if (!chroma) return;
+      chromaAmt *= Math.exp(-dt * 9);
+      if (chromaAmt < 0.00005) chromaAmt = 0;
+      chroma.offset.set(chromaAmt, chromaAmt * 0.6);
+    },
+  };
+  return post;
+}

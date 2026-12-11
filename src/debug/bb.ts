@@ -1,0 +1,99 @@
+import { bus } from '../core/events';
+import type { GameLoop } from '../core/loop';
+import type { Slot, Side } from '../bots/data/types';
+import type { GameRenderer } from '../render/renderer';
+import type { SceneRouter } from '../scenes/router';
+import { SCENE_NAMES } from '../scenes/router';
+
+/** Test hooks for automated review (DESIGN §13). Exposed as window.__bb. */
+export interface BBApi {
+  ready: boolean;
+  scenes: string[];
+  goto(scene: string, opts?: Record<string, string>): Promise<void>;
+  getState(): Record<string, unknown>;
+  /** setDamage(0.8) = whole bot(s); setDamage('arms','L',0.9) = one part */
+  setDamage(a: number | string, b?: string | number, c?: number): void;
+  hit(slot: Slot, side?: Side | 'both', strength?: number): void;
+  setBuild(build: string | Record<string, string>): void;
+  setTimeScale(x: number): void;
+  setQuality(tier: 'low' | 'med' | 'high'): void;
+  measureDrawCalls(): ReturnType<GameRenderer['measureDrawCalls']>;
+  /** wait for N rendered frames */
+  frames(n: number): Promise<void>;
+}
+
+export function installBB(router: SceneRouter, gl: GameRenderer, loop: GameLoop): BBApi {
+  let frameWaiters: Array<{ n: number; res: () => void }> = [];
+  const api: BBApi = {
+    ready: false,
+    scenes: SCENE_NAMES,
+    async goto(scene, opts = {}) {
+      api.ready = false;
+      await router.goto(scene, opts);
+      await api.frames(3);
+      api.ready = true;
+    },
+    getState() {
+      const s = gl.stats;
+      const cur = router.current;
+      return {
+        scene: cur?.id ?? null,
+        ready: api.ready,
+        quality: { tier: gl.quality.tier, scale: +gl.governor.scale.toFixed(2), dpr: +gl.pixelRatio.toFixed(2), gpu: gl.gpu, detected: gl.detection },
+        fps: +s.fps.toFixed(1),
+        frameMs: +s.frameMs.toFixed(2),
+        drawCalls: { scene: s.sceneCalls, shadow: s.shadowCalls, total: s.calls },
+        triangles: { scene: s.sceneTriangles, total: s.triangles },
+        memory: { geometries: s.geometries, textures: s.textures, programs: s.programs },
+        timeScale: loop.timeScale,
+        simTime: +loop.simTime.toFixed(2),
+        ...(cur ? { details: cur.getState() } : {}),
+      };
+    },
+    setDamage(a, b, c) {
+      const cur = router.current as (typeof router.current & { setDamage?: (...x: unknown[]) => void }) | null;
+      if (!cur?.setDamage) return;
+      if (typeof a === 'number') cur.setDamage(a);
+      else cur.setDamage(c ?? 0, a, b);
+    },
+    hit(slot, side = 'both', strength = 0.8) {
+      const cur = router.current as (typeof router.current & { hit?: (...x: unknown[]) => void }) | null;
+      cur?.hit?.(slot, side, strength);
+    },
+    setBuild(build) {
+      const cur = router.current as (typeof router.current & { setBuildSpec?: (b: unknown) => void }) | null;
+      cur?.setBuildSpec?.(build);
+    },
+    setTimeScale(x) {
+      loop.timeScale = x;
+    },
+    setQuality(tier) {
+      gl.setTier(tier);
+    },
+    measureDrawCalls: () => gl.measureDrawCalls(),
+    frames(n) {
+      return new Promise((res) => frameWaiters.push({ n, res }));
+    },
+  };
+  // resolve frame waiters from the render loop
+  const orig = gl.render.bind(gl);
+  gl.render = (dt: number): void => {
+    orig(dt);
+    if (frameWaiters.length) {
+      for (const w of frameWaiters) w.n--;
+      const done = frameWaiters.filter((w) => w.n <= 0);
+      if (done.length) {
+        frameWaiters = frameWaiters.filter((w) => w.n > 0);
+        for (const w of done) w.res();
+      }
+    }
+  };
+  bus.on('sceneChange', () => (api.ready = false));
+  return api;
+}
+
+declare global {
+  interface Window {
+    __bb?: BBApi;
+  }
+}

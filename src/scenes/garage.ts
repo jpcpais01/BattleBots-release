@@ -1,0 +1,319 @@
+import {
+  CircleGeometry,
+  Color,
+  DirectionalLight,
+  Group,
+  Mesh,
+  PerspectiveCamera,
+  Scene,
+  ShaderMaterial,
+  SphereGeometry,
+  BackSide,
+  Vector3,
+  Uniform,
+  Texture,
+  UniformsUtils,
+  type Material,
+} from 'three';
+import { Reflector } from 'three/addons/objects/Reflector.js';
+import { Bot, assembleBot } from '../bots/assemble';
+import { MANUFACTURERS } from '../bots/data/manufacturers';
+import { parseBuild } from '../bots/data/parts';
+import type { BotBuild, MakerId, Side, Slot } from '../bots/data/types';
+import { Geo, Mat, Var } from '../bots/geo/kit';
+import { TurntableRig } from '../render/cameraRigs';
+import { buildEnvironment, studioEnvConfig } from '../render/environment';
+import { createKeyLight, createRimLight } from '../render/lights';
+import { BotMaterialHandle, setBotRim } from '../render/materials/botMaterial';
+import type { GradeConfig } from '../render/post';
+import type { GameScene, SceneContext } from './types';
+
+const BACKDROP_VERT = /* glsl */ `
+varying vec3 vDir;
+void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+const BACKDROP_FRAG = /* glsl */ `
+varying vec3 vDir;
+uniform vec3 cA; uniform vec3 cB; uniform vec3 cHaze; uniform vec3 cGlowA; uniform vec3 cGlowB;
+float h21(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233))) * 43758.5453); }
+void main(){
+  float y = vDir.y;
+  vec3 c = y > 0.0 ? mix(cA, cB, smoothstep(0.0, 0.75, y)) : cA;
+  // soft studio glows behind the subject
+  vec3 d1 = normalize(vec3(0.55, 0.3, -0.8));
+  vec3 d2 = normalize(vec3(-0.7, 0.2, -0.65));
+  c += cGlowA * pow(max(dot(vDir, d1), 0.0), 7.0) * 1.5;
+  c += cGlowB * pow(max(dot(vDir, d2), 0.0), 9.0) * 1.1;
+  // horizon haze band (matches the far floor colour)
+  c += cHaze * exp(-pow(y * 5.5, 2.0));
+  c += (h21(gl_FragCoord.xy) - 0.5) * 0.010;
+  gl_FragColor = vec4(c, 1.0);
+}`;
+
+const FLOOR_VERT = /* glsl */ `
+uniform mat4 textureMatrix;
+varying vec4 vUv;
+varying vec2 vP;
+void main(){
+  vUv = textureMatrix * vec4(position, 1.0);
+  vP = position.xy;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}`;
+const FLOOR_FRAG = /* glsl */ `
+uniform vec3 color;
+uniform sampler2D tDiffuse;
+uniform vec3 uAccent;
+uniform vec3 uFar;
+varying vec4 vUv;
+varying vec2 vP;
+float h21(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233))) * 43758.5453); }
+void main(){
+  vec2 uv = vUv.xy / vUv.w;
+  float r = length(vP);
+  float blur = 0.0025 + r * 0.0012;
+  vec3 rc = texture2D(tDiffuse, uv).rgb * 0.36;
+  rc += texture2D(tDiffuse, uv + vec2(blur, 0.0)).rgb * 0.16;
+  rc += texture2D(tDiffuse, uv - vec2(blur, 0.0)).rgb * 0.16;
+  rc += texture2D(tDiffuse, uv + vec2(0.0, blur * 1.6)).rgb * 0.16;
+  rc += texture2D(tDiffuse, uv - vec2(0.0, blur * 1.6)).rgb * 0.16;
+  float fade = smoothstep(9.0, 0.8, r);
+  float fres = 0.5;
+  // faint floor rings + pool of light under the turntable
+  float rings = smoothstep(0.03, 0.0, abs(fract(r * 0.5) - 0.5) - 0.47) * 0.5;
+  vec3 base = color + uAccent * (rings * 0.05 * smoothstep(8.0, 1.5, r)) + color * 0.0;
+  base += vec3(0.05, 0.06, 0.08) * smoothstep(5.5, 0.0, r) * 0.6;
+  vec3 col = base + rc * (0.8 * fade * fres);
+  col = mix(col, uFar, smoothstep(4.5, 15.0, r));
+  col += (h21(gl_FragCoord.xy) - 0.5) * 0.01;
+  gl_FragColor = vec4(col, 1.0);
+}`;
+
+/** Dark studio garage: turntable, key + rim + kicker, planar floor reflection, drag/pinch/wheel. */
+export class GarageScene implements GameScene {
+  readonly id = 'garage';
+  readonly scene = new Scene();
+  readonly camera = new PerspectiveCamera(30, 16 / 9, 0.1, 80);
+  readonly grade: GradeConfig = {
+    shadowTint: [0.92, 0.97, 1.12], highTint: [1.06, 1.0, 0.95], saturation: 1.14, contrast: 1.1, exposure: 1.0, lift: 0.5,
+  };
+  readonly tone = 'aces' as const;
+  readonly rig: TurntableRig;
+  bot: Bot;
+  build: BotBuild;
+  private turntable = new Group();
+  private table: BotMaterialHandle;
+  private keyLight: DirectionalLight;
+  private disposables: Array<{ dispose(): void }> = [];
+  private time = 0;
+  private envTex: Texture;
+  private floorMat: ShaderMaterial;
+  private accent = new Color();
+
+  constructor(private ctx: SceneContext) {
+    const { quality, opts } = ctx;
+    const maker = (opts.build && !opts.build.startsWith('{') && !opts.build.includes(':') ? opts.build : 'kodiak') as MakerId;
+    this.build = parseBuild(opts.build ?? null, maker);
+    const lead = MANUFACTURERS[maker in MANUFACTURERS ? maker : 'kodiak'];
+    this.accent.set(lead.accent);
+
+    this.rig = new TurntableRig(this.camera);
+    this.rig.attach(ctx.canvas);
+    if (opts.yaw !== undefined) this.rig.yaw = this.rig.yawTarget = Number(opts.yaw);
+    if (opts.spin === '0') this.rig.autoSpin = 0;
+    if (opts.pitch !== undefined) this.rig.pitch = this.rig.pitchTarget = Number(opts.pitch);
+    else this.rig.pitch = this.rig.pitchTarget = 0.1;
+
+    // environment + backdrop
+    this.envTex = buildEnvironment(ctx.gl.renderer, studioEnvConfig(lead.accent), quality.envSize);
+    this.scene.environment = this.envTex;
+    this.scene.environmentIntensity = 0.55;
+    const bd = new ShaderMaterial({
+      side: BackSide,
+      depthWrite: false,
+      fog: false,
+      vertexShader: BACKDROP_VERT,
+      fragmentShader: BACKDROP_FRAG,
+      uniforms: {
+        cA: { value: new Color(0x05070c) },
+        cB: { value: new Color(0x0e1626) },
+        cHaze: { value: new Color(0x16203a).multiplyScalar(0.6) },
+        cGlowA: { value: new Color(0x2d4a7a).multiplyScalar(0.55) },
+        cGlowB: { value: new Color(lead.accent).multiplyScalar(0.12) },
+      },
+    });
+    const dome = new Mesh(new SphereGeometry(40, 32, 18), bd);
+    dome.renderOrder = -10;
+    this.scene.add(dome);
+    this.disposables.push(bd, dome.geometry);
+
+    // turntable (kit geometry + bot shader with the lead maker's accent)
+    const tgeo = this.buildTurntableGeometry();
+    this.table = new BotMaterialHandle({
+      livery: { ...lead.livery, primary: 0x14171d, secondary: 0x1b1f27, metal: 0x6a7080, paintRough: 0.4, paintMetal: 0.75, secRough: 0.35, secMetal: 0.8, rust: 0.0, emissive: lead.accent, emissive2: lead.accent, glow: 1.6 },
+      seed: 7,
+    });
+    const tmesh = new Mesh(tgeo, this.table.material);
+    tmesh.receiveShadow = true;
+    tmesh.castShadow = false;
+    this.turntable.add(tmesh);
+    this.disposables.push(tgeo);
+    this.scene.add(this.turntable);
+
+    // floor with planar reflection
+    const floorGeo = new CircleGeometry(16, 64);
+    const floor = new Reflector(floorGeo, {
+      color: new Color(0x05070b),
+      textureWidth: Math.round(512 * (quality.tier === 'high' ? 1 : 0.75)),
+      textureHeight: Math.round(512 * (quality.tier === 'high' ? 1 : 0.75)),
+      clipBias: 0.003,
+      shader: {
+        name: 'GarageFloor',
+        uniforms: { color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null }, uAccent: { value: this.accent }, uFar: { value: new Color(0x05070c).add(new Color(0x16203a).multiplyScalar(0.6)) } },
+        vertexShader: FLOOR_VERT,
+        fragmentShader: FLOOR_FRAG,
+      },
+    });
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.y = -0.001;
+    this.floorMat = floor.material as ShaderMaterial;
+    this.scene.add(floor);
+    this.disposables.push(floorGeo, floor.material as Material);
+
+    // lights: key (shadow) + cool rim + warm kicker
+    this.keyLight = createKeyLight(quality, 0xfff0dc, 4.6, new Vector3(-0.6, 1.0, 0.9), 3.4, 11);
+    this.scene.add(this.keyLight, this.keyLight.target);
+    const rimA = createRimLight(lead.accent, 3.4, new Vector3(3.5, 3.2, -4.5));
+    const rimB = createRimLight(0xff9a5a, 2.2, new Vector3(-4, 2.2, -3.5));
+    this.scene.add(rimA, rimB);
+    setBotRim(lead.accent, 0.4);
+
+    this.bot = assembleBot(this.build, { name: 'GARAGE' });
+    this.mountBot();
+    ctx.gl.setGrade(this.grade, this.tone);
+    this.frameBot();
+    const dmg = Number(opts.damage ?? 0);
+    if (dmg > 0) {
+      this.bot.setAllDamage(dmg);
+      const n = Math.round(dmg * 5);
+      for (const slot of ['chest', 'head', 'arms', 'legs', 'core'] as Slot[]) for (let k = 0; k < n; k++) this.bot.hitPart(slot, 'both', 0.5 + dmg * 0.5);
+    }
+  }
+
+  private mountBot(): void {
+    this.bot.root.position.y = 0.07;
+    this.turntable.add(this.bot.root);
+  }
+
+  private frameBot(): void {
+    const H = this.bot.height;
+    const dist = H * 2.5 + 0.8;
+    this.rig.focus.set(0, H * 0.5 + 0.07, 0);
+    this.rig.focusTarget.set(0, H * 0.5 + 0.07, 0);
+    this.rig.distance = this.rig.distTarget = dist;
+    this.rig.minDist = H * 1.2;
+    this.rig.maxDist = H * 4.2;
+    this.camera.position.set(0, H * 0.5 + 0.7, dist);
+  }
+
+  private buildTurntableGeometry() {
+    const g = new Geo();
+    // base drum + top plate + inner ring + emissive edge strip
+    g.cyl(1.62, 1.7, 0.1, 64, 0.02, { p: [0, 0.05, 0], m: Mat.DARK, bevelSeg: 2 });
+    g.cyl(1.5, 1.52, 0.05, 64, 0.012, { p: [0, 0.075, 0], m: Mat.PRIMARY, bevelSeg: 2 });
+    g.cyl(1.42, 1.42, 0.012, 64, 0, { p: [0, 0.103, 0], m: Mat.SECONDARY });
+    g.torus(1.36, 0.012, { p: [0, 0.108, 0], radial: 96, tube: 6, m: Mat.EMISSIVE });
+    g.torus(0.62, 0.008, { p: [0, 0.108, 0], radial: 64, tube: 6, m: Mat.METAL });
+    g.torus(1.0, 0.006, { p: [0, 0.108, 0], radial: 64, tube: 6, m: Mat.METAL });
+    for (let k = 0; k < 24; k++) {
+      const a = (k / 24) * Math.PI * 2;
+      g.box([0.16, 0.012, 0.03], { p: [Math.cos(a) * 1.23, 0.108, Math.sin(a) * 1.23], r: [0, -a, 0], m: k % 2 ? Mat.METAL : Mat.EMISSIVE, v: k % 2 ? Var.A : 0 }, 0.3);
+    }
+    g.torus(1.665, 0.016, { p: [0, 0.055, 0], radial: 96, tube: 6, m: Mat.EMISSIVE });
+    return g.toGeometry();
+  }
+
+  /** Swap the build shown on the turntable (garage UI hook). */
+  setBuild(build: BotBuild): void {
+    this.turntable.remove(this.bot.root);
+    this.bot.dispose();
+    this.build = build;
+    this.bot = assembleBot(build, { name: 'GARAGE' });
+    this.mountBot();
+    this.frameBot();
+  }
+
+  /** Smoothly zoom the camera towards a slot (garage slot tabs). */
+  focusSlot(slot: Slot | null): void {
+    const r = this.bot.rig;
+    const H = r.height;
+    const y: Record<Slot, number> = {
+      head: r.pelvisY + r.coreH + r.chestH + r.headNeck + r.headH * 0.5,
+      chest: r.pelvisY + r.coreH + r.chestH * 0.55,
+      core: r.pelvisY + r.coreH * 0.4,
+      arms: r.pelvisY + r.coreH + r.shoulderY - r.upper * 0.4,
+      fists: r.pelvisY + r.coreH + r.shoulderY - r.upper * 0.2,
+      legs: r.legLen * 0.5,
+    };
+    if (!slot) this.rig.focusOn(0, H * 0.5 + 0.07, 0, H * 2.5 + 0.8);
+    else this.rig.focusOn(0, y[slot] + 0.07, 0, H * (slot === 'legs' || slot === 'chest' ? 1.7 : 1.25));
+  }
+
+  /** Damage preview hook: setDamage(v) = whole bot, setDamage(v, slot, side) = one part. */
+  setDamage(value: number, slot?: Slot, side: Side | 'both' = 'both'): void {
+    if (!slot) this.bot.setAllDamage(value);
+    else this.bot.setPartDamage(slot, side, value);
+  }
+
+  hit(slot: Slot, side: Side | 'both' = 'both', strength = 0.8): void {
+    this.bot.hitPart(slot, side, strength);
+  }
+
+  setBuildSpec(spec: string | Record<string, string>): void {
+    this.setBuild(parseBuild(typeof spec === 'string' ? spec : JSON.stringify(spec)));
+  }
+
+  update(dt: number): void {
+    this.time += dt;
+  }
+
+  render(_alpha: number, dt: number): void {
+    this.rig.update(dt);
+    this.turntable.rotation.y = this.rig.yaw;
+    this.bot.update(dt);
+    // keep the camera aspect in sync
+    const { width, height } = this.ctx.gl.size;
+    if (Math.abs(this.camera.aspect - width / height) > 1e-3) {
+      this.camera.aspect = width / height;
+      this.camera.updateProjectionMatrix();
+    }
+    // narrower screens need a wider fov so the whole bot stays visible
+    const portrait = this.camera.aspect < 1.2;
+    const wantFov = portrait ? 46 : 30;
+    if (this.camera.fov !== wantFov) {
+      this.camera.fov = wantFov;
+      this.camera.updateProjectionMatrix();
+    }
+    void UniformsUtils;
+    void Uniform;
+    void this.floorMat;
+  }
+
+  getState(): Record<string, unknown> {
+    return {
+      build: this.build,
+      height: +this.bot.height.toFixed(3),
+      mass: this.bot.mass,
+      draws: this.bot.drawCalls,
+      tris: Math.round(this.bot.triangles),
+      yaw: +this.rig.yaw.toFixed(3),
+      distance: +this.rig.distance.toFixed(2),
+    };
+  }
+
+  dispose(): void {
+    this.rig.detach();
+    this.bot.dispose();
+    this.table.dispose();
+    this.envTex.dispose();
+    for (const d of this.disposables) d.dispose();
+  }
+}

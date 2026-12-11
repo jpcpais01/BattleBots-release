@@ -1,0 +1,501 @@
+/**
+ * Shared bot shader (DESIGN §5.1): MeshStandardMaterial extended via onBeforeCompile.
+ *
+ * Per vertex:   aMat  = material id + variant, aEdge = edge/curvature (-1 cavity .. 1 bevel)
+ * Per fragment: palette per material id, box-mapped procedural detail (panel seams, scratches,
+ *               grain, cracks, hex vents), edge wear revealing bare metal, cavity grime/AO, rust.
+ * Damage:       uDamage (0..1) + ring buffer of recent hit points in part space -> vertex dents,
+ *               per-pixel dent normals, scorch, hot cracks, emissive flicker, hit flash, rim.
+ *
+ * Every mesh gets its own material instance (own damage/hit/seed uniforms) but ALL instances share
+ * one compiled program (customProgramCacheKey), and palette uniforms are shared per livery.
+ */
+import { Color, MeshStandardMaterial, Texture, Uniform, Vector3, Vector4, type WebGLProgramParametersWithUniforms } from 'three';
+import type { Livery } from '../../bots/data/types';
+import { generateDetailTextures, type DetailTextures } from './detailTex';
+
+export const HIT_MAX = 6;
+
+/** Uniforms shared by every bot material (set once per frame / scene). */
+export const botGlobals = {
+  uTime: new Uniform(0),
+  uRim: new Uniform(new Color(0.35, 0.6, 1.0).multiplyScalar(0.35)),
+  uDetail: new Uniform<Texture | null>(null),
+  uDetail2: new Uniform<Texture | null>(null),
+};
+
+let detailTex: DetailTextures | null = null;
+
+/** Generates the shared detail textures (idempotent). Call during boot. */
+export function initBotMaterials(): DetailTextures {
+  if (!detailTex) {
+    detailTex = generateDetailTextures();
+    botGlobals.uDetail.value = detailTex.detail;
+    botGlobals.uDetail2.value = detailTex.detail2;
+  }
+  return detailTex;
+}
+
+export function setBotTime(t: number): void {
+  botGlobals.uTime.value = t;
+}
+
+/** Scene-wide rim light tint/strength (silhouette readability). */
+export function setBotRim(color: number, strength: number): void {
+  (botGlobals.uRim.value as Color).set(color).multiplyScalar(strength);
+}
+
+interface PaletteUniforms {
+  uPalC: Uniform<Vector3[]>;
+  uPalM: Uniform<Vector4[]>;
+  uLiv: Uniform<Vector4>;
+}
+
+const paletteCache = new Map<string, PaletteUniforms>();
+
+function liveryKey(l: Livery): string {
+  return [l.primary, l.secondary, l.metal, l.dark, l.emissive, l.emissive2, l.glass, l.paintRough, l.paintMetal, l.secRough, l.secMetal, l.rust, l.glow].join('|');
+}
+
+function paletteFor(l: Livery): PaletteUniforms {
+  const key = liveryKey(l);
+  let p = paletteCache.get(key);
+  if (p) return p;
+  const c = (h: number): Vector3 => {
+    const col = new Color(h);
+    return new Vector3(col.r, col.g, col.b);
+  };
+  p = {
+    uPalC: new Uniform([c(l.primary), c(l.secondary), c(l.metal), c(l.dark), c(l.emissive), c(l.glass), c(l.emissive2), c(0x6a2c10)]),
+    uPalM: new Uniform([
+      new Vector4(l.paintRough, l.paintMetal, 1.0, 0),
+      new Vector4(l.secRough, l.secMetal, 0.9, 0),
+      new Vector4(0.3, 1.0, 0, 0),
+      new Vector4(0.6, 0.5, 0.35, 0),
+      new Vector4(0.5, 0.0, 0, 0),
+      new Vector4(0.05, 0.0, 0, 0),
+      new Vector4(0, 0, 0, 0),
+      new Vector4(0, 0, 0, 0),
+    ]),
+    uLiv: new Uniform(new Vector4(l.rust, l.glow, 0, 0)),
+  };
+  paletteCache.set(key, p);
+  return p;
+}
+
+// ------------------------------------------------------------------------------------------------
+// GLSL
+// ------------------------------------------------------------------------------------------------
+
+const VERT_PARS = /* glsl */ `
+attribute float aMat;
+attribute float aEdge;
+uniform vec4 uHitP[HIT_N];
+uniform vec4 uHitS[HIT_N];
+uniform float uHitCount;
+varying vec4 vA;
+varying vec4 vB;
+varying vec3 vN0;
+varying vec3 vN1;
+varying vec3 vN2;
+`;
+
+const VERT_BEGIN = /* glsl */ `
+vec3 transformed = vec3( position );
+vA = vec4( position, aEdge );
+vB = vec4( normal, aMat );
+vN0 = normalMatrix[0];
+vN1 = normalMatrix[1];
+vN2 = normalMatrix[2];
+#ifndef BOT_SKINNED
+for ( int i = 0; i < HIT_N; i ++ ) {
+  if ( i >= int( uHitCount ) ) break;
+  float dep = uHitS[ i ].x;
+  vec3 dv = position - uHitP[ i ].xyz;
+  float rr = uHitP[ i ].w;
+  transformed -= normal * dep * exp( - dot( dv, dv ) / ( rr * rr ) );
+}
+#endif
+`;
+
+const FRAG_PARS = /* glsl */ `
+uniform sampler2D uDetail;
+uniform sampler2D uDetail2;
+uniform vec3 uPalC[8];
+uniform vec4 uPalM[8];
+uniform vec4 uLiv;
+uniform vec3 uSeed;
+uniform float uDamage;
+uniform float uFlash;
+uniform float uTime;
+uniform vec3 uRim;
+uniform vec4 uHitP[HIT_N];
+uniform vec4 uHitS[HIT_N];
+uniform float uHitCount;
+varying vec4 vA;
+varying vec4 vB;
+varying vec3 vN0;
+varying vec3 vN1;
+varying vec3 vN2;
+
+float bbHash( float n ) { return fract( sin( n ) * 43758.5453123 ); }
+
+// dominant-axis box mapping; returns uv, selects plane by object-space normal
+vec2 bbBoxUV( vec3 p, vec3 n ) {
+  vec3 a = abs( n );
+  if ( a.y >= a.x && a.y >= a.z ) return p.xz;
+  if ( a.x >= a.z ) return p.zy;
+  return p.xy;
+}
+
+vec3 bbBump( vec3 vp, vec3 n, float h, float k ) {
+  vec3 sx = normalize( dFdx( vp ) );
+  vec3 sy = normalize( dFdy( vp ) );
+  vec3 r1 = cross( sy, n );
+  vec3 r2 = cross( n, sx );
+  float det = dot( sx, r1 );
+  vec3 grad = sign( det ) * ( dFdx( h ) * r1 + dFdy( h ) * r2 ) * k;
+  return normalize( abs( det ) * n - grad );
+}
+`;
+
+// Evaluated in place of <color_fragment>: sets diffuseColor, myRough, myMetal, myEmissive, ao, bumpH
+const FRAG_COLOR = /* glsl */ `
+#include <color_fragment>
+float bbCode = vB.w;
+float bbId = floor( bbCode );
+int bbI = int( bbId );
+float bbVar = floor( ( bbCode - bbId - 0.05 ) / 0.15 + 0.5 );
+vec3 bbP = vA.xyz;
+vec3 bbN = normalize( vB.xyz );
+vec2 bbUV = bbBoxUV( bbP + uSeed, bbN );
+vec4 d1 = texture2D( uDetail, bbUV * 1.15 );
+vec4 d1b = texture2D( uDetail, bbUV.yx * 0.37 + 0.31 );
+vec4 e1 = texture2D( uDetail2, bbUV * 2.3 );
+float edgeV = vA.w;
+float edgePos = max( edgeV, 0.0 );
+float cav = max( -edgeV, 0.0 );
+float rustAmt = uLiv.x;
+
+vec3 base = uPalC[ bbI ];
+float myRough = uPalM[ bbI ].x;
+float myMetal = uPalM[ bbI ].y;
+float wearAmt = uPalM[ bbI ].z;
+vec3 myEmissive = vec3( 0.0 );
+float bumpH = 0.0;
+float ao = 1.0 - 0.6 * cav;
+float isPaint = step( bbId, 1.5 );
+float grainV = d1.r * 0.6 + d1b.r * 0.4;
+
+// ---- paint variants
+if ( bbI <= 1 ) {
+  if ( bbVar > 0.5 && bbVar < 1.5 ) {
+    // hazard stripes: alternate paint and dark along a diagonal
+    float st = step( 0.5, fract( ( bbUV.x + bbUV.y ) * 4.2 ) );
+    base = mix( base, uPalC[ 3 ] * 1.1, st );
+    myMetal = mix( myMetal, 0.2, st );
+  } else if ( bbVar > 1.5 && bbVar < 2.5 ) {
+    // carbon twill
+    vec2 w = bbUV * 70.0;
+    float tw = 0.5 + 0.5 * sin( w.x + sin( w.y ) * 1.6 ) * sin( w.y - sin( w.x ) * 1.6 );
+    base = uPalC[ 3 ] * ( 0.7 + 0.8 * tw );
+    myRough = 0.26 + 0.16 * tw;
+    myMetal = 0.2;
+    bumpH += tw * 0.08;
+  } else if ( bbVar > 2.5 ) {
+    myRough = min( 1.0, myRough + 0.3 );
+    myMetal *= 0.5;
+  }
+}
+
+// ---- other ids
+if ( bbI == 2 ) {
+  if ( bbVar > 0.5 && bbVar < 1.5 ) { myRough = 0.26 + 0.34 * e1.a; }
+  else if ( bbVar > 1.5 && bbVar < 2.5 ) { base *= vec3( 1.0, 0.62, 0.38 ); myRough = 0.28; }
+  myRough += ( grainV - 0.5 ) * 0.18;
+} else if ( bbI == 3 ) {
+  if ( bbVar > 0.5 && bbVar < 1.5 ) { myRough = 0.92; myMetal = 0.0; base *= 0.8; }
+  else if ( bbVar > 1.5 && bbVar < 2.5 ) { base = mix( base, uPalC[ 7 ], 0.6 ); }
+} else if ( bbI == 4 ) {
+  vec3 ec = bbVar > 0.5 ? uPalC[ 6 ] : uPalC[ 4 ];
+  float pulse = 0.9 + 0.1 * sin( uTime * 3.0 + bbP.y * 6.0 + uSeed.x * 9.0 );
+  float dmgFlick = smoothstep( 0.45, 0.9, uDamage );
+  float fl = mix( 1.0, step( 0.3, bbHash( floor( uTime * 14.0 ) + uSeed.y * 37.0 + floor( bbP.y * 3.0 ) ) ) * 0.9 + 0.1, dmgFlick );
+  float dead = smoothstep( 0.82, 1.0, uDamage ) * 0.75;
+  myEmissive = ec * uLiv.y * pulse * fl * ( 1.0 - dead );
+  base = ec * 0.12;
+  myRough = 0.35;
+  myMetal = 0.0;
+} else if ( bbI == 5 ) {
+  base = uPalC[ 5 ];
+  if ( bbVar > 0.5 && bbVar < 1.5 ) {
+    // energy cell: glowing translucent look
+    float bands = 0.5 + 0.5 * sin( bbP.y * 38.0 - uTime * 3.2 + uSeed.z * 6.0 );
+    float core = 0.55 + 0.45 * bands;
+    myEmissive = mix( uPalC[ 6 ], uPalC[ 4 ], bands ) * uLiv.y * 0.55 * core;
+    myRough = 0.12;
+    base *= 0.5;
+  }
+}
+
+// ---- wear: edge chipping + scratches reveal bare metal
+float chip = smoothstep( 0.36, 0.78, edgePos * ( 0.55 + 0.95 * grainV ) + ( d1.g - 0.35 ) * 0.1 );
+float scrM = smoothstep( 0.5, 0.88, d1.g ) * ( 0.1 + uDamage * 0.9 );
+float wearMask = clamp( chip + scrM * 0.8, 0.0, 1.0 ) * wearAmt;
+if ( bbI <= 3 ) {
+  base = mix( base, uPalC[ 2 ] * 0.92, wearMask );
+  myMetal = mix( myMetal, 1.0, wearMask );
+  myRough = mix( myRough, 0.34 + grainV * 0.16, wearMask );
+}
+// thin bright paint edge
+base *= 1.0 + 0.14 * edgePos * isPaint;
+
+// ---- panel seams + per-panel tone + soft groove AO (paint / dark)
+float seamCore = smoothstep( 0.62, 0.95, d1.b );
+float seamSoft = smoothstep( 0.05, 0.62, d1.b );
+if ( bbI <= 1 && bbVar < 0.5 ) {
+  base *= 0.9 + 0.2 * d1.a;
+  myRough = clamp( myRough + ( d1.a - 0.5 ) * 0.14, 0.04, 1.0 );
+}
+if ( bbI <= 3 ) {
+  base *= 1.0 - 0.55 * seamCore;
+  ao *= 1.0 - 0.3 * seamSoft;
+  bumpH -= seamCore * 0.9 + seamSoft * 0.1;
+}
+bumpH += d1.g * 0.35 * ( 0.3 + uDamage ) + ( grainV - 0.5 ) * 0.12;
+
+// ---- grime + rust
+float blotch = smoothstep( 0.4, 0.85, d1b.r * 0.7 + d1.r * 0.5 );
+float streak = e1.g;
+float grime = clamp( cav * 0.9 + blotch * ( 0.15 + rustAmt * 0.5 ) + streak * 0.25 * ( 0.3 + rustAmt ), 0.0, 1.0 );
+if ( bbI <= 3 ) {
+  base = mix( base, base * vec3( 0.28, 0.25, 0.22 ), grime * 0.55 );
+  myRough = mix( myRough, 0.92, grime * 0.5 );
+  float rustM = smoothstep( 0.52, 0.8, d1b.r * 0.6 + d1.r * 0.45 + edgePos * 0.25 + cav * 0.3 ) * rustAmt;
+  if ( bbI == 2 && bbVar > 2.5 ) rustM = max( rustM, 0.8 );
+  base = mix( base, uPalC[ 7 ] * ( 0.7 + 0.8 * grainV ), rustM );
+  myMetal = mix( myMetal, 0.25, rustM );
+  myRough = mix( myRough, 0.85, rustM );
+}
+
+// ---- damage visuals (part wide)
+float dmg = uDamage;
+float dentSum = 0.0;
+float scorch = 0.0;
+float heat = 0.0;
+if ( dmg > 0.001 || uHitCount > 0.5 ) {
+  // soot / paint loss spreads with damage
+  float sootN = smoothstep( 0.3, 0.8, d1b.r * 0.55 + d1.r * 0.45 + edgePos * 0.3 );
+  float soot = clamp( dmg * ( 0.2 + 0.85 * sootN ) * 1.1, 0.0, 1.0 );
+  if ( bbI <= 3 ) {
+    base = mix( base, vec3( 0.025, 0.023, 0.022 ), soot * 0.78 );
+    myRough = mix( myRough, 0.88, soot * 0.7 );
+    myMetal = mix( myMetal, 0.35, soot * 0.4 );
+  }
+  // cracks: thin dark lines first, hot glow at high damage
+  float crackVis = smoothstep( 0.9 - dmg * 1.15, 1.02 - dmg * 0.6, d1b.r * 0.55 + e1.a * 0.55 );
+  float crack = e1.r * crackVis * smoothstep( 0.25, 0.55, dmg );
+  float hotT = smoothstep( 0.62, 0.95, dmg );
+  float flick = 0.7 + 0.3 * sin( uTime * 11.0 + bbP.x * 17.0 + bbP.z * 13.0 ) * sin( uTime * 7.3 + bbP.y * 19.0 );
+  if ( bbI <= 3 ) {
+    base = mix( base, vec3( 0.01 ), crack * 0.85 );
+    myEmissive += vec3( 1.0, 0.36, 0.07 ) * crack * hotT * 3.2 * flick;
+    bumpH -= crack * 0.8;
+  }
+  // per hit: dent (done in normal stage), scorch, heat
+  for ( int i = 0; i < HIT_N; i ++ ) {
+    if ( i >= int( uHitCount ) ) break;
+    vec3 dv = bbP - uHitP[ i ].xyz;
+    float rr = uHitP[ i ].w;
+    float q = exp( - dot( dv, dv ) / ( rr * rr ) );
+    float qs = exp( - dot( dv, dv ) / ( rr * rr * 2.6 ) );
+    dentSum += uHitS[ i ].x * q;
+    scorch += uHitS[ i ].y * qs;
+    heat += uHitS[ i ].z * qs;
+  }
+  scorch = clamp( scorch, 0.0, 1.0 );
+  if ( bbI <= 3 ) {
+    float sc = scorch * ( 0.55 + 0.45 * d1b.r );
+    base = mix( base, vec3( 0.018, 0.016, 0.015 ), sc * 0.9 );
+    myRough = mix( myRough, 0.9, sc );
+    // exposed hot metal around the strongest hit
+    myEmissive += vec3( 1.0, 0.32, 0.05 ) * heat * ( 0.5 + 0.9 * e1.r ) * 2.4;
+    base *= 1.0 - clamp( dentSum * 12.0, 0.0, 0.35 );
+  }
+  ao *= 1.0 - clamp( dentSum * 10.0, 0.0, 0.4 );
+}
+diffuseColor.rgb = base;
+`;
+
+const FRAG_ROUGH = /* glsl */ `
+float roughnessFactor = myRough;
+`;
+const FRAG_METAL = /* glsl */ `
+float metalnessFactor = myMetal;
+`;
+
+const FRAG_NORMAL = /* glsl */ `
+#include <normal_fragment_maps>
+{
+#ifndef BOT_SKINNED
+  if ( uHitCount > 0.5 ) {
+    vec3 tilt = vec3( 0.0 );
+    for ( int i = 0; i < HIT_N; i ++ ) {
+      if ( i >= int( uHitCount ) ) break;
+      vec3 dv = bbP - uHitP[ i ].xyz;
+      float rr = uHitP[ i ].w;
+      float q = exp( - dot( dv, dv ) / ( rr * rr ) );
+      tilt -= dv * ( 2.0 * uHitS[ i ].x * q / ( rr * rr ) );
+    }
+    tilt *= 3.2;
+    tilt -= bbN * dot( tilt, bbN );
+    vec3 nO = normalize( bbN + tilt );
+    vec3 nV = normalize( mat3( vN0, vN1, vN2 ) * nO );
+    normal = nV;
+  }
+#endif
+  normal = bbBump( - vViewPosition, normal, bumpH, 0.5 );
+}
+`;
+
+const FRAG_EMISSIVE = /* glsl */ `
+#include <emissivemap_fragment>
+{
+  vec3 vdir = normalize( vViewPosition );
+  float ndv = clamp( dot( normal, vdir ), 0.0, 1.0 );
+  float fres = pow( 1.0 - ndv, 2.6 );
+  totalEmissiveRadiance += myEmissive;
+  totalEmissiveRadiance += uRim * fres * ( 0.35 + 0.65 * ao );
+  totalEmissiveRadiance += vec3( 1.0, 0.62, 0.3 ) * uFlash * ( 0.18 + 1.6 * fres );
+}
+`;
+
+const FRAG_AO = /* glsl */ `
+#include <lights_fragment_end>
+reflectedLight.indirectDiffuse *= ao;
+reflectedLight.indirectSpecular *= mix( 1.0, ao, 0.7 );
+`;
+
+const CACHE_KEY = 'bot-material-v1';
+
+// ------------------------------------------------------------------------------------------------
+// Material handle
+// ------------------------------------------------------------------------------------------------
+
+export interface BotMaterialOptions {
+  livery: Livery;
+  /** per-part random seed (texture offset + flicker phase) */
+  seed?: number;
+  /** true for SkinnedMesh (fists): disables part-space dents */
+  skinned?: boolean;
+}
+
+let seedCounter = 1;
+
+export class BotMaterialHandle {
+  readonly material: MeshStandardMaterial;
+  readonly livery: Livery;
+  damage = 0;
+  flash = 0;
+  private uDamage = new Uniform(0);
+  private uFlash = new Uniform(0);
+  private uSeed = new Uniform(new Vector3());
+  private uHitP = new Uniform<Vector4[]>(Array.from({ length: HIT_MAX }, () => new Vector4(0, 0, 0, 0.1)));
+  private uHitS = new Uniform<Vector4[]>(Array.from({ length: HIT_MAX }, () => new Vector4()));
+  private uHitCount = new Uniform(0);
+  private pal: PaletteUniforms;
+  private hitHead = 0;
+  private hitN = 0;
+
+  constructor(opts: BotMaterialOptions) {
+    this.livery = opts.livery;
+    this.pal = paletteFor(opts.livery);
+    const s = opts.seed ?? seedCounter++;
+    const r = (k: number): number => {
+      const x = Math.sin(s * 12.9898 + k * 78.233) * 43758.5453;
+      return x - Math.floor(x);
+    };
+    this.uSeed.value.set(r(1) * 4, r(2) * 4, r(3) * 4);
+    const skinned = !!opts.skinned;
+    const m = new MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0 });
+    m.name = 'BotMaterial';
+    if (skinned) m.defines = { BOT_SKINNED: '' };
+    m.customProgramCacheKey = (): string => CACHE_KEY + (skinned ? '-skin' : '');
+    m.onBeforeCompile = (shader): void => this.patch(shader);
+    this.material = m;
+  }
+
+  private patch(shader: WebGLProgramParametersWithUniforms): void {
+    const u = shader.uniforms;
+    u.uPalC = this.pal.uPalC;
+    u.uPalM = this.pal.uPalM;
+    u.uLiv = this.pal.uLiv;
+    u.uSeed = this.uSeed;
+    u.uDamage = this.uDamage;
+    u.uFlash = this.uFlash;
+    u.uHitP = this.uHitP;
+    u.uHitS = this.uHitS;
+    u.uHitCount = this.uHitCount;
+    u.uTime = botGlobals.uTime;
+    u.uRim = botGlobals.uRim;
+    u.uDetail = botGlobals.uDetail;
+    u.uDetail2 = botGlobals.uDetail2;
+    const defs = `#define HIT_N ${HIT_MAX}\n`;
+    shader.vertexShader = defs + shader.vertexShader
+      .replace('#include <common>', '#include <common>\n' + VERT_PARS)
+      .replace('#include <begin_vertex>', VERT_BEGIN);
+    shader.fragmentShader = defs + shader.fragmentShader
+      .replace('#include <common>', '#include <common>\n' + FRAG_PARS)
+      .replace('#include <color_fragment>', FRAG_COLOR)
+      .replace('#include <roughnessmap_fragment>', FRAG_ROUGH)
+      .replace('#include <metalnessmap_fragment>', FRAG_METAL)
+      .replace('#include <normal_fragment_maps>', FRAG_NORMAL)
+      .replace('#include <emissivemap_fragment>', FRAG_EMISSIVE)
+      .replace('#include <lights_fragment_end>', FRAG_AO);
+  }
+
+  /** Part damage 0..1 (scratches, soot, cracks, hot glow, flicker). */
+  setDamage(v: number): void {
+    this.damage = Math.min(1, Math.max(0, v));
+    this.uDamage.value = this.damage;
+  }
+
+  /**
+   * Register an impact at a point in part (mesh-local) space. strength 0..1 scales dent depth,
+   * scorch and the short-lived heat glow. Recent hits live in a ring buffer of HIT_MAX.
+   */
+  addHit(p: { x: number; y: number; z: number }, strength = 0.7, radius = 0.1): void {
+    const i = this.hitHead;
+    this.hitHead = (this.hitHead + 1) % HIT_MAX;
+    this.hitN = Math.min(HIT_MAX, this.hitN + 1);
+    this.uHitP.value[i].set(p.x, p.y, p.z, radius);
+    const sev = 0.35 + 0.65 * this.damage;
+    this.uHitS.value[i].set(strength * 0.032, Math.min(1, strength * sev * 0.9), strength, i);
+    this.uHitCount.value = this.hitN;
+    this.flash = 1;
+    this.uFlash.value = 1;
+  }
+
+  clearHits(): void {
+    this.hitN = 0;
+    this.hitHead = 0;
+    this.uHitCount.value = 0;
+    for (const v of this.uHitS.value) v.set(0, 0, 0, 0);
+  }
+
+  /** Per-frame decay: flash (~80 ms) and heat glow (~2 s). Scorch and dents persist. */
+  update(dt: number): void {
+    if (this.flash > 0) {
+      this.flash = Math.max(0, this.flash - dt / 0.08);
+      this.uFlash.value = this.flash;
+    }
+    if (this.hitN > 0) {
+      const k = Math.exp(-dt / 1.3);
+      for (let i = 0; i < this.hitN; i++) this.uHitS.value[i].z *= k;
+    }
+  }
+
+  dispose(): void {
+    this.material.dispose();
+  }
+}
