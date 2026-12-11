@@ -1,6 +1,6 @@
 import { MANUFACTURERS } from '../../bots/data/manufacturers';
 import { CUPS } from '../../meta/cups';
-import { accentOf, button, dominantMaker } from '../kit';
+import { accentOf, button, dominantMaker, promptDialog } from '../kit';
 import { fmt, h, hex, stagger } from '../dom';
 import { BaseScreen, type Params } from '../screen';
 import type { GarageScene } from '../../scenes/garage';
@@ -62,6 +62,22 @@ export class HomeScreen extends BaseScreen {
         h('div', { class: 'chip st d' }, h('span', { class: 'dim' }, 'WINS'), h('span', { class: 'num' }, fmt(game.d.stats.wins))),
       ],
     });
+
+    // tap the pilot name to rename it
+    const nameEl = bar.querySelector('h1');
+    if (nameEl) {
+      nameEl.style.cursor = 'pointer';
+      nameEl.title = 'Rename pilot';
+      nameEl.addEventListener('click', () => {
+        void promptDialog(this.app.host, 'PILOT NAME', game.d.playerName).then((v) => {
+          if (!v) return;
+          game.d.playerName = v;
+          game.save.commit();
+          nameEl.replaceChildren(h('small', null, 'PILOT · TAP TO RENAME'), v);
+        });
+      });
+      nameEl.replaceChildren(h('small', null, 'PILOT · TAP TO RENAME'), game.d.playerName);
+    }
 
     const cont = h('div', { class: 'panel next-card st r', style: `--ac:${hex(cup.accent)}` },
       h('div', { class: 'panel-h' }, h('b', null, 'NEXT'), `${cup.name}`),

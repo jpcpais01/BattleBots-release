@@ -53,8 +53,8 @@ export const CUPS: Cup[] = [
     id: 'rustbelt', index: 0, name: 'RUST BELT OPEN', city: 'Detroit', country: 'USA', lat: 42.33, lon: -83.05, theme: 'rustbelt', accent: 0xe0782a,
     blurb: 'Where every champion started: a leaky warehouse and a lot of folding chairs.', base: 300, prize: 'kodiak_head',
     fights: [
-      opp('tin_lizzie', 'TIN LIZZIE', 'The Wobbly Classic', 'Cheerful, rickety, throws every punch from her ankles.', ['WILD', 'SLOW'], 1, buildFromMaker('scrapyard')),
-      opp('grandma_gearbox', 'GRANDMA GEARBOX', 'Sweet. Terrifying.', 'Brings cookies. Hits like a pension audit.', ['PATIENT', 'COUNTERS'], 1, mix('scrapyard', { fists: 'kodiak', arms: 'kodiak' })),
+      opp('tin_lizzie', 'TIN LIZZIE', 'The Wobbly Classic', 'Cheerful, rickety, throws every punch from her ankles.', ['WILD', 'SLOW'], 1, mix('scrapyard', { head: 'aegis', legs: 'zephyr' })),
+      opp('grandma_gearbox', 'GRANDMA GEARBOX', 'Sweet. Terrifying.', 'Brings cookies. Hits like a pension audit.', ['PATIENT', 'COUNTERS'], 1, mix('scrapyard', { fists: 'kodiak', arms: 'kodiak', chest: 'volta' })),
       opp('rustbucket_randy', 'RUSTBUCKET RANDY', 'Local Legend', 'Has never lost at the Rust Belt. Has never fought anyone good.', ['BRAWLER', 'TOUGH'], 2, mix('scrapyard', { head: 'kodiak', chest: 'kodiak', legs: 'kodiak' }), true),
     ],
   },

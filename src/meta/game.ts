@@ -35,9 +35,6 @@ const SET_DISCOUNT = 0.9;
 /** Everything about the player's progress: parts, credits, cups, rewards. UI reads from here, never from the save directly. */
 export class Game {
   readonly save: SaveManager;
-  /** losses in the current cup run (for the star rating); not persisted */
-  private runLosses = 0;
-
   constructor(store = new LocalStorageStore()) {
     this.save = new SaveManager(store);
   }
@@ -193,16 +190,17 @@ export class Game {
         this.grantPart(salv.id);
       }
       if (prog.fight >= cup.fights.length) {
+        const repeat = prog.completed;
         prog.completed = true;
         s.cupCompleted = true;
-        s.stars = Math.max(1, 3 - this.runLosses);
+        s.stars = Math.max(1, 3 - (prog.losses ?? 0));
         prog.stars = Math.max(prog.stars, s.stars);
-        s.lines.push({ label: 'CUP CHAMPION', amount: Math.round(cup.base * 2.5) });
+        s.lines.push({ label: repeat ? 'CUP CHAMPION (REPEAT)' : 'CUP CHAMPION', amount: Math.round(cup.base * (repeat ? 0.6 : 2.5)) });
         st.cupsWon++;
         const prize = getPart(cup.prize);
         s.prizePart = prize;
         if (!this.owns(prize.id)) this.grantPart(prize.id);
-        else s.lines.push({ label: 'PRIZE (ALREADY OWNED)', amount: Math.round(prize.price * 0.5) });
+        else if (!repeat) s.lines.push({ label: 'PRIZE (ALREADY OWNED)', amount: Math.round(prize.price * 0.5) });
         const next = CUPS[cup.index + 1];
         if (next && !this.cup(next.id).unlocked) {
           this.cup(next.id).unlocked = true;
@@ -210,11 +208,11 @@ export class Game {
         }
         prog.fight = 0;
         s.nextFight = 0;
-        this.runLosses = 0;
+        prog.losses = 0;
       }
     } else {
       st.losses++;
-      this.runLosses++;
+      prog.losses = (prog.losses ?? 0) + 1;
       prog.fight = 0;
       s.nextFight = 0;
       // small consolation so a loss never feels like a waste
@@ -239,7 +237,6 @@ export class Game {
 
   async reset(): Promise<void> {
     await this.save.reset();
-    this.runLosses = 0;
     this.ensureCups();
     this.save.commit();
   }

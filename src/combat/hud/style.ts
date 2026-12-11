@@ -46,7 +46,7 @@ export const HUD_CSS = /* css */ `
 /* ---------- callouts, numbers, combo ---------- */
 .bb-call{position:absolute;left:0;right:0;top:21%;text-align:center;font-weight:800;font-size:calc(var(--u)*5.6);letter-spacing:.06em;font-style:italic;opacity:0;white-space:nowrap;
   text-shadow:0 3px 0 rgba(0,0,0,.65),0 0 24px rgba(0,0,0,.7);-webkit-text-stroke:1.5px rgba(0,0,0,.6);transform:skewX(-8deg)}
-.bb-call.crit{color:#ffd23a;font-size:calc(var(--u)*4.6);top:25%}
+.bb-call.crit{color:#ffd23a;font-size:calc(var(--u)*4.2);top:13%}
 .bb-call.detach{color:#ff5a3a;font-size:calc(var(--u)*7.4);top:18%}
 .bb-call.warn{color:#ff3b3b;font-size:calc(var(--u)*6.2)}
 .bb-call.info{color:#fff;font-size:calc(var(--u)*3.6);top:26%}

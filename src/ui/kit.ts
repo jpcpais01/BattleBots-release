@@ -322,6 +322,31 @@ export function confirmDialog(host: HTMLElement, title: string, msg: string, yes
   });
 }
 
+/** small text prompt (pilot name): resolves to the trimmed text, or null when cancelled */
+export function promptDialog(host: HTMLElement, title: string, value: string, max = 12): Promise<string | null> {
+  return new Promise((res) => {
+    const close = (v: string | null): void => {
+      m.remove();
+      res(v);
+    };
+    const input = h('input', { type: 'text', maxlength: String(max), value, class: 'name-input', spellcheck: 'false', autocomplete: 'off', style: 'width:100%;font:inherit;font-size:1.4em;font-weight:800;letter-spacing:.08em;text-transform:uppercase;text-align:center;padding:.4em;border-radius:.4em;border:2px solid var(--ac,#ff7a1a);background:#0b0f18;color:#fff' }) as HTMLInputElement;
+    const ok = (): void => close(input.value.trim().slice(0, max).toUpperCase() || null);
+    input.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') ok();
+      else if (e.key === 'Escape') close(null);
+    });
+    const m = h('div', { class: 'modal' },
+      h('div', { class: 'panel' }, h('h2', null, title), input,
+        h('div', { class: 'acts' }, button('CANCEL', { sm: true, snd: 'back', onClick: () => close(null) }), button('SAVE', { sm: true, primary: true, snd: 'confirm', onClick: ok }))));
+    host.appendChild(m);
+    setTimeout(() => {
+      input.focus();
+      input.select();
+    }, 50);
+  });
+}
+
 // ---- stat helpers shared by screens -----------------------------------------------------------------
 
 export function dominantMaker(build: BotBuild): MakerId {

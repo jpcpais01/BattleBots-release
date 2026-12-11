@@ -84,6 +84,13 @@ export class App {
     window.addEventListener('keydown', unlock, { capture: true });
     // android back button / escape
     window.addEventListener('keydown', (e) => {
+      // Esc / P while the pause menu is open close it (and stop the fight scene's own handler from re-opening it)
+      if (this.pause && (e.code === 'Escape' || e.code === 'KeyP')) {
+        e.stopImmediatePropagation();
+        e.preventDefault();
+        this.closePause();
+        return;
+      }
       if (e.code === 'Escape') this.back();
     });
     document.addEventListener('visibilitychange', () => {

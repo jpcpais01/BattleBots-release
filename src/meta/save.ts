@@ -59,6 +59,8 @@ export interface CupProgress {
   fight: number;
   /** best clean-run score (stars 0-3) */
   stars: number;
+  /** losses in the current run of this cup (for the star rating); saved so a reload doesn't reset it */
+  losses?: number;
 }
 
 export interface Settings {
