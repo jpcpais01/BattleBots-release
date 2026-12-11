@@ -248,6 +248,28 @@ export class ArenaScene implements GameScene {
     this.debris.update(dt);
   }
 
+  /** advance environment animation (screens, LEDs, crowd, material flash decay); used by scenes that drive the bots themselves */
+  tickEnv(dt: number, cheer?: number): void {
+    this.uniforms.uTime.value += dt;
+    this.bots[0].update(dt);
+    this.bots[1].update(dt);
+    this.crowd.setCheer(cheer ?? 0.2 + 0.18 * Math.sin(this.uniforms.uTime.value * 0.23));
+  }
+
+  /** keep the camera aspect / fov in sync with the canvas (portrait widens the view) */
+  fitCamera(): void {
+    const { width, height } = this.ctx.gl.size;
+    const aspect = width / height;
+    if (Math.abs(this.camera.aspect - aspect) > 1e-3) {
+      this.camera.aspect = aspect;
+      this.camera.updateProjectionMatrix();
+    }
+  }
+
+  get keyLightRef(): DirectionalLight {
+    return this.keyLight;
+  }
+
   render(_alpha: number, dt: number): void {
     this.uniforms.uTime.value += dt;
     const [a, b] = this.bots;

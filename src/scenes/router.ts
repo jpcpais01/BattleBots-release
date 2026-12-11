@@ -1,16 +1,18 @@
 import { bus } from '../core/events';
 import type { GameRenderer } from '../render/renderer';
 import { ArenaScene } from './arena';
+import { AnimLabScene } from './animLab';
 import { GarageScene } from './garage';
 import type { GameScene, SceneContext } from './types';
 
-export type SceneName = 'arena' | 'garage';
-export const SCENE_NAMES: SceneName[] = ['arena', 'garage'];
+export type SceneName = 'arena' | 'garage' | 'lab';
+export const SCENE_NAMES: SceneName[] = ['arena', 'garage', 'lab'];
 
 type Factory = (ctx: SceneContext) => GameScene;
 const FACTORIES: Record<SceneName, Factory> = {
   arena: (c) => new ArenaScene(c),
   garage: (c) => new GarageScene(c),
+  lab: (c) => new AnimLabScene(c),
 };
 
 /** Temporary dev router (?scene=arena|garage). M3 replaces this with the menu flow. */

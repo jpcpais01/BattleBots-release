@@ -22,6 +22,11 @@ export interface BBApi {
   measureDrawCalls(): ReturnType<GameRenderer['measureDrawCalls']>;
   /** wait for N rendered frames */
   frames(n: number): Promise<void>;
+  /** current scene object (dev / tests) */
+  scene(): unknown;
+  /** advance exactly n fixed sim steps then render (deterministic capture; pair with setTimeScale(0)) */
+  step(n?: number): void;
+  [k: string]: unknown;
 }
 
 export function installBB(router: SceneRouter, gl: GameRenderer, loop: GameLoop): BBApi {
@@ -77,6 +82,10 @@ export function installBB(router: SceneRouter, gl: GameRenderer, loop: GameLoop)
       gl.setTier(tier);
     },
     measureDrawCalls: () => gl.measureDrawCalls(),
+    scene: () => router.current,
+    step(n = 1) {
+      loop.stepManual(n);
+    },
     frames(n) {
       return new Promise((res) => frameWaiters.push({ n, res }));
     },

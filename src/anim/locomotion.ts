@@ -1,0 +1,274 @@
+import { angleDiff, clamp, damp } from './curves';
+
+/**
+ * Velocity driven procedural stepping (DESIGN 6.2.4). Each foot is either PLANTED at a fixed world
+ * position/yaw (it can never slide, by construction) or SWINGING along an arc to a predicted landing spot.
+ * A step starts when the planted foot drifts too far from its ideal place under the (moving) root; feet
+ * alternate; step time scales with speed and mass. One-leg bots switch to a hop gait.
+ */
+export interface FootState {
+  present: boolean;
+  planted: boolean;
+  /** world position / yaw of the ankle projection */
+  x: number;
+  z: number;
+  yaw: number;
+  /** height of the sole above the floor (m) while swinging */
+  lift: number;
+  /** foot pitch (rad, + toes down) */
+  pitch: number;
+  /** 0..1 how high the foot is relative to the full step arc */
+  liftN: number;
+  sx: number;
+  sz: number;
+  syaw: number;
+  tx: number;
+  tz: number;
+  tyaw: number;
+  t: number;
+  T: number;
+}
+
+export interface RootState {
+  x: number;
+  z: number;
+  yaw: number;
+  vx: number;
+  vz: number;
+}
+
+export interface LocoParams {
+  /** leg length thigh+shin (m) */
+  L: number;
+  /** foot half separation (m) */
+  footX: number;
+  footZLead: number;
+  footZRear: number;
+  yawLead: number;
+  yawRear: number;
+  /** 0..1 */
+  massN: number;
+}
+
+const mkFoot = (): FootState => ({
+  present: true, planted: true, x: 0, z: 0, yaw: 0, lift: 0, pitch: 0, liftN: 0, sx: 0, sz: 0, syaw: 0, tx: 0, tz: 0, tyaw: 0, t: 0, T: 0.2,
+});
+
+export class Locomotion {
+  readonly feet: [FootState, FootState] = [mkFoot(), mkFoot()];
+  /** root-local home placement of each foot (mirrored for the stance) */
+  readonly homeX = new Float32Array(2);
+  readonly homeZ = new Float32Array(2);
+  readonly homeYaw = new Float32Array(2);
+  /** pose owns this foot (kick / free body); stepping is suspended */
+  readonly suppress = [false, false];
+  /** extra pelvis height gained during a hop (m) */
+  hopRise = 0;
+  /** weight transfer: lateral pelvis target in root-local metres */
+  sway = 0;
+  /** 0..1 current horizontal speed relative to the fighter's top speed */
+  speedN = 0;
+  hop = false;
+  hopFoot = 0;
+  /** swing progress of the foot that is currently stepping (-1 none) */
+  stepPhase = -1;
+  onStep: ((foot: number, heavy: number) => void) | null = null;
+  private stepH: number;
+  private baseT: number;
+  private thr: number;
+  private p: LocoParams;
+  private lastMoveSpeed = 0;
+
+  constructor(p: LocoParams, public mirror: 1 | -1) {
+    this.p = p;
+    this.stepH = p.L * 0.085 + 0.02;
+    this.baseT = 0.15 + 0.13 * p.massN;
+    this.thr = p.L * 0.17;
+    this.homeX[0] = mirror * p.footX;
+    this.homeX[1] = -mirror * p.footX;
+    this.homeZ[0] = p.footZLead;
+    this.homeZ[1] = p.footZRear;
+    this.homeYaw[0] = -0.08 * mirror;
+    this.homeYaw[1] = -0.5 * mirror;
+  }
+
+  /** plant both feet at their homes under the given root */
+  reset(r: RootState): void {
+    for (let i = 0; i < 2; i++) this.reseat(i, r);
+  }
+
+  reseat(i: number, r: RootState): void {
+    const f = this.feet[i];
+    const c = Math.cos(r.yaw);
+    const s = Math.sin(r.yaw);
+    const hx = this.hop && i === this.hopFoot ? 0 : this.homeX[i];
+    f.x = r.x + hx * c + this.homeZ[i] * s;
+    f.z = r.z - hx * s + this.homeZ[i] * c;
+    f.yaw = r.yaw + this.homeYaw[i];
+    f.planted = true;
+    f.lift = 0;
+    f.liftN = 0;
+    f.pitch = 0;
+  }
+
+  setLegs(present0: boolean, present1: boolean): void {
+    this.feet[0].present = present0;
+    this.feet[1].present = present1;
+    this.hop = present0 !== present1;
+    this.hopFoot = present0 ? 0 : 1;
+  }
+
+  update(dt: number, r: RootState, free: boolean, moveSpeedMax: number): void {
+    const c = Math.cos(r.yaw);
+    const s = Math.sin(r.yaw);
+    const speed = Math.hypot(r.vx, r.vz);
+    this.speedN = clamp(speed / Math.max(0.5, moveSpeedMax), 0, 1.3);
+    this.lastMoveSpeed = speed;
+    // local velocity
+    const vlx = r.vx * c - r.vz * s;
+    const vlz = r.vx * s + r.vz * c;
+    const L = this.p.L;
+    const stepT = (this.baseT * (1 - 0.32 * clamp(this.speedN, 0, 1))) * (this.hop ? 1.5 : 1);
+    const stepH = (this.stepH * (0.55 + 0.7 * clamp(this.speedN, 0, 1))) * (this.hop ? 1.7 : 1);
+    const leadT = 0.1 + stepT * 0.5;
+
+    // advance swings
+    let swingingCount = 0;
+    this.stepPhase = -1;
+    for (let i = 0; i < 2; i++) {
+      const f = this.feet[i];
+      if (!f.present) continue;
+      const hxLocal = this.hop && i === this.hopFoot ? 0 : this.homeX[i];
+      const ilx = hxLocal + clamp(vlx * leadT, -0.4 * L, 0.4 * L);
+      const ilz = this.homeZ[i] + clamp(vlz * leadT, -0.45 * L, 0.45 * L);
+      const ix = r.x + ilx * c + ilz * s;
+      const iz = r.z - ilx * s + ilz * c;
+      const iyaw = r.yaw + this.homeYaw[i];
+      if (free || this.suppress[i]) {
+        // pose owned: keep the foot where the ideal spot is so it re-plants without a corrective step
+        if (!f.planted || this.suppress[i] || free) {
+          f.x = ix;
+          f.z = iz;
+          f.yaw = iyaw;
+          f.planted = true;
+          f.lift = 0;
+          f.liftN = 0;
+          f.pitch = 0;
+        }
+        continue;
+      }
+      if (!f.planted) {
+        swingingCount++;
+        f.t += dt;
+        // re-aim at the predicted landing spot while in flight
+        f.tx = ix;
+        f.tz = iz;
+        f.tyaw = iyaw;
+        const u = clamp(f.t / f.T, 0, 1);
+        this.stepPhase = u;
+        const e = u * u * (3 - 2 * u);
+        const e2 = 1 - (1 - u) * (1 - u); // lead in a little faster: foot gets there early, then settles
+        const k = e * 0.55 + e2 * 0.45;
+        f.x = f.sx + (f.tx - f.sx) * k;
+        f.z = f.sz + (f.tz - f.sz) * k;
+        f.yaw = f.syaw + angleDiff(f.syaw, f.tyaw) * k;
+        const arc = Math.sin(u * Math.PI);
+        f.lift = stepH * Math.pow(arc, 0.8);
+        f.liftN = clamp(f.lift / Math.max(0.01, this.stepH * 1.2), 0, 1);
+        f.pitch = 0.5 * (1 - 2 * u) * arc;
+        if (u >= 1) {
+          f.planted = true;
+          f.x = f.tx;
+          f.z = f.tz;
+          f.yaw = f.tyaw;
+          f.lift = 0;
+          f.liftN = 0;
+          f.pitch = 0;
+          this.onStep?.(i, 0.4 + 0.6 * this.p.massN);
+        }
+      }
+    }
+
+    if (free) return;
+
+    // trigger new steps
+    const still = speed < 0.25;
+    const thr = this.thr * (still ? 1.5 : 1);
+    let best = -1;
+    let bestScore = 0;
+    for (let i = 0; i < 2; i++) {
+      const f = this.feet[i];
+      if (!f.present || !f.planted || this.suppress[i]) continue;
+      if (this.hop && i !== this.hopFoot) continue;
+      const hxLocal = this.hop && i === this.hopFoot ? 0 : this.homeX[i];
+      const ilx = hxLocal + clamp(vlx * leadT, -0.4 * L, 0.4 * L);
+      const ilz = this.homeZ[i] + clamp(vlz * leadT, -0.45 * L, 0.45 * L);
+      const ix = r.x + ilx * c + ilz * s;
+      const iz = r.z - ilx * s + ilz * c;
+      const err = Math.hypot(f.x - ix, f.z - iz);
+      const yawErr = Math.abs(angleDiff(f.yaw, r.yaw + this.homeYaw[i]));
+      const score = Math.max(err / thr, yawErr / 0.75);
+      if (score > 1 && score > bestScore) {
+        // the other foot must be down (or nearly landed) unless the error is large (lunge / knockback)
+        const o = this.feet[1 - i];
+        const otherOk = !o.present || o.planted || o.t / o.T > 0.65 || score > 2.1 || this.hop;
+        if (swingingCount === 0 || otherOk) {
+          best = i;
+          bestScore = score;
+        }
+      }
+    }
+    if (best >= 0) {
+      const f = this.feet[best];
+      f.planted = false;
+      f.sx = f.x;
+      f.sz = f.z;
+      f.syaw = f.yaw;
+      f.t = 0;
+      f.T = clamp(stepT * (bestScore > 2.5 ? 0.75 : 1), 0.11, 0.5);
+      f.tx = f.x;
+      f.tz = f.z;
+      f.tyaw = f.yaw;
+    }
+
+    // hop rise (single leg): pelvis climbs during the flight
+    let rise = 0;
+    if (this.hop) {
+      const f = this.feet[this.hopFoot];
+      if (!f.planted) rise = Math.sin(clamp(f.t / f.T, 0, 1) * Math.PI) * this.p.L * 0.11;
+    }
+    this.hopRise = damp(this.hopRise, rise, 30, dt);
+
+    // weight transfer: pelvis moves over the supporting foot
+    let wsum = 0;
+    let xsum = 0;
+    for (let i = 0; i < 2; i++) {
+      const f = this.feet[i];
+      if (!f.present) continue;
+      const w = 1 - f.liftN * 0.9;
+      const dx = f.x - r.x;
+      const dz = f.z - r.z;
+      const lx = dx * c - dz * s;
+      wsum += w;
+      xsum += w * lx;
+    }
+    const target = wsum > 0 ? xsum / wsum : 0;
+    this.sway = damp(this.sway, this.hop ? target : target * 0.55, 18, dt);
+  }
+
+  /** root-local coordinates of foot i: [x, z] written to out */
+  local(i: number, r: RootState, out: { x: number; z: number; yaw: number }): void {
+    const f = this.feet[i];
+    const c = Math.cos(r.yaw);
+    const s = Math.sin(r.yaw);
+    const dx = f.x - r.x;
+    const dz = f.z - r.z;
+    out.x = dx * c - dz * s;
+    out.z = dx * s + dz * c;
+    out.yaw = angleDiff(r.yaw, f.yaw);
+  }
+
+  get currentSpeed(): number {
+    return this.lastMoveSpeed;
+  }
+}

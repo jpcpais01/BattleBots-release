@@ -1,0 +1,581 @@
+import { Euler, Quaternion, Vector3, type Object3D } from 'three';
+import type { Bot } from '../bots/assemble';
+import { poseHand, type HandPoseName, type SideKey } from '../bots/rig';
+import { angleDiff, clamp, damp, E, ease, noise1 } from './curves';
+import { applyLimbPole, makeTwoBoneResult, solveTwoBone } from './ik';
+import { Locomotion, type RootState } from './locomotion';
+import type { MoveRunner } from './moves';
+import { blendPose, CH, GUARD, makePose, NCH, type Pose } from './pose';
+import { ReactionSprings, RS } from './reaction';
+
+const HAND_NAMES: HandPoseName[] = ['fist', 'open', 'point', 'thumbsUp', 'peace', 'relaxed'];
+
+const _e = new Euler(0, 0, 0, 'YXZ');
+const _qa = new Quaternion();
+const _qb = new Quaternion();
+const _qc = new Quaternion();
+const _qp = new Quaternion();
+const _qpi = new Quaternion();
+const _v1 = new Vector3();
+const _v2 = new Vector3();
+const _v3 = new Vector3();
+const _v4 = new Vector3();
+const _pole = new Vector3();
+const _res = makeTwoBoneResult();
+const _loc = { x: 0, z: 0, yaw: 0 };
+const _up = new Vector3(0, 1, 0);
+
+const eul = (q: Quaternion, x: number, y: number, z: number): Quaternion => {
+  _e.set(x, y, z, 'YXZ');
+  return q.setFromEuler(_e);
+};
+
+/** joints that are interpolated between sim steps (render smoothing under hit-stop / slow-mo) */
+const NJ = 17;
+
+/**
+ * Per-fighter animation: composes the pose channels (guard + idle + current move, crossfaded), runs the
+ * hit-reaction springs and locomotion, then solves the body: pelvis height from planted feet, two-bone IK
+ * for legs (planted/stepping or kicking) and arms (pose targets blended with the attack-aim target), spine
+ * / chest twist with head look-at. Results are stored for render interpolation between sim steps.
+ */
+export class Animator {
+  readonly bot: Bot;
+  readonly runner: MoveRunner;
+  readonly loco: Locomotion;
+  readonly react = new ReactionSprings();
+  /** +1 orthodox (left lead), -1 southpaw */
+  readonly m: 1 | -1;
+  readonly leadKey: SideKey;
+  readonly L: number;
+  readonly A: number;
+  /** current composed pose (after crossfade); inspected by tests/tools */
+  readonly out: Pose = makePose();
+  private tgt: Pose = makePose();
+  private from: Pose = makePose();
+  private lastSerial = -1;
+  private hadMove = false;
+  private blendT = 1;
+  private blendDur = 0.07;
+  /** root state (world); the fighter writes this each sim step */
+  readonly root: RootState = { x: 0, z: 0, yaw: 0, vx: 0, vz: 0 };
+  /** world point the head tracks */
+  readonly look = new Vector3(0, 1.6, 5);
+  /** world wrist targets for attack aiming (arm 0/1), foot targets for kicks */
+  readonly aim: [Vector3, Vector3] = [new Vector3(), new Vector3()];
+  readonly kickAim: [Vector3, Vector3] = [new Vector3(), new Vector3()];
+  aimValid: [boolean, boolean] = [false, false];
+  kickValid: [boolean, boolean] = [false, false];
+  /** limp (disabled) arms */
+  readonly limp: [boolean, boolean] = [false, false];
+  private limpW = [0, 0];
+  /** 0..1 idle life (breathing, bounce) */
+  idle = 1;
+  /** boxer bounce amount, raised while the fighter is mobile */
+  bounce = 1;
+  /** damage driven servo jitter amount 0..1 */
+  jitter = 0;
+  /** skip writing root transform (stretcher / victory staging) */
+  manualRoot = false;
+  time = 0;
+  private phase: number;
+  // pelvis / look state
+  private pelvisY = 0;
+  private lyaw = 0;
+  private lpitch = 0;
+  private armPresent: [boolean, boolean] = [true, true];
+  private legPresent: [boolean, boolean] = [true, true];
+  private headPresent = true;
+  private handApplied = [-1, -1];
+  private handBlend = [0, 0];
+  private accX = 0;
+  private accZ = 0;
+  private lastVlx = 0;
+  private lastVlz = 0;
+  // interpolation storage
+  private readonly joints: Object3D[];
+  private readonly prevQ: Quaternion[] = [];
+  private readonly currQ: Quaternion[] = [];
+  private prevPelvis = new Vector3();
+  private currPelvis = new Vector3();
+  private prevRoot = { x: 0, z: 0, yaw: 0 };
+  private currRoot = { x: 0, z: 0, yaw: 0 };
+  private jointSkip: boolean[];
+  /** extra root height (m) applied to the whole body (hop / launched) */
+  rootY = 0;
+  /** extra pelvis lift so a lying body rests exactly on the floor (calibrated per bot) */
+  lieLift = 0;
+  private prevRootY = 0;
+  private currRootY = 0;
+  /** world positions captured at sim time, for hit-box velocity */
+  readonly footX: [number, number];
+
+  constructor(bot: Bot, runner: MoveRunner, lead: SideKey) {
+    this.bot = bot;
+    this.runner = runner;
+    this.leadKey = lead;
+    this.m = lead === 'L' ? 1 : -1;
+    const r = bot.rig;
+    this.L = r.thigh + r.shin;
+    this.A = r.upper + r.fore;
+    this.phase = bot.stance.phase;
+    const mass = bot.stats.mass;
+    this.loco = new Locomotion(
+      {
+        L: this.L,
+        footX: r.hipX + 0.1 + r.legLen * 0.03,
+        footZLead: 0.1 + r.legLen * 0.12,
+        footZRear: -(0.08 + r.legLen * 0.1),
+        yawLead: -0.08,
+        yawRear: -0.5,
+        massN: clamp((mass - 220) / 650, 0, 1),
+      },
+      this.m,
+    );
+    this.react.gain = 1;
+    const J = bot.joints;
+    const S = (k: SideKey): number => (k === 'L' ? 0 : 1);
+    void S;
+    this.joints = [
+      J.pelvis, J.spine, J.chest, J.neck, J.head,
+      J.upperArm.L, J.upperArm.R, J.forearm.L, J.forearm.R, J.hand.L, J.hand.R,
+      J.thigh.L, J.thigh.R, J.shin.L, J.shin.R, J.foot.L, J.foot.R,
+    ];
+    for (let i = 0; i < NJ; i++) {
+      this.prevQ.push(new Quaternion());
+      this.currQ.push(new Quaternion());
+    }
+    this.jointSkip = new Array<boolean>(NJ).fill(false);
+    this.footX = [0, 0];
+    this.pelvisY = bot.stance.pelvisHeight();
+    this.refreshParts();
+    this.reset(0, 0, 0);
+  }
+
+  /** side key for arm/leg index (0 lead, 1 rear) */
+  sideOf(i: number): SideKey {
+    return i === 0 ? this.leadKey : this.leadKey === 'L' ? 'R' : 'L';
+  }
+  /** index of a side key (0 lead / 1 rear) */
+  idxOf(side: SideKey): number {
+    return side === this.leadKey ? 0 : 1;
+  }
+  /** +1 left, -1 right for index i */
+  signOf(i: number): number {
+    return i === 0 ? this.m : -this.m;
+  }
+
+  /** re-read which parts are still attached (call after a detachment) */
+  refreshParts(): void {
+    const b = this.bot;
+    for (let i = 0; i < 2; i++) {
+      const s = this.sideOf(i);
+      this.armPresent[i] = !(b.state('arms', s)?.detached);
+      this.legPresent[i] = !(b.state('legs', s)?.detached);
+    }
+    this.headPresent = !(b.state('head', 'C')?.detached);
+    const sk = this.jointSkip;
+    const idx = (o: Object3D): number => this.joints.indexOf(o);
+    sk.fill(false);
+    for (let i = 0; i < 2; i++) {
+      const s = this.sideOf(i);
+      const J = b.joints;
+      if (!this.armPresent[i]) for (const o of [J.upperArm[s], J.forearm[s], J.hand[s]]) sk[idx(o)] = true;
+      if (!this.legPresent[i]) for (const o of [J.thigh[s], J.shin[s], J.foot[s]]) sk[idx(o)] = true;
+    }
+    if (!this.headPresent) sk[idx(b.joints.head)] = true;
+    this.loco.setLegs(this.legPresent[0], this.legPresent[1]);
+  }
+
+  reset(x: number, z: number, yaw: number): void {
+    this.root.x = x;
+    this.root.z = z;
+    this.root.yaw = yaw;
+    this.root.vx = 0;
+    this.root.vz = 0;
+    this.loco.reset(this.root);
+    this.react.reset();
+    this.out.set(GUARD);
+    this.tgt.set(GUARD);
+    this.from.set(GUARD);
+    this.blendT = 1;
+    this.pelvisY = 0;
+    this.solve(0, true);
+    this.snap();
+  }
+
+  /** begin a crossfade from the current output to whatever the pose composes next */
+  interrupt(dur = 0.09): void {
+    this.from.set(this.out);
+    this.blendT = 0;
+    this.blendDur = dur;
+  }
+
+  /** advance one fixed sim step */
+  update(dt: number): void {
+    this.time += dt;
+    this.composePose(dt);
+    this.react.update(dt);
+    this.solve(dt, false);
+    this.record();
+  }
+
+  // ---- pose composition -----------------------------------------------------------------------------
+
+  private composePose(dt: number): void {
+    const tgt = this.tgt;
+    const t = this.time + this.phase;
+    tgt.set(GUARD);
+    const k = this.idle;
+    // idle life: boxer bounce (a gentle knee dip), breathing, weight shift, hand weave
+    const bp = Math.sin(t * 7.2);
+    const bounce = this.bounce * k;
+    tgt[CH.pDrop] += 0.011 * bp * bounce + 0.006 * Math.sin(t * 2.1) * k;
+    tgt[CH.sPitch] += 0.014 * Math.sin(t * 2.1 - 0.7) * k + 0.012 * bp * bounce;
+    tgt[CH.cPitch] += 0.012 * Math.sin(t * 2.1) * k;
+    tgt[CH.pX] += 0.018 * Math.sin(t * 0.9) * k;
+    tgt[CH.sRoll] += 0.02 * Math.sin(t * 0.9 + 0.5) * k;
+    tgt[CH.ay0] += 0.014 * Math.sin(t * 3.6) * k;
+    tgt[CH.az0] += 0.016 * Math.sin(t * 2.8 + 1.2) * k;
+    tgt[CH.ay1] += 0.012 * Math.sin(t * 3.1 + 2.0) * k;
+    tgt[CH.nRoll] += 0.015 * Math.sin(t * 1.3) * k;
+    const run = this.runner;
+    const serial = run.serial;
+    const hasMove = !!run.cm && !run.done;
+    if (serial !== this.lastSerial) {
+      this.lastSerial = serial;
+      if (run.cm) {
+        this.from.set(this.out);
+        this.blendT = 0;
+        this.blendDur = run.cm.def.blendIn ?? 0.065;
+      }
+    } else if (!hasMove && this.hadMove) {
+      this.from.set(this.out);
+      this.blendT = 0;
+      this.blendDur = 0.1;
+    }
+    this.hadMove = hasMove;
+    if (run.cm && !run.done) run.sample(tgt);
+    else if (run.cm && run.done && run.cm.def.holdAfter === undefined) run.sample(tgt);
+    if (this.blendT < this.blendDur) {
+      this.blendT = Math.min(this.blendDur, this.blendT + dt);
+      const w = ease(E.io2, this.blendT / this.blendDur);
+      blendPose(this.out, this.from, tgt, w);
+    } else this.out.set(tgt);
+    // disabled arms hang limp
+    const out = this.out;
+    for (let i = 0; i < 2; i++) {
+      this.limpW[i] = damp(this.limpW[i], this.limp[i] ? 1 : 0, 9, dt);
+      const w = this.limpW[i];
+      if (w > 0.002) {
+        const s = Math.sin(t * 1.7 + i) * 0.03;
+        out[CH[`ax${i}`]] += (0.36 - out[CH[`ax${i}`]]) * w;
+        out[CH[`ay${i}`]] += (-0.93 + s - out[CH[`ay${i}`]]) * w;
+        out[CH[`az${i}`]] += (0.1 - out[CH[`az${i}`]]) * w;
+        out[CH[`aim${i}`]] *= 1 - w;
+        out[CH[`awp${i}`]] += (0.25 - out[CH[`awp${i}`]]) * w;
+        out[CH[`hand${i}`]] = w > 0.5 ? 5 : out[CH[`hand${i}`]];
+      }
+    }
+    void NCH;
+  }
+
+  // ---- body solve -----------------------------------------------------------------------------------
+
+  private solve(dt: number, instant: boolean): void {
+    const bot = this.bot;
+    const J = bot.joints;
+    const r = bot.rig;
+    const out = this.out;
+    const m = this.m;
+    const L = this.L;
+    const A = this.A;
+    const root = this.root;
+    const free = out[CH.free] > 0.5;
+    const sp = this.react.x;
+    this.time += 0; // (time advances in update)
+
+    // acceleration lean (body leans into velocity changes)
+    const c = Math.cos(root.yaw);
+    const s = Math.sin(root.yaw);
+    const vlx = root.vx * c - root.vz * s;
+    const vlz = root.vx * s + root.vz * c;
+    if (dt > 0) {
+      this.accX = damp(this.accX, (vlx - this.lastVlx) / dt, 12, dt);
+      this.accZ = damp(this.accZ, (vlz - this.lastVlz) / dt, 12, dt);
+    }
+    this.lastVlx = vlx;
+    this.lastVlz = vlz;
+
+    // root transform (sim state; interpolated at render)
+    if (!this.manualRoot) {
+      bot.root.position.set(root.x, this.rootY, root.z);
+      bot.root.rotation.y = root.yaw;
+    }
+
+    // ---- locomotion
+    this.loco.suppress[0] = !free && out[CH.fw0] > 0.02;
+    this.loco.suppress[1] = !free && out[CH.fw1] > 0.02;
+    this.loco.update(dt, root, free, Math.max(2, bot.stats.speed));
+
+    // ---- pelvis orientation
+    const pYaw = out[CH.pYaw] * m;
+    const pitchP = out[CH.pPitch];
+    const rollP = out[CH.pRoll] * m;
+    eul(_qp, pitchP, pYaw, rollP);
+    _qpi.copy(_qp).invert();
+
+    // ---- foot ankle targets in root space
+    const ankle = this.ankle;
+    for (let i = 0; i < 2; i++) {
+      if (!this.legPresent[i]) continue;
+      const f = this.loco.feet[i];
+      this.loco.local(i, root, _loc);
+      const side = this.signOf(i);
+      let w = free ? 1 : clamp(out[CH[`fw${i}`]], 0, 1);
+      let ax = _loc.x;
+      let ay = r.footH + f.lift;
+      let az = _loc.z;
+      let yawR = _loc.yaw;
+      let pitch = f.pitch;
+      if (w > 0.001 || free) {
+        const faim = out[CH[`faim${i}`]];
+        let px = side * out[CH[`fx${i}`]] * L;
+        let py = r.footH + out[CH[`fy${i}`]] * L;
+        let pz = out[CH[`fz${i}`]] * L;
+        if (faim > 0.001 && this.kickValid[i]) {
+          // world target -> root space
+          _v1.copy(this.kickAim[i]);
+          bot.root.worldToLocal(_v1);
+          px += (_v1.x - px) * faim;
+          py += (_v1.y - py) * faim;
+          pz += (_v1.z - pz) * faim;
+        }
+        ax += (px - ax) * w;
+        ay += (py - ay) * w;
+        az += (pz - az) * w;
+        pitch += (out[CH[`fp${i}`]] - pitch) * w;
+        yawR += (this.loco.homeYaw[i] - yawR) * w;
+      }
+      // pivot: the planted foot turns on the spot with the pelvis twist
+      const piv = out[CH[`fv${i}`]];
+      if (piv > 0.001 && w < 0.5) yawR += piv * (pYaw - GUARD[CH.pYaw] * m);
+      ankle[i].set(ax, ay, az);
+      this.footYaw[i] = yawR;
+      this.footPitch[i] = pitch;
+      this.footPoseW[i] = w;
+    }
+
+    // ---- pelvis position
+    const px = out[CH.pX] * m * L + (free ? 0 : this.loco.sway) + sp[RS.pvX] * L;
+    const pz = out[CH.pZ] * L + sp[RS.pvZ] * L;
+    const drop = out[CH.pDrop] + sp[RS.drop];
+    const freeW = clamp(out[CH.free], 0, 1);
+    let py: number;
+    if (freeW >= 0.999) {
+      py = out[CH.pY] * L + r.footH + r.hipDrop + this.lieLift * freeW;
+      this.pelvisY = py;
+    } else {
+      let target = Infinity;
+      let maxY = Infinity;
+      const Lb = L * 0.9;
+      const Lm = L * 0.985;
+      for (let i = 0; i < 2; i++) {
+        if (!this.legPresent[i] || this.footPoseW[i] > 0.5) continue;
+        const side = this.signOf(i);
+        _v1.set(side * r.hipX, -r.hipDrop, 0).applyQuaternion(_qp);
+        const dx = px + _v1.x - ankle[i].x;
+        const dz = pz + _v1.z - ankle[i].z;
+        const dh2 = dx * dx + dz * dz;
+        const v0 = Math.sqrt(Math.max(Lb * Lb - dh2, (0.28 * L) * (0.28 * L)));
+        const v1 = Math.sqrt(Math.max(Lm * Lm - dh2, (0.28 * L) * (0.28 * L)));
+        target = Math.min(target, ankle[i].y + v0 - _v1.y - drop * L);
+        maxY = Math.min(maxY, ankle[i].y + v1 - _v1.y);
+      }
+      if (target === Infinity) target = r.footH + L * 0.9 + r.hipDrop;
+      target += this.loco.hopRise;
+      maxY += this.loco.hopRise;
+      if (instant) this.pelvisY = target;
+      else {
+        const lam = target < this.pelvisY ? 26 : 14;
+        this.pelvisY = damp(this.pelvisY, target, lam, dt);
+      }
+      if (this.pelvisY > maxY) this.pelvisY = maxY;
+      py = this.pelvisY;
+      if (freeW > 0.001) py += (out[CH.pY] * L + r.footH + r.hipDrop + this.lieLift * freeW - py) * freeW;
+    }
+    J.pelvis.position.set(px, py, pz);
+    J.pelvis.quaternion.copy(_qp);
+
+    // ---- legs
+    for (let i = 0; i < 2; i++) {
+      if (!this.legPresent[i]) continue;
+      const k = this.sideOf(i);
+      const side = this.signOf(i);
+      // ankle in pelvis space
+      _v2.copy(ankle[i]).sub(J.pelvis.position).applyQuaternion(_qpi);
+      _v1.set(side * r.hipX, -r.hipDrop, 0);
+      const rel = this.footYaw[i] - pYaw;
+      _pole.set(Math.sin(rel) + side * out[CH[`fk${i}`]], 0.05, Math.cos(rel));
+      solveTwoBone(_v1, _v2, r.thigh, r.shin, _pole, _res);
+      applyLimbPole(_res, 1, _qa, _qb);
+      J.thigh[k].quaternion.copy(_qa);
+      J.shin[k].quaternion.copy(_qb);
+      // foot flat on the floor with the planted world yaw (+ pitch)
+      _qc.setFromAxisAngle(_up, this.footYaw[i]);
+      _qc.multiply(_qa.setFromAxisAngle(_v3.set(1, 0, 0), this.footPitch[i]));
+      _qa.copy(J.thigh[k].quaternion);
+      _qb.copy(J.shin[k].quaternion);
+      _qa.premultiply(_qp).multiply(_qb).invert();
+      J.foot[k].quaternion.copy(_qa).multiply(_qc);
+    }
+
+    // ---- spine / chest
+    const sY = out[CH.sYaw] * m;
+    const sR = out[CH.sRoll] * m;
+    eul(J.spine.quaternion, out[CH.sPitch] * 0.5 + sp[RS.spP], sY * 0.4 + sp[RS.spY], sR * 0.4 + sp[RS.spR]);
+    eul(J.chest.quaternion, out[CH.sPitch] * 0.5 + out[CH.cPitch] + sp[RS.chP] - this.accZ * 0.004, sY * 0.6 + out[CH.cYaw] * m + sp[RS.chY], sR * 0.6 + out[CH.cRoll] * m + sp[RS.chR] - this.accX * 0.004);
+    J.chest.updateWorldMatrix(true, false);
+
+    // ---- head: look at the opponent (counter-rotating the torso twist), plus pose offsets and the spring layer
+    if (this.headPresent) {
+      const hy = r.neckY + r.headNeck + r.headH * 0.45;
+      _v1.copy(this.look);
+      J.chest.worldToLocal(_v1);
+      _v1.y -= hy;
+      const ly = clamp(Math.atan2(_v1.x, _v1.z), -1.05, 1.05);
+      const lp = clamp(-Math.atan2(_v1.y, Math.hypot(_v1.x, _v1.z)), -0.45, 0.55);
+      const lw = out[CH.look];
+      if (instant) {
+        this.lyaw = ly;
+        this.lpitch = lp;
+      } else {
+        this.lyaw = damp(this.lyaw, ly, 20, dt);
+        this.lpitch = damp(this.lpitch, lp, 20, dt);
+      }
+      const jit = this.jitter;
+      const jx = jit > 0.01 ? noise1(this.time * 31, 1) * 0.04 * jit : 0;
+      const jy = jit > 0.01 ? noise1(this.time * 27, 2) * 0.05 * jit : 0;
+      const yaw = this.lyaw * lw;
+      const pitch = this.lpitch * lw + out[CH.nPitch];
+      eul(J.neck.quaternion, pitch * 0.45 + sp[RS.hdP] * 0.45 + jx, yaw * 0.5 + out[CH.nYaw] * m * 0.45 + sp[RS.hdY] * 0.45 + jy, out[CH.nRoll] * m * 0.4 + sp[RS.hdR] * 0.4);
+      eul(J.head.quaternion, pitch * 0.55 + sp[RS.hdP] * 0.55 + jx * 0.6, yaw * 0.5 + out[CH.nYaw] * m * 0.55 + sp[RS.hdY] * 0.55, out[CH.nRoll] * m * 0.6 + sp[RS.hdR] * 0.6);
+    }
+
+    // ---- arms
+    for (let i = 0; i < 2; i++) {
+      if (!this.armPresent[i]) continue;
+      const k = this.sideOf(i);
+      const side = this.signOf(i);
+      const o = i === 0 ? RS.a0X : RS.a1X;
+      let tx = side * out[CH[`ax${i}`]] * A + sp[o] * A;
+      let ty = r.shoulderY + out[CH[`ay${i}`]] * A + sp[o + 1] * A;
+      let tz = out[CH[`az${i}`]] * A + sp[o + 2] * A;
+      _v2.set(side * r.shoulderX, r.shoulderY, 0);
+      const aimW = out[CH[`aim${i}`]];
+      if (aimW > 0.001 && this.aimValid[i]) {
+        _v1.copy(this.aim[i]);
+        J.chest.worldToLocal(_v1);
+        _v3.subVectors(_v1, _v2);
+        const d = _v3.length();
+        const reach = A * 0.99;
+        if (d > reach) _v3.multiplyScalar(reach / d);
+        _v1.addVectors(_v2, _v3);
+        const w = aimW * 0.9;
+        tx += (_v1.x - tx) * w;
+        ty += (_v1.y - ty) * w;
+        tz += (_v1.z - tz) * w;
+      }
+      _v1.set(tx, ty, tz);
+      _pole.set(side * out[CH[`aex${i}`]], out[CH[`aey${i}`]], -0.15);
+      solveTwoBone(_v2, _v1, r.upper, r.fore, _pole, _res);
+      applyLimbPole(_res, -1, _qa, _qb);
+      J.upperArm[k].quaternion.copy(_qa);
+      J.forearm[k].quaternion.copy(_qb);
+      eul(J.hand[k].quaternion, out[CH[`awp${i}`]], out[CH[`awr${i}`]] * side, 0);
+    }
+    this.updateHands();
+  }
+
+  private readonly ankle = [new Vector3(), new Vector3()];
+  private readonly footYaw = [0, 0];
+  private readonly footPitch = [0, 0];
+  private readonly footPoseW = [0, 0];
+
+  private updateHands(): void {
+    const out = this.out;
+    for (let i = 0; i < 2; i++) {
+      if (!this.armPresent[i]) continue;
+      const code = Math.round(out[CH[`hand${i}`]]);
+      if (code !== this.handApplied[i]) {
+        this.handApplied[i] = code;
+        this.handBlend[i] = 6;
+      }
+      if (this.handBlend[i] > 0) {
+        const left = this.handBlend[i];
+        poseHand(this.bot.joints.fingers[this.sideOf(i)], this.sideOf(i), HAND_NAMES[clamp(code, 0, HAND_NAMES.length - 1)], 1 / left);
+        this.handBlend[i]--;
+      }
+    }
+  }
+
+  // ---- interpolation --------------------------------------------------------------------------------
+
+  private record(): void {
+    for (let i = 0; i < NJ; i++) {
+      this.prevQ[i].copy(this.currQ[i]);
+      this.currQ[i].copy(this.joints[i].quaternion);
+    }
+    this.prevPelvis.copy(this.currPelvis);
+    this.currPelvis.copy(this.bot.joints.pelvis.position);
+    this.prevRoot.x = this.currRoot.x;
+    this.prevRoot.z = this.currRoot.z;
+    this.prevRoot.yaw = this.currRoot.yaw;
+    this.currRoot.x = this.root.x;
+    this.currRoot.z = this.root.z;
+    this.currRoot.yaw = this.root.yaw;
+    this.prevRootY = this.currRootY;
+    this.currRootY = this.rootY;
+  }
+
+  /** make prev == curr (teleports, scene cuts) */
+  snap(): void {
+    this.record();
+    this.record();
+  }
+
+  /** write the interpolated state into the scene graph for a render frame */
+  applyRender(alpha: number): void {
+    const bot = this.bot;
+    const J = bot.joints;
+    for (let i = 0; i < NJ; i++) {
+      if (this.jointSkip[i]) continue;
+      this.joints[i].quaternion.slerpQuaternions(this.prevQ[i], this.currQ[i], alpha);
+    }
+    J.pelvis.position.lerpVectors(this.prevPelvis, this.currPelvis, alpha);
+    if (!this.manualRoot) {
+      const a = this.prevRoot;
+      const b = this.currRoot;
+      bot.root.position.set(a.x + (b.x - a.x) * alpha, this.prevRootY + (this.currRootY - this.prevRootY) * alpha, a.z + (b.z - a.z) * alpha);
+      bot.root.rotation.y = a.yaw + angleDiff(a.yaw, b.yaw) * alpha;
+    }
+    bot.root.updateMatrixWorld(true);
+  }
+
+  /** put the sim-step (not interpolated) state back into the scene graph (hit tests, aiming) */
+  applySim(): void {
+    const J = this.bot.joints;
+    for (let i = 0; i < NJ; i++) {
+      if (this.jointSkip[i]) continue;
+      this.joints[i].quaternion.copy(this.currQ[i]);
+    }
+    J.pelvis.position.copy(this.currPelvis);
+    if (!this.manualRoot) {
+      this.bot.root.position.set(this.currRoot.x, this.currRootY, this.currRoot.z);
+      this.bot.root.rotation.y = this.currRoot.yaw;
+    }
+    this.bot.root.updateMatrixWorld(true);
+  }
+}
+
+void _v4;

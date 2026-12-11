@@ -76,3 +76,17 @@ export function applyLimbRotations(res: TwoBoneResult, forward: Vector3, upperOu
   _n.copy(res.normal).applyQuaternion(_q);
   lowerOut.setFromAxisAngle(_n, res.flex);
 }
+
+/**
+ * Pole-driven limb orientation (no dependence on a "forward" hint, so it never degenerates when a limb
+ * points straight along the reference axis). hingeSign: -1 for arms (elbow folds toward +Z in the rest frame),
+ * +1 for legs (knee folds toward -Z for the shin). The mid joint ends up on the pole side of the root-target line.
+ */
+export function applyLimbPole(res: TwoBoneResult, hingeSign: 1 | -1, upperOut: Quaternion, lowerOut: Quaternion): void {
+  _y.copy(res.dir1).negate();
+  _x.copy(res.normal).multiplyScalar(hingeSign);
+  _z.crossVectors(_x, _y);
+  _m.makeBasis(_x, _y, _z);
+  upperOut.setFromRotationMatrix(_m);
+  lowerOut.set(Math.sin((hingeSign * res.flex) / 2), 0, 0, Math.cos((hingeSign * res.flex) / 2));
+}

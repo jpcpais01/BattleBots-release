@@ -71,6 +71,9 @@ export class Bot {
   readonly height: number;
   readonly mass: number;
 
+  /** true when the M2 Animator drives the joints (skips the M1 idle stance) */
+  externalAnim = false;
+
   private rng: Rng;
   private tmpV = new Vector3();
 
@@ -315,7 +318,7 @@ export class Bot {
   // ---- per-frame ------------------------------------------------------------------------
 
   update(dt: number): void {
-    this.stance.update(dt);
+    if (!this.externalAnim) this.stance.update(dt);
     for (const st of this.states) for (const m of st.meshes) m.mat.update(dt);
   }
 

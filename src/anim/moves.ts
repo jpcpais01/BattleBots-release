@@ -1,0 +1,347 @@
+/**
+ * Moves as data (DESIGN 6.2): phases anticipation -> active -> recovery, each a segment that eases the
+ * pose channels to a target pose; plus root motion, hitbox source, damage/knockback, cancel windows,
+ * invulnerability frames and FX/sound cues. `compileMove` turns the authoring format into per-channel
+ * keyframe tracks; `MoveRunner` plays one without allocating.
+ */
+import { clamp, ease, E } from './curves';
+import { applySparse, ch, compileSparse, GUARD, NCH, type CompiledSparse, type Pose, type SparsePose } from './pose';
+
+export type HitSrc = 'fist0' | 'fist1' | 'foot0' | 'foot1' | 'shoulder0' | 'shoulder1';
+export type PartTarget = 'head' | 'chest' | 'core' | 'legs' | 'arms';
+export type MoveKind = 'strike' | 'defense' | 'dodge' | 'react' | 'taunt' | 'special' | 'victory' | 'misc';
+export type InputBtn = 'jab' | 'heavy' | 'kick' | 'special' | 'dodge' | 'block';
+export type Phase = 0 | 1 | 2; // anticipation / active / recovery
+
+export interface SegDef {
+  /** 0 anticipation, 1 active, 2 recovery */
+  ph: Phase;
+  /** base seconds (scaled by attack speed at runtime) */
+  dur: number;
+  /** easing of the transition INTO this segment's pose */
+  ease: number;
+  /** channels not listed return to the guard value by the end of the segment */
+  pose: SparsePose;
+}
+
+export interface HitDef {
+  src: HitSrc;
+  /** base damage before power/crit/armor */
+  dmg: number;
+  /** 0..1.5: drives hit-stop, shake, spark size, haptics */
+  force: number;
+  /** knockback speed (m/s) */
+  kb: number;
+  /** poise damage (stagger/knockdown resistance) */
+  poise: number;
+  /** hit stun seconds on a clean hit */
+  stun: number;
+  height: 'high' | 'mid' | 'low';
+  /** preferred target parts, best first (IK aims at the first one that is attached) */
+  aim: PartTarget[];
+  /** 0..1: chance-free knockdown when poise is broken (heavier = more likely) */
+  knock?: number;
+  /** hit sphere radius multiplier */
+  radius?: number;
+  /** multi-hit interval in seconds (0 = single) */
+  multi?: number;
+  /** bleed damage per second applied to the part hit */
+  dot?: number;
+  /** stun seconds (Tesla) */
+  zap?: number;
+  /** extra damage multiplier vs the head */
+  headBonus?: number;
+  /** special id */
+  special?: string;
+  /** pushes the victim hard (piston) */
+  slam?: boolean;
+}
+
+export interface RootKey {
+  t0: number;
+  t1: number;
+  /** displacement in the fighter frame: z toward the opponent, x toward the fighter's left */
+  z?: number;
+  x?: number;
+  ease: number;
+}
+
+export interface CancelDef {
+  from: number;
+  to: number;
+  chain: Partial<Record<InputBtn, string>>;
+  /** replaces chain.heavy when the stick pushes toward the opponent */
+  heavyFwd?: string;
+  /** only when the move connected */
+  onHit?: boolean;
+}
+
+export interface CueDef {
+  t: number;
+  type: 'whoosh' | 'servo' | 'stomp' | 'spark' | 'fx' | 'sfx';
+  arg?: number;
+  name?: string;
+}
+
+export interface MoveDef {
+  id: string;
+  kind: MoveKind;
+  segs: SegDef[];
+  start?: SparsePose;
+  hit?: HitDef;
+  root?: RootKey[];
+  cancel?: CancelDef;
+  cues?: CueDef[];
+  /** timeline pauses after this segment index while the hold input is down (block) */
+  holdAfter?: number;
+  loop?: boolean;
+  /** crossfade from the current pose (seconds) */
+  blendIn?: number;
+  energy?: number;
+  cooldown?: number;
+  /** arm index (0 lead / 1 rear) this move needs; a missing arm swaps in a shoulder check */
+  arm?: 0 | 1;
+  leg?: 0 | 1;
+  /** invulnerability window in base seconds */
+  iframes?: [number, number];
+  /** blocking window (base seconds from move start) */
+  guard?: [number, number];
+  /** parry window (Bulwark) */
+  parry?: [number, number];
+  /** locomotion speed multiplier while playing */
+  moveMul?: number;
+  /** facing does not follow the opponent while playing */
+  noTurn?: boolean;
+  /** free body (falls, lying): legs and pelvis are driven by the pose */
+  freeBody?: boolean;
+  /** how the fighter slides when the move ends in a lunge: facing tracking rate multiplier */
+  turnMul?: number;
+  /** which input starts it (used by AI + replacement logic) */
+  input?: InputBtn;
+}
+
+export interface CompiledMove {
+  def: MoveDef;
+  id: string;
+  total: number;
+  segEnd: Float32Array;
+  actStart: number;
+  actEnd: number;
+  /** channel index per track */
+  trackCh: Int16Array;
+  /** key offset/count per track into the shared key arrays */
+  trackOff: Int32Array;
+  trackN: Int32Array;
+  keyT: Float32Array;
+  keyV: Float32Array;
+  keyE: Uint8Array;
+  startSparse: CompiledSparse | null;
+  holdT: number;
+  hasHand: boolean;
+}
+
+export function compileMove(def: MoveDef): CompiledMove {
+  const segs = def.segs;
+  const segEnd = new Float32Array(segs.length);
+  let t = 0;
+  let actStart = Infinity;
+  let actEnd = 0;
+  segs.forEach((s, i) => {
+    if (s.ph === 1) {
+      actStart = Math.min(actStart, t);
+      actEnd = Math.max(actEnd, t + s.dur);
+    }
+    t += s.dur;
+    segEnd[i] = t;
+  });
+  if (actStart === Infinity) actStart = actEnd = 0;
+  const startPose: Record<number, number> = {};
+  if (def.start) for (const k of Object.keys(def.start)) startPose[ch(k)] = def.start[k];
+  // channels touched by any segment
+  const touched = new Set<number>(Object.keys(startPose).map(Number));
+  const segCh: Array<Map<number, number>> = segs.map((s) => {
+    const m = new Map<number, number>();
+    for (const k of Object.keys(s.pose)) {
+      const c = ch(k);
+      m.set(c, s.pose[k]);
+      touched.add(c);
+    }
+    return m;
+  });
+  const chans = Array.from(touched).sort((a, b) => a - b);
+  const keyT: number[] = [];
+  const keyV: number[] = [];
+  const keyE: number[] = [];
+  const trackOff = new Int32Array(chans.length);
+  const trackN = new Int32Array(chans.length);
+  chans.forEach((c, ti) => {
+    trackOff[ti] = keyT.length;
+    keyT.push(0);
+    keyV.push(startPose[c] ?? GUARD[c]);
+    keyE.push(0);
+    segs.forEach((s, si) => {
+      keyT.push(segEnd[si]);
+      keyV.push(segCh[si].get(c) ?? GUARD[c]);
+      keyE.push(s.ease);
+    });
+    trackN[ti] = segs.length + 1;
+  });
+  return {
+    def,
+    id: def.id,
+    total: t,
+    segEnd,
+    actStart,
+    actEnd,
+    trackCh: Int16Array.from(chans),
+    trackOff,
+    trackN,
+    keyT: Float32Array.from(keyT),
+    keyV: Float32Array.from(keyV),
+    keyE: Uint8Array.from(keyE),
+    startSparse: def.start ? compileSparse(def.start) : null,
+    holdT: def.holdAfter !== undefined ? segEnd[def.holdAfter] : -1,
+    hasHand: chans.includes(ch('hand0')) || chans.includes(ch('hand1')),
+  };
+}
+
+/** Write the move's pose at base time `t` into `out` (only the channels the move touches). */
+export function sampleMove(cm: CompiledMove, t: number, out: Pose, weight = 1): void {
+  const { trackCh, trackOff, trackN, keyT, keyV, keyE } = cm;
+  for (let i = 0; i < trackCh.length; i++) {
+    const o = trackOff[i];
+    const n = trackN[i];
+    let v: number;
+    if (t >= keyT[o + n - 1]) v = keyV[o + n - 1];
+    else {
+      let j = 0;
+      while (j < n - 2 && t >= keyT[o + j + 1]) j++;
+      const t0 = keyT[o + j];
+      const t1 = keyT[o + j + 1];
+      const u = t1 > t0 ? (t - t0) / (t1 - t0) : 1;
+      const a = keyV[o + j];
+      v = a + (keyV[o + j + 1] - a) * ease(keyE[o + j + 1], u);
+    }
+    const c = trackCh[i];
+    out[c] = weight >= 1 ? v : out[c] + (v - out[c]) * weight;
+  }
+}
+
+/** Displacement along an axis (z or x) accumulated by time `t`. */
+export function rootAt(keys: RootKey[] | undefined, t: number, axis: 'z' | 'x'): number {
+  if (!keys) return 0;
+  let d = 0;
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
+    const dist = axis === 'z' ? k.z : k.x;
+    if (!dist) continue;
+    if (t <= k.t0) continue;
+    d += dist * (t >= k.t1 ? 1 : ease(k.ease, (t - k.t0) / (k.t1 - k.t0)));
+  }
+  return d;
+}
+
+export class MoveRunner {
+  cm: CompiledMove | null = null;
+  /** base-time position along the timeline */
+  t = 0;
+  prevT = 0;
+  speed = 1;
+  /** paused at the hold point */
+  holding = false;
+  /** hold input currently down */
+  holdInput = false;
+  done = true;
+  hitConnected = false;
+  /** how many hit windows have run (multi-hit bookkeeping) */
+  hitCount = 0;
+  lastHitT = -1;
+  /** elapsed real time inside the move (for timeouts) */
+  elapsed = 0;
+  /** increments on every start(): lets the animator detect a new move */
+  serial = 0;
+
+  start(cm: CompiledMove, speed = 1): void {
+    this.cm = cm;
+    this.serial++;
+    this.t = 0;
+    this.prevT = 0;
+    this.speed = speed;
+    this.holding = false;
+    this.holdInput = false;
+    this.done = false;
+    this.hitConnected = false;
+    this.hitCount = 0;
+    this.lastHitT = -1;
+    this.elapsed = 0;
+  }
+
+  stop(): void {
+    this.cm = null;
+    this.done = true;
+    this.holding = false;
+  }
+
+  get phase(): Phase {
+    const cm = this.cm;
+    if (!cm) return 2;
+    if (this.t < cm.actStart) return 0;
+    if (this.t < cm.actEnd) return 1;
+    return 2;
+  }
+
+  /** inside the hit window */
+  get active(): boolean {
+    const cm = this.cm;
+    return !!cm && cm.actEnd > cm.actStart && this.t >= cm.actStart && this.t < cm.actEnd;
+  }
+
+  /** progress 0..1 of the whole move */
+  get progress(): number {
+    return this.cm ? clamp(this.t / this.cm.total, 0, 1) : 1;
+  }
+
+  /** advance by dt real sim seconds; returns true when the move finished this step */
+  advance(dt: number, onCue?: (c: CueDef) => void): boolean {
+    const cm = this.cm;
+    if (!cm || this.done) return false;
+    this.elapsed += dt;
+    this.prevT = this.t;
+    let nt = this.t + dt * this.speed;
+    if (cm.holdT >= 0 && this.t < cm.holdT + 1e-6 && nt >= cm.holdT && this.holdInput) {
+      nt = cm.holdT;
+      this.holding = true;
+    } else if (this.holding) {
+      if (this.holdInput) nt = cm.holdT;
+      else this.holding = false;
+    }
+    this.t = nt;
+    if (onCue && cm.def.cues) {
+      const cues = cm.def.cues;
+      for (let i = 0; i < cues.length; i++) if (cues[i].t > this.prevT && cues[i].t <= nt) onCue(cues[i]);
+    }
+    if (nt >= cm.total - 1e-6 && !this.holding) {
+      if (cm.def.loop) {
+        this.t = 0;
+        this.prevT = 0;
+      } else {
+        this.done = true;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  sample(out: Pose): void {
+    if (this.cm) sampleMove(this.cm, this.t, out);
+  }
+
+  rootZ(t = this.t): number {
+    return this.cm ? rootAt(this.cm.def.root, t, 'z') : 0;
+  }
+  rootX(t = this.t): number {
+    return this.cm ? rootAt(this.cm.def.root, t, 'x') : 0;
+  }
+}
+
+export { E, NCH, applySparse };
