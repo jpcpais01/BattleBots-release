@@ -251,7 +251,23 @@ export class Bot {
     for (const st of this.slotStates(slot)) {
       if (side !== 'both' && side !== 'C' && st.side !== side) continue;
       if (st.detached || !st.meshes.length) continue;
-      const pm = st.meshes[this.rng.int(0, st.meshes.length)];
+      let pm = st.meshes[this.rng.int(0, st.meshes.length)];
+      if (worldPoint && st.meshes.length > 1) {
+        // the segment (upper arm / forearm / thigh ...) nearest to the contact point takes the dent
+        let bd = Infinity;
+        for (const m of st.meshes) {
+          const g = m.mesh.geometry;
+          if (!g.boundingSphere) g.computeBoundingSphere();
+          const bs = g.boundingSphere!;
+          m.mesh.updateWorldMatrix(true, false);
+          this.tmpV.copy(bs.center).applyMatrix4(m.mesh.matrixWorld);
+          const d = this.tmpV.distanceTo(worldPoint) - bs.radius;
+          if (d < bd) {
+            bd = d;
+            pm = m;
+          }
+        }
+      }
       const local = this.tmpV;
       if (worldPoint) {
         local.copy(worldPoint);

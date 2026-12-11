@@ -312,4 +312,27 @@ add({
   ],
 });
 
+// ---- stretcher gags: lying on the back, one hand pops up (peace / thumbs-up / wave / finger-guns) -------------------------
+const LYING: SparsePose = {
+  free: 1, look: 0, pPitch: -1.5708, pY: 0.05, pZ: 0, nPitch: -0.2, pDrop: 0, sPitch: 0, sYaw: 0, pYaw: 0,
+  fw0: 1, fw1: 1, fx0: 0.14, fx1: 0.14, fy0: 0.05, fy1: 0.05, fz0: 0.9, fz1: 0.88, fp0: 0.5, fp1: 0.5,
+  ax0: 0.3, ay0: -0.95, az0: -0.05, ax1: 0.3, ay1: -0.95, az1: -0.05, aex0: 0.2, aex1: 0.2, hand0: 5, hand1: 5,
+};
+for (const i of [0, 1] as const) {
+  const up = (az: number, aex: number, hand: number, extra: SparsePose = {}): SparsePose => ({
+    ...LYING, [`ax${i}`]: 0.3, [`ay${i}`]: 0.12, [`az${i}`]: az, [`aex${i}`]: aex, [`aey${i}`]: -0.3, [`hand${i}`]: hand, [`awp${i}`]: -0.2, ...extra,
+  });
+  const raise = (hand: number): SegDef => seg(REC, 0.45, E.back, up(0.95, 0.35, hand));
+  add({ id: `lyingPeace${i}`, kind: 'misc', loop: true, freeBody: true, blendIn: 0.25, segs: [raise(4), seg(REC, 0.6, E.io2, up(0.97, 0.45, 4)), seg(REC, 0.6, E.io2, up(0.95, 0.3, 4))] });
+  add({ id: `lyingThumb${i}`, kind: 'misc', loop: true, freeBody: true, blendIn: 0.25, segs: [raise(3), seg(REC, 0.5, E.io2, up(0.97, 0.4, 3)), seg(REC, 0.5, E.io2, up(0.94, 0.3, 3))] });
+  add({
+    id: `lyingWave${i}`, kind: 'misc', loop: true, freeBody: true, blendIn: 0.25,
+    segs: [raise(1), seg(REC, 0.22, E.io2, up(0.9, 0.9, 1, { [`awr${i}`]: 0.5 })), seg(REC, 0.22, E.io2, up(0.9, 0.2, 1, { [`awr${i}`]: -0.5 })), seg(REC, 0.22, E.io2, up(0.9, 0.9, 1, { [`awr${i}`]: 0.5 })), seg(REC, 0.22, E.io2, up(0.9, 0.2, 1, { [`awr${i}`]: -0.5 }))],
+  });
+  add({
+    id: `lyingGuns${i}`, kind: 'misc', loop: true, freeBody: true, blendIn: 0.25,
+    segs: [raise(2), seg(REC, 0.55, E.io2, up(0.97, 0.45, 2)), seg(REC, 0.06, E.snap, up(1.0, 0.45, 2, { [`awp${i}`]: -0.7 })), seg(REC, 0.4, E.io2, up(0.97, 0.45, 2)), seg(REC, 0.5, E.io2, up(0.97, 0.45, 2))],
+  });
+}
+
 export {};

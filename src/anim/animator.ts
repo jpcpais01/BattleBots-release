@@ -123,7 +123,7 @@ export class Animator {
     this.loco = new Locomotion(
       {
         L: this.L,
-        footX: r.hipX + 0.1 + r.legLen * 0.03,
+        footX: r.hipX + 0.05 + r.legLen * 0.02,
         footZLead: 0.1 + r.legLen * 0.12,
         footZRear: -(0.08 + r.legLen * 0.1),
         yawLead: -0.08,
@@ -378,7 +378,7 @@ export class Animator {
     } else {
       let target = Infinity;
       let maxY = Infinity;
-      const Lb = L * 0.9;
+      const Lb = L * 0.95;
       const Lm = L * 0.985;
       for (let i = 0; i < 2; i++) {
         if (!this.legPresent[i] || this.footPoseW[i] > 0.5) continue;

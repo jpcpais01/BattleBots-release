@@ -1,0 +1,845 @@
+import { Box3, Vector3 } from 'three';
+import { Animator } from '../anim/animator';
+import { angleDiff, clamp, damp } from '../anim/curves';
+import { MOVES } from '../anim/library';
+import { MoveRunner, rootAt, type CueDef, type HitSrc, type InputBtn, type PartTarget } from '../anim/moves';
+import { Bot } from '../bots/assemble';
+import type { BotBuild, MakerId } from '../bots/data/types';
+import { Rng } from '../core/rng';
+import { newInput, PART_KEYS, partKeyOf, slotOf, type FighterInput, type FState, type PartKey } from './types';
+import { TUNE } from './tuning';
+
+const SRC: Record<HitSrc, number> = { fist0: 0, fist1: 1, foot0: 2, foot1: 3, shoulder0: 4, shoulder1: 5 };
+export const SPECIAL_MOVE: Record<string, string> = {
+  Haymaker: 'haymaker', 'Piston Punch': 'piston', 'Jet Fist': 'jet', Buzzsaw: 'buzzsaw', 'Tesla Knuckle': 'tesla', 'Bulwark Parry': 'parry',
+};
+
+const _v = new Vector3();
+const _v2 = new Vector3();
+
+/** world-space capsule of one hurtbox, refreshed once per sim step */
+export interface WorldHurt {
+  id: string;
+  part: PartKey;
+  ax: number; ay: number; az: number;
+  bx: number; by: number; bz: number;
+  r: number;
+  alive: boolean;
+}
+
+export interface BleedFx {
+  part: PartKey;
+  dps: number;
+  t: number;
+}
+
+export type CueHandler = (f: Fighter, c: CueDef) => void;
+
+/**
+ * One fighter: stats, per-part HP, state machine (idle / move / stun / stagger / down / zapped / ko), input buffer, combos
+ * through cancel windows, locomotion intent, root physics and the Animator that poses the bot. Allocation free per step.
+ */
+export class Fighter {
+  readonly idx: number;
+  readonly bot: Bot;
+  readonly build: BotBuild;
+  readonly name: string;
+  readonly stats = null as unknown as Bot['stats'];
+  readonly anim: Animator;
+  readonly runner = new MoveRunner();
+  readonly lead: 'L' | 'R';
+  readonly input: FighterInput = newInput();
+  readonly maxHp: Record<PartKey, number>;
+  readonly hp: Record<PartKey, number>;
+  readonly detached: Record<PartKey, boolean>;
+  readonly makers: MakerId[];
+  opp!: Fighter;
+  rng: Rng;
+
+  state: FState = 'idle';
+  stateT = 0;
+  // root state
+  x = 0;
+  z = 0;
+  yaw = 0;
+  /** locomotion velocity in the fighter frame */
+  vlx = 0;
+  vlz = 0;
+  /** knockback velocity (world) */
+  kbx = 0;
+  kbz = 0;
+  radius: number;
+  mass: number;
+  massN: number;
+  energy: number;
+  readonly energyMax: number;
+  poise: number;
+  readonly poiseMax: number;
+  private lastHitAge = 99;
+  specialCd = 0;
+  /** control lock (intro, victory scripts): input ignored */
+  locked = false;
+  /** script: walk toward this world point (intro) */
+  walkTo: { x: number; z: number; speed: number } | null = null;
+  /** facing override (world yaw) when locked; NaN = face the opponent */
+  faceYaw = NaN;
+  /** damage multiplier on everything this fighter deals (difficulty assist / bite) */
+  dmgMul = 1;
+  private aimFlip = false;
+  /** AI target preference for attacks */
+  aimPref: PartTarget | null = null;
+
+  // combo tracking
+  comboCount = 0;
+  comboDamage = 0;
+  comboAge = 99;
+  maxCombo = 0;
+  // stats
+  damageDealt = 0;
+  damageTaken = 0;
+  partsDetachedOnOpp = 0;
+  /** reactor countdown (s), -1 off */
+  reactorT = -1;
+  /** reactor already exploded */
+  exploded = false;
+  zapT = 0;
+  stunT = 0;
+  /** last hit direction (world, horizontal) for fall direction */
+  private hitDx = 0;
+  private hitDz = 0;
+  readonly bleeds: BleedFx[] = [];
+  /** debug / HUD: the id of the move being played */
+  get moveId(): string {
+    return this.runner.cm && !this.runner.done ? this.runner.cm.id : '';
+  }
+
+  // input buffer
+  private buf: Array<{ btn: InputBtn; age: number }> = [];
+  private lastPosX = 0;
+  private lastPosZ = 0;
+  private velX = 0;
+  private velZ = 0;
+  // hit sources
+  readonly srcPos: Vector3[] = Array.from({ length: 6 }, () => new Vector3());
+  readonly srcPrev: Vector3[] = Array.from({ length: 6 }, () => new Vector3());
+  readonly srcR = new Float32Array(6);
+  readonly hurt: WorldHurt[] = [];
+  /** cue sink (set by the world) */
+  onCue: CueHandler | null = null;
+  /** time since the match began for this fighter (s) */
+  t = 0;
+  /** set by World: true while the fight is live (inputs accepted) */
+  fightLive = true;
+  private strikeOff: number;
+  private cueSink = (c: CueDef): void => {
+    this.onCue?.(this, c);
+  };
+  /** how long a stagger/knockdown has the opponent invulnerable-ish: used by AI to know "free hits" */
+  lastHitTime = -99;
+
+  constructor(idx: number, bot: Bot, build: BotBuild, name: string, lead: 'L' | 'R', rng: Rng) {
+    this.idx = idx;
+    this.bot = bot;
+    this.build = build;
+    this.name = name;
+    this.lead = lead;
+    this.rng = rng;
+    (this as { stats: Bot['stats'] }).stats = bot.stats;
+    bot.externalAnim = true;
+    this.anim = new Animator(bot, this.runner, lead);
+    this.makers = bot.makers;
+    this.mass = bot.stats.mass;
+    this.massN = clamp((this.mass - 220) / 650, 0, 1);
+    const r = bot.rig;
+    this.radius = clamp(r.shoulderX * 0.62 + 0.12, 0.34, 0.58);
+    this.energyMax = bot.stats.energyMax;
+    this.energy = this.energyMax * 0.6;
+    this.poiseMax = 40 + bot.stats.stability * 0.95;
+    this.poise = this.poiseMax;
+    const m = bot.stats.maxHP;
+    // fists share their arm's HP pool (hits on the hand count against the arm)
+    this.maxHp = { head: m.head * TUNE.headHpMul, chest: m.chest, core: m.core, armL: m.armL + m.fistL * 0.5, armR: m.armR + m.fistR * 0.5, fistL: 0, fistR: 0, legL: m.legL, legR: m.legR };
+    this.hp = { ...this.maxHp };
+    this.detached = { head: false, chest: false, core: false, armL: false, armR: false, fistL: false, fistR: false, legL: false, legR: false };
+    const fd = bot.parts.fists.dims;
+    this.strikeOff = fd.palmLen + fd.finger * 0.35;
+    for (const hb of bot.hurtboxes) {
+      this.hurt.push({ id: hb.id, part: partKeyOf(hb.slot, hb.side), ax: 0, ay: 0, az: 0, bx: 0, by: 0, bz: 0, r: hb.radius, alive: true });
+    }
+    this.srcR[0] = this.srcR[1] = fd.palmW * 0.72 + 0.04;
+    const ld = bot.parts.legs.dims;
+    this.srcR[2] = this.srcR[3] = ld.footW * 0.8 + 0.05;
+    this.srcR[4] = this.srcR[5] = 0.24;
+    this.calibrateLying();
+  }
+
+  /** measure how far the body must be lifted so the lying (KO) pose rests exactly on the floor */
+  private calibrateLying(): void {
+    const a = this.anim;
+    const cm = MOVES.lying;
+    this.runner.start(cm, 1);
+    a.reset(0, 0, 0);
+    a.lieLift = 0;
+    a.update(1 / 60);
+    for (let i = 0; i < 4; i++) a.update(1 / 60);
+    a.applySim();
+    const minY = lowestPoint(this.bot);
+    a.lieLift = -minY;
+    this.runner.stop();
+    a.reset(0, 0, 0);
+  }
+
+  // ---- setup ----------------------------------------------------------------------------------------
+
+  reset(x: number, z: number, yaw: number): void {
+    this.x = x;
+    this.z = z;
+    this.yaw = yaw;
+    this.vlx = this.vlz = 0;
+    this.kbx = this.kbz = 0;
+    this.state = 'idle';
+    this.runner.stop();
+    this.anim.reset(x, z, yaw);
+    this.lastPosX = x;
+    this.lastPosZ = z;
+    this.velX = this.velZ = 0;
+    this.buf.length = 0;
+    this.refreshSources(true);
+    this.updateHurt();
+  }
+
+  get opponentDist(): number {
+    return Math.hypot(this.opp.x - this.x, this.opp.z - this.z);
+  }
+
+  // ---- queries --------------------------------------------------------------------------------------
+
+  partFrac(k: PartKey): number {
+    if (k === 'fistL') k = 'armL';
+    else if (k === 'fistR') k = 'armR';
+    return this.detached[k] ? 1 : 1 - this.hp[k] / this.maxHp[k];
+  }
+
+  /** remaining total HP as a fraction of the starting total (detached parts count 0) */
+  hpPct(): number {
+    let cur = 0;
+    let max = 0;
+    for (const k of PART_KEYS) {
+      max += this.maxHp[k];
+      if (!this.detached[k]) cur += this.hp[k];
+    }
+    return max > 0 ? cur / max : 0;
+  }
+
+  armPresent(i: number): boolean {
+    return !this.detached[this.anim.sideOf(i) === 'L' ? 'armL' : 'armR'];
+  }
+  armUsable(i: number): boolean {
+    const k = this.anim.sideOf(i) === 'L' ? 'armL' : 'armR';
+    return !this.detached[k] && this.hp[k] > 0;
+  }
+  legPresent(i: number): boolean {
+    return !this.detached[this.anim.sideOf(i) === 'L' ? 'legL' : 'legR'];
+  }
+  legUsable(i: number): boolean {
+    const k = this.anim.sideOf(i) === 'L' ? 'legL' : 'legR';
+    return !this.detached[k] && this.hp[k] > 0;
+  }
+
+  get oneLegged(): boolean {
+    return this.detached.legL !== this.detached.legR;
+  }
+
+  get busy(): boolean {
+    return this.state !== 'idle';
+  }
+
+  get attacking(): boolean {
+    const cm = this.runner.cm;
+    return this.state === 'move' && !!cm && (cm.def.kind === 'strike' || cm.def.kind === 'special') && this.runner.phase < 2;
+  }
+
+  get recovering(): boolean {
+    const cm = this.runner.cm;
+    return this.state === 'move' && !!cm && (cm.def.kind === 'strike' || cm.def.kind === 'special') && this.runner.phase === 2;
+  }
+
+  get blocking(): boolean {
+    const cm = this.runner.cm;
+    if (this.state !== 'move' || !cm || !cm.def.guard) return false;
+    return this.runner.t >= cm.def.guard[0] && this.runner.t <= cm.def.guard[1] && this.energy > 0;
+  }
+
+  get parrying(): boolean {
+    const cm = this.runner.cm;
+    if (this.state !== 'move' || !cm || !cm.def.parry) return false;
+    return this.runner.t >= cm.def.parry[0] && this.runner.t <= cm.def.parry[1];
+  }
+
+  get invulnerable(): boolean {
+    const cm = this.runner.cm;
+    if (!cm || !cm.def.iframes) return false;
+    if (this.state !== 'move' && this.state !== 'down' && this.state !== 'ko' && this.state !== 'stagger') return false;
+    const w = cm.def.iframes;
+    return this.runner.t >= w[0] && this.runner.t <= w[1];
+  }
+
+  /** speed multiplier for attacks: stats and low-energy fatigue (DESIGN 7.4) */
+  attackSpeed(): number {
+    const e = this.energy / this.energyMax;
+    const fatigue = e > 0.25 ? 1 : 0.78 + 0.22 * (e / 0.25);
+    return clamp(this.stats.attackSpeed * fatigue, 0.6, 1.7);
+  }
+
+  /** maker whose parts dominate the build (victory pose) */
+  dominantMaker(): MakerId {
+    const count = new Map<MakerId, number>();
+    for (const s of ['head', 'chest', 'core', 'arms', 'fists', 'legs'] as const) {
+      const m = this.bot.parts[s].maker;
+      count.set(m, (count.get(m) ?? 0) + 1);
+    }
+    let best: MakerId = this.bot.parts.chest.maker;
+    let bc = 0;
+    for (const [m, c] of count) if (c > bc || (c === bc && m === this.bot.parts.chest.maker)) { best = m; bc = c; }
+    return best;
+  }
+
+  // ---- hurtboxes / hit sources ---------------------------------------------------------------------
+
+  /** refresh world capsules (after the animator wrote the joints for this step) */
+  updateHurt(): void {
+    const hbs = this.bot.hurtboxes;
+    for (let i = 0; i < hbs.length; i++) {
+      const hb = hbs[i];
+      const w = this.hurt[i];
+      w.alive = !this.detached[w.part];
+      if (!w.alive) continue;
+      _v.set(hb.a[0], hb.a[1], hb.a[2]);
+      hb.joint.localToWorld(_v);
+      w.ax = _v.x; w.ay = _v.y; w.az = _v.z;
+      _v.set(hb.b[0], hb.b[1], hb.b[2]);
+      hb.joint.localToWorld(_v);
+      w.bx = _v.x; w.by = _v.y; w.bz = _v.z;
+    }
+  }
+
+  refreshSources(first = false): void {
+    const J = this.bot.joints;
+    const r = this.bot.rig;
+    for (let i = 0; i < 2; i++) {
+      const side = this.anim.sideOf(i);
+      const p = this.srcPos[i];
+      this.srcPrev[i].copy(first ? p : p);
+      // fists
+      const sock = this.bot.sockets[`fist.${side}.strike`];
+      if (sock && !this.detached[side === 'L' ? 'armL' : 'armR']) {
+        sock.getWorldPosition(_v);
+        this.assignSrc(i, _v, first);
+      }
+      // feet
+      const fs = this.bot.sockets[`foot.${side}.sole`];
+      if (fs && !this.detached[side === 'L' ? 'legL' : 'legR']) {
+        fs.getWorldPosition(_v);
+        this.assignSrc(2 + i, _v, first);
+      }
+      // shoulders
+      const sg = this.anim.signOf(i);
+      _v.set(sg * r.shoulderX, r.shoulderY, 0.12);
+      J.chest.localToWorld(_v);
+      this.assignSrc(4 + i, _v, first);
+    }
+  }
+
+  private assignSrc(i: number, v: Vector3, first: boolean): void {
+    if (first) this.srcPrev[i].copy(v);
+    else this.srcPrev[i].copy(this.srcPos[i]);
+    this.srcPos[i].copy(v);
+  }
+
+  /** first alive hurtbox centre for a target part, written to out; returns capsule radius or 0 when unavailable */
+  targetPoint(part: PartTarget, from: Vector3, out: Vector3): number {
+    const ids: string[] = [];
+    switch (part) {
+      case 'head': ids.push('head'); break;
+      case 'chest': ids.push('chest'); break;
+      case 'core': ids.push('core'); break;
+      case 'arms': ids.push('forearm.L', 'forearm.R'); break;
+      case 'legs': ids.push('thigh.L', 'thigh.R'); break;
+    }
+    let best = 0;
+    let bestD = Infinity;
+    for (const w of this.hurt) {
+      if (!w.alive || !ids.includes(w.id)) continue;
+      const cx = (w.ax + w.bx) * 0.5, cy = (w.ay + w.by) * 0.5, cz = (w.az + w.bz) * 0.5;
+      const d = (cx - from.x) ** 2 + (cz - from.z) ** 2;
+      if (d < bestD) {
+        bestD = d;
+        out.set(cx, cy, cz);
+        best = w.r;
+      }
+    }
+    return best;
+  }
+
+  // ---- main step ------------------------------------------------------------------------------------
+
+  /** logic + root integration for one sim step. Collisions and animation follow in World. */
+  step(dt: number): void {
+    const opp = this.opp;
+    this.t += dt;
+    this.lastHitAge += dt;
+    this.comboAge += dt;
+    if (this.comboAge > 1.7 && this.comboCount > 0) {
+      this.comboCount = 0;
+      this.comboDamage = 0;
+    }
+    // energy & poise regen
+    if (this.state !== 'ko') {
+      const blockingNow = this.blocking;
+      this.energy = Math.min(this.energyMax, this.energy + this.stats.energyRegen * 1.6 * dt * (blockingNow ? 0.35 : 1));
+      if (this.lastHitAge > TUNE.poiseDelay) this.poise = Math.min(this.poiseMax, this.poise + TUNE.poiseRegen * dt);
+    }
+    if (this.specialCd > 0) this.specialCd -= dt;
+    // bleed (Buzzsaw)
+    for (let i = this.bleeds.length - 1; i >= 0; i--) {
+      const b = this.bleeds[i];
+      b.t -= dt;
+      if (b.t <= 0 || this.detached[b.part]) this.bleeds.splice(i, 1);
+    }
+
+    // ---- state timers
+    switch (this.state) {
+      case 'stun':
+        this.stunT -= dt;
+        if (this.stunT <= 0) this.toIdle();
+        break;
+      case 'zapped':
+        this.zapT -= dt;
+        if (this.zapT <= 0) this.toIdle();
+        break;
+      default:
+        break;
+    }
+
+    // ---- input -> actions
+    const live = this.fightLive && !this.locked && this.state !== 'ko';
+    if (live) this.processInput(dt);
+    else this.buf.length = 0;
+
+    // ---- move timeline
+    const r = this.runner;
+    let rootDz = 0;
+    let rootDx = 0;
+    if (r.cm && !r.done) {
+      const cm = r.cm;
+      if (cm.def.id === 'block') r.holdInput = this.input.block && this.energy > 0 && live;
+      else if (this.state === 'ko') r.holdInput = true;
+      const t0 = r.t;
+      const fin = r.advance(dt, this.cueSink);
+      const t1 = r.t;
+      rootDz = rootAt(cm.def.root, t1, 'z') - rootAt(cm.def.root, t0, 'z');
+      rootDx = rootAt(cm.def.root, t1, 'x') - rootAt(cm.def.root, t0, 'x');
+      if (fin) this.onMoveDone(cm.def.kind);
+    }
+
+    // ---- locomotion intent
+    this.locomote(dt, opp);
+
+    // ---- facing
+    this.face(dt, opp);
+
+    // ---- integrate
+    const c = Math.cos(this.yaw);
+    const s = Math.sin(this.yaw);
+    // move velocity (fighter frame) -> world
+    let wx = this.vlx * c + this.vlz * s;
+    let wz = -this.vlx * s + this.vlz * c;
+    wx += this.kbx;
+    wz += this.kbz;
+    this.x += wx * dt + rootDx * c + rootDz * s;
+    this.z += wz * dt - rootDx * s + rootDz * c;
+    const kbk = Math.exp(-dt * (3.2 + 2.2 * this.massN));
+    this.kbx *= kbk;
+    this.kbz *= kbk;
+    if (Math.abs(this.kbx) < 0.01) this.kbx = 0;
+    if (Math.abs(this.kbz) < 0.01) this.kbz = 0;
+  }
+
+  private toIdle(): void {
+    this.state = 'idle';
+    if (this.runner.cm && this.state === 'idle') this.runner.stop();
+    this.anim.interrupt(0.12);
+  }
+
+  private onMoveDone(kind: string): void {
+    this.runner.stop();
+    if (this.state === 'move' || this.state === 'stagger' || this.state === 'down') {
+      this.state = 'idle';
+      this.stateT = 0;
+    }
+    void kind;
+  }
+
+  // ---- input handling -------------------------------------------------------------------------------
+
+  private processInput(dt: number): void {
+    const inp = this.input;
+    // buffer one-shot presses
+    const push = (btn: InputBtn): void => {
+      this.buf.push({ btn, age: 0 });
+      if (this.buf.length > 4) this.buf.shift();
+    };
+    if (inp.pressJab) push('jab');
+    if (inp.pressHeavy) push('heavy');
+    if (inp.pressKick) push('kick');
+    if (inp.pressSpecial) push('special');
+    if (inp.pressDodge) push('dodge');
+    inp.pressJab = inp.pressHeavy = inp.pressKick = inp.pressSpecial = inp.pressDodge = false;
+    for (let i = this.buf.length - 1; i >= 0; i--) {
+      this.buf[i].age += dt;
+      if (this.buf[i].age > TUNE.inputBuffer) this.buf.splice(i, 1);
+    }
+    // block
+    if (inp.block && this.state === 'idle' && this.energy > 4 && (this.armUsable(0) || this.armUsable(1)) && this.buf.length === 0) {
+      this.startMove('block');
+    }
+    // consume the buffer
+    if (this.buf.length === 0) return;
+    for (let i = 0; i < this.buf.length; i++) {
+      const id = this.resolve(this.buf[i].btn);
+      if (id) {
+        this.buf.splice(i, 1);
+        this.startMove(id);
+        return;
+      }
+    }
+  }
+
+  private baseMove(btn: InputBtn): string | null {
+    const inp = this.input;
+    switch (btn) {
+      case 'jab': return 'jab';
+      case 'heavy': return inp.fwd > 0.45 ? 'uppercut' : 'hook';
+      case 'kick':
+        if (inp.fwd > 0.45) return 'frontKick';
+        if (inp.fwd < -0.3 || Math.abs(inp.side) > 0.55) return 'lowKick';
+        return 'roundhouse';
+      case 'special': return 'special';
+      case 'dodge': return 'dodge';
+      default: return null;
+    }
+  }
+
+  private dodgeId(): string {
+    const inp = this.input;
+    if (inp.fwd < -0.35) return 'dodgeBack';
+    if (inp.side > 0.5) return 'dodgeL';
+    if (inp.side < -0.5) return 'dodgeR';
+    if (inp.fwd > 0.35) return 'dodgeSlip';
+    // no direction: step back if cornered less, otherwise slip
+    return this.opponentDist < 1.6 ? 'dodgeBack' : 'dodgeSlip';
+  }
+
+  /** map a button press to a concrete move id for the current state, or null when not allowed right now */
+  resolve(btn: InputBtn): string | null {
+    const inp = this.input;
+    let id: string | null = null;
+    const r = this.runner;
+    if (this.state === 'move' && r.cm && !r.done) {
+      const c = r.cm.def.cancel;
+      if (!c) return null;
+      if (r.t < c.from || r.t > c.to) return null;
+      if (c.onHit && !r.hitConnected) return null;
+      id = btn === 'heavy' && c.heavyFwd && inp.fwd > 0.45 ? c.heavyFwd : (c.chain[btn] ?? null);
+    } else if (this.state === 'idle') {
+      id = this.baseMove(btn);
+    } else return null;
+    if (!id) return null;
+    if (id === 'dodge') id = this.dodgeId();
+    else if (id === 'special') id = this.specialId();
+    if (!id) return null;
+    return this.substitute(id);
+  }
+
+  specialId(): string | null {
+    const name = this.bot.parts.fists.stats.special;
+    return SPECIAL_MOVE[name] ?? null;
+  }
+
+  private substitute(id: string): string | null {
+    const cm = MOVES[id];
+    if (!cm) return null;
+    const d = cm.def;
+    if (d.energy !== undefined && this.energy < d.energy) return null;
+    if (d.cooldown !== undefined && d.kind === 'special' && this.specialCd > 0) return null;
+    if (d.id === 'dodgeBack' || d.id === 'dodgeL' || d.id === 'dodgeR' || d.id === 'dodgeSlip') {
+      if (this.energy < TUNE.dodgeCost * 0.6) return null;
+    }
+    if (d.arm !== undefined && !this.armUsable(d.arm)) {
+      if (d.kind === 'strike' && !d.id.startsWith('shoulder')) return `shoulder${d.arm}`;
+      return null;
+    }
+    if (d.leg !== undefined) {
+      if (!this.legUsable(0) || !this.legUsable(1)) return null;
+    }
+    return id;
+  }
+
+  /** start a move (no checks). */
+  startMove(id: string, speedOverride?: number): void {
+    const cm = MOVES[id];
+    if (!cm) return;
+    const d = cm.def;
+    let speed = 1;
+    if (speedOverride !== undefined) speed = speedOverride;
+    else if (d.kind === 'strike' || d.kind === 'special') speed = this.attackSpeed();
+    else if (d.kind === 'dodge') speed = 1 / clamp(this.stats.dodgeRecovery, 0.7, 1.2);
+    else if (d.kind === 'defense') speed = clamp(this.attackSpeed(), 0.9, 1.4);
+    this.runner.start(cm, speed);
+    this.state = 'move';
+    if (d.id === 'dodgeBack' || d.id === 'dodgeL' || d.id === 'dodgeR' || d.id === 'dodgeSlip') this.energy = Math.max(0, this.energy - TUNE.dodgeCost);
+    if (d.energy !== undefined) this.energy = Math.max(0, this.energy - d.energy);
+    if (d.cooldown !== undefined && d.kind === 'special') this.specialCd = d.cooldown;
+    this.aimFlip = d.kind === 'strike' && !d.id.startsWith('kick') && this.rng.chance(0.45);
+  }
+
+  // ---- locomotion -----------------------------------------------------------------------------------
+
+  private locomote(dt: number, opp: Fighter): void {
+    const inp = this.input;
+    let fwd = 0;
+    let side = 0;
+    let speedMul = 1;
+    const r = this.runner;
+    const moving = this.state === 'idle' || this.state === 'move';
+    let speedCap = 1;
+    if (this.locked && this.walkTo) {
+      const dx = this.walkTo.x - this.x;
+      const dz = this.walkTo.z - this.z;
+      const d = Math.hypot(dx, dz);
+      if (d > 0.06) {
+        // walk in world space: convert to the fighter frame
+        const c = Math.cos(this.yaw);
+        const s = Math.sin(this.yaw);
+        const lx = (dx * c - dz * s) / d;
+        const lz = (dx * s + dz * c) / d;
+        side = lx;
+        fwd = lz;
+        speedCap = this.walkTo.speed * clamp(d / 0.8, 0.25, 1);
+      } else this.walkTo = null;
+    } else if (moving && this.fightLive && !this.locked) {
+      fwd = inp.fwd;
+      side = inp.side;
+    }
+    if (this.state === 'move' && r.cm) speedMul = r.cm.def.moveMul ?? (r.cm.def.kind === 'strike' || r.cm.def.kind === 'special' ? 0.12 : r.cm.def.kind === 'taunt' || r.cm.def.kind === 'victory' ? 0 : 0.1);
+    else if (this.state !== 'idle') speedMul = 0;
+    if (this.state === 'idle' && this.locked && !this.walkTo) speedMul = 0;
+    // damage state affects mobility
+    let maxSpeed = this.stats.speed * speedMul * speedCap;
+    if (this.oneLegged) maxSpeed *= 0.52;
+    const lcrip = (this.legUsable(0) ? 0 : 1) + (this.legUsable(1) ? 0 : 1);
+    if (lcrip > 0 && !this.oneLegged) maxSpeed *= 1 - 0.22 * lcrip;
+    if (this.opponentDist < this.radius + opp.radius + 0.05 && fwd > 0) fwd *= 0.2;
+    const len = Math.hypot(fwd, side);
+    if (len > 1) {
+      fwd /= len;
+      side /= len;
+    }
+    const tvx = side * maxSpeed * 0.82;
+    const tvz = fwd * maxSpeed * (fwd > 0 ? 1 : 0.78);
+    // heavy bots accelerate and brake slowly
+    const acc = (11 + 14 * (1 - this.massN)) * (Math.hypot(tvx, tvz) < Math.hypot(this.vlx, this.vlz) ? 1.5 : 1);
+    const dvx = tvx - this.vlx;
+    const dvz = tvz - this.vlz;
+    const dl = Math.hypot(dvx, dvz);
+    const mx = acc * dt;
+    if (dl <= mx) {
+      this.vlx = tvx;
+      this.vlz = tvz;
+    } else {
+      this.vlx += (dvx / dl) * mx;
+      this.vlz += (dvz / dl) * mx;
+    }
+  }
+
+  private face(dt: number, opp: Fighter): void {
+    let turnMul = 1;
+    const cm = this.runner.cm;
+    if (this.state === 'move' && cm) {
+      turnMul = cm.def.noTurn ? 0 : cm.def.turnMul ?? (cm.def.kind === 'strike' || cm.def.kind === 'special' ? (this.runner.phase === 1 ? 0.25 : 0.55) : 1);
+    } else if (this.state === 'down' || this.state === 'ko' || this.state === 'zapped') turnMul = 0;
+    else if (this.state === 'stagger') turnMul = 0.3;
+    else if (this.state === 'stun') turnMul = 0.5;
+    const want = Number.isFinite(this.faceYaw) ? this.faceYaw : Math.atan2(opp.x - this.x, opp.z - this.z);
+    const rate = ((this.stats.turnSpeed * Math.PI) / 180) * 0.85 * turnMul;
+    const d = angleDiff(this.yaw, want);
+    this.yaw += clamp(d, -rate * dt, rate * dt);
+    if (Math.abs(this.yaw) > Math.PI * 2) this.yaw = angleDiff(0, this.yaw);
+  }
+
+  // ---- reactions (called by World) ----------------------------------------------------------------
+
+  /** note a landed/received hit for combo and poise regen timers */
+  noteHit(): void {
+    this.lastHitAge = 0;
+  }
+
+  enterStun(t: number): void {
+    if (this.state === 'ko' || this.state === 'down' || this.state === 'zapped') return;
+    if (this.state === 'stagger') return;
+    this.stunT = Math.max(this.stunT * (this.state === 'stun' ? 0.7 : 0), t);
+    this.state = 'stun';
+    this.runner.start(MOVES.flinch, 1);
+  }
+
+  enterStagger(): void {
+    if (this.state === 'ko' || this.state === 'down') return;
+    this.state = 'stagger';
+    this.runner.start(MOVES.stagger, 1);
+  }
+
+  enterDown(front: boolean): void {
+    if (this.state === 'ko') return;
+    this.state = 'down';
+    this.runner.start(front ? MOVES.knockFront : MOVES.knockBack, 1);
+    this.poise = this.poiseMax * 0.6;
+  }
+
+  enterKO(front: boolean): void {
+    this.state = 'ko';
+    this.runner.start(front ? MOVES.koFront : MOVES.koBack, 1);
+    this.runner.holdInput = true;
+    this.buf.length = 0;
+  }
+
+  enterZap(t: number): void {
+    if (this.state === 'ko' || this.state === 'down') return;
+    this.state = 'zapped';
+    this.zapT = t;
+    this.runner.start(MOVES.flinch, 0.35);
+  }
+
+  get lastHit(): { dx: number; dz: number } {
+    return { dx: this.hitDx, dz: this.hitDz };
+  }
+  setLastHit(dx: number, dz: number): void {
+    this.hitDx = dx;
+    this.hitDz = dz;
+  }
+
+  // ---- animation ------------------------------------------------------------------------------------
+
+  /** push the (collision-resolved) root into the animator, aim IK, solve, and refresh hit data */
+  animate(dt: number): void {
+    const a = this.anim;
+    const opp = this.opp;
+    // root velocity for foot planting: actual displacement, lightly smoothed
+    if (dt > 0) {
+      const vx = (this.x - this.lastPosX) / dt;
+      const vz = (this.z - this.lastPosZ) / dt;
+      this.velX = damp(this.velX, vx, 40, dt);
+      this.velZ = damp(this.velZ, vz, 40, dt);
+    }
+    this.lastPosX = this.x;
+    this.lastPosZ = this.z;
+    a.root.x = this.x;
+    a.root.z = this.z;
+    a.root.yaw = this.yaw;
+    a.root.vx = this.velX;
+    a.root.vz = this.velZ;
+    // idle life: calmer when disabled
+    a.idle = this.state === 'ko' ? 0 : 1;
+    a.bounce = this.state === 'idle' ? 1 : 0.4;
+    a.limp[0] = this.hp[this.anim.sideOf(0) === 'L' ? 'armL' : 'armR'] <= 0 && !this.detached[this.anim.sideOf(0) === 'L' ? 'armL' : 'armR'];
+    a.limp[1] = this.hp[this.anim.sideOf(1) === 'L' ? 'armL' : 'armR'] <= 0 && !this.detached[this.anim.sideOf(1) === 'L' ? 'armL' : 'armR'];
+    // damage jitter (servo trouble)
+    let worst = 0;
+    for (const k of PART_KEYS) if (!this.detached[k]) worst = Math.max(worst, this.partFrac(k));
+    a.jitter = Math.max(this.state === 'zapped' ? 1 : 0, worst > 0.65 ? (worst - 0.65) / 0.35 : 0, this.reactorT >= 0 ? 1 : 0);
+    // look at the opponent's head (or where it was)
+    const headHb = opp.hurt.find((h) => h.id === 'head');
+    if (headHb && headHb.alive) a.look.set((headHb.ax + headHb.bx) * 0.5, (headHb.ay + headHb.by) * 0.5, (headHb.az + headHb.bz) * 0.5);
+    else a.look.set(opp.x, opp.bot.height * 0.78, opp.z);
+    this.updateAim();
+    a.update(dt);
+    a.applySim();
+    this.refreshSources();
+    this.updateHurt();
+  }
+
+  private updateAim(): void {
+    const a = this.anim;
+    a.aimValid[0] = a.aimValid[1] = false;
+    a.kickValid[0] = a.kickValid[1] = false;
+    const r = this.runner;
+    const cm = r.cm;
+    if (!cm || r.done || !cm.def.hit || this.state !== 'move') return;
+    if (r.t > cm.actEnd + 0.01) return;
+    const h = cm.def.hit;
+    const idx = SRC[h.src];
+    if (idx >= 4) return;
+    const limbIsFoot = idx >= 2;
+    const lim = limbIsFoot ? idx - 2 : idx;
+    const aim = h.aim;
+    const J = this.bot.joints;
+    const rig = this.bot.rig;
+    const sg = this.anim.signOf(lim);
+    if (limbIsFoot) _v2.set(sg * rig.hipX, -rig.hipDrop, 0).applyMatrix4(J.pelvis.matrixWorld);
+    else _v2.set(sg * rig.shoulderX, rig.shoulderY, 0).applyMatrix4(J.chest.matrixWorld);
+    // target choice: the AI's preferred weak part, else head/body mix (a move aims at the first listed part, or reversed)
+    let radius = 0;
+    if (this.aimPref && (aim.includes(this.aimPref) || (this.aimPref === 'arms' && h.height === 'high' && !limbIsFoot))) radius = this.opp.targetPoint(this.aimPref, _v2, _v);
+    if (radius <= 0) {
+      if (this.aimFlip && aim.length > 1) for (let i = aim.length - 1; i >= 0 && radius <= 0; i--) radius = this.opp.targetPoint(aim[i], _v2, _v);
+      else for (let i = 0; i < aim.length && radius <= 0; i++) radius = this.opp.targetPoint(aim[i], _v2, _v);
+    }
+    if (radius <= 0) return;
+    // reach check
+    const dx = _v.x - _v2.x, dy = _v.y - _v2.y, dz = _v.z - _v2.z;
+    const dist = Math.hypot(dx, dy, dz);
+    const reach = limbIsFoot ? (this.anim.L + 0.5) * 1.3 : (this.anim.A + this.strikeOff) * 1.5;
+    if (dist > reach) return;
+    // direction must be roughly forward
+    const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
+    const hd = Math.hypot(dx, dz) || 1;
+    if ((dx * fx + dz * fz) / hd < 0.25) return;
+    const back = (limbIsFoot ? radius * 0.35 + 0.12 : radius * 0.55 + this.strikeOff) / (dist || 1);
+    const tgt = limbIsFoot ? a.kickAim[lim] : a.aim[lim];
+    tgt.set(_v.x - dx * back, _v.y - dy * back, _v.z - dz * back);
+    if (limbIsFoot) a.kickValid[lim] = true;
+    else a.aimValid[lim] = true;
+  }
+
+  /** index into srcPos for a hit source */
+  srcIndex(s: HitSrc): number {
+    return SRC[s];
+  }
+
+  /** damage visuals for a part from its HP */
+  syncDamage(k: PartKey): void {
+    const { slot, side } = slotOf(k);
+    this.bot.setPartDamage(slot, side, this.partFrac(k));
+  }
+
+  /** an arm/leg/head was detached from the skeleton */
+  markDetached(k: PartKey): void {
+    this.detached[k] = true;
+    this.hp[k] = 0;
+    if (k === 'armL') this.detached.fistL = true;
+    if (k === 'armR') this.detached.fistR = true;
+    this.anim.refreshParts();
+    this.updateHurt();
+  }
+
+  dispose(): void {
+    this.bot.dispose();
+  }
+}
+
+const _box = new Box3();
+function lowestPoint(bot: Bot): number {
+  bot.root.updateMatrixWorld(true);
+  _box.makeEmpty();
+  _box.setFromObject(bot.root, true);
+  return _box.min.y;
+}

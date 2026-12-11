@@ -1,0 +1,56 @@
+/** Combat tunables in one typed table (DESIGN 3: all tunables in typed constant tables). */
+export const TUNE = {
+  /** global damage multiplier on top of move damage x fighter power */
+  dmgScale: 1.25,
+  /** heads are protected by the helmet: more HP, less damage */
+  headHpMul: 1.7,
+  headDmgMul: 0.85,
+  /** neck bolts hold: scales the detach chance of the head */
+  headDetachMul: 0.7,
+  /** inner apothem of the ring walls (m) */
+  ringApothem: 4.9,
+  matchSeconds: 90,
+  inputBuffer: 0.15,
+  /** crit damage multiplier */
+  critMul: 1.6,
+  /** block: fraction of damage that gets through to the forearms */
+  blockChip: 0.14,
+  /** block: energy drained per point of absorbed damage */
+  blockEnergy: 0.55,
+  /** stagger when poise breaks; poise regen per second after `poiseDelay` of not being hit */
+  poiseRegen: 14,
+  poiseDelay: 1.4,
+  /** detach: hit force needed and chance cap */
+  detachForce: 0.45,
+  detachChance: 0.32,
+  /** energy */
+  dodgeCost: 12,
+  specialCost: 45,
+  /** reactor countdown (s) before the chest explodes */
+  reactorSeconds: 1.25,
+  /** extra "wow" knockback multiplier */
+  kbScale: 1.0,
+  /** hit-stop base ms and per-force ms */
+  hitStopBase: 40,
+  hitStopForce: 70,
+  /** ring wall bounce */
+  wallBounce: 0.15,
+};
+
+/** Difficulty tiers 1..5 (DESIGN 7.5). Arrays are indexed by difficulty-1. */
+export const DIFFICULTY = {
+  /** multiplier on the head's reaction time (ms) */
+  reactMul: [2.4, 1.8, 1.35, 1.0, 0.78],
+  aggression: [0.38, 0.5, 0.62, 0.74, 0.86],
+  pBlock: [0.22, 0.38, 0.52, 0.64, 0.78],
+  pDodge: [0.03, 0.09, 0.16, 0.24, 0.32],
+  pCounter: [0.1, 0.25, 0.4, 0.55, 0.7],
+  comboMax: [1, 2, 3, 3, 4],
+  pSpecial: [0.15, 0.3, 0.45, 0.65, 0.85],
+  /** probability that an attack string targets the opponent's weakest part */
+  pWeak: [0, 0.05, 0.25, 0.5, 0.8],
+  /** spacing noise (m) */
+  spacingNoise: [0.55, 0.4, 0.28, 0.18, 0.1],
+  /** damage multiplier for the AI side (assist at low tiers, bite at the top) */
+  dmgMul: [0.8, 0.9, 1.0, 1.05, 1.12],
+};
