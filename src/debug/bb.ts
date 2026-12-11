@@ -7,6 +7,8 @@ import { startMatch, type MatchOptions, type MatchResult } from '../combat/match
 import type { FightScene } from '../scenes/fight';
 import { parseBuild } from '../bots/data/parts';
 import { SCENE_NAMES } from '../scenes/router';
+import type { App } from '../ui/app';
+import { SCREEN_IDS } from '../ui/app';
 
 /** Test hooks for automated review (DESIGN §13). Exposed as window.__bb. */
 export interface BBApi {
@@ -44,16 +46,54 @@ export interface BBApi {
   lastResult: MatchResult | null;
   /** advance exactly n fixed sim steps then render (deterministic capture; pair with setTimeScale(0)) */
   step(n?: number): void;
+  /** save helpers (full game only) */
+  save: {
+    reset(): Promise<void>;
+    grantCredits(n: number): void;
+    grantAll(): void;
+    unlockAll(): void;
+    get(): unknown;
+  };
+  /** the app shell (full game only) */
+  app?: App;
+  screens: string[];
   [k: string]: unknown;
 }
 
-export function installBB(router: SceneRouter, gl: GameRenderer, loop: GameLoop): BBApi {
+export function installBB(router: SceneRouter, gl: GameRenderer, loop: GameLoop, app?: App): BBApi {
   let frameWaiters: Array<{ n: number; res: () => void }> = [];
   const api: BBApi = {
     ready: false,
     scenes: SCENE_NAMES,
+    screens: SCREEN_IDS,
+    app,
+    save: {
+      async reset() {
+        await app?.game.reset();
+      },
+      grantCredits(n) {
+        app?.game.addCredits(n);
+      },
+      grantAll() {
+        app?.game.grantAll();
+      },
+      unlockAll() {
+        app?.game.unlockAll();
+      },
+      get() {
+        return app?.game.d;
+      },
+    },
     async goto(scene, opts = {}) {
       api.ready = false;
+      if (app && (SCREEN_IDS as string[]).includes(scene)) {
+        const params: Record<string, unknown> = { ...opts };
+        if (opts.fight !== undefined) params.fight = Number(opts.fight);
+        await app.gotoDev(scene, params);
+        await api.frames(3);
+        api.ready = true;
+        return;
+      }
       await router.goto(scene, opts);
       await api.frames(3);
       api.ready = true;
@@ -63,6 +103,8 @@ export function installBB(router: SceneRouter, gl: GameRenderer, loop: GameLoop)
       const cur = router.current;
       return {
         scene: cur?.id ?? null,
+        screen: app?.currentId ?? null,
+        credits: app?.game.credits,
         ready: api.ready,
         quality: { tier: gl.quality.tier, scale: +gl.governor.scale.toFixed(2), dpr: +gl.pixelRatio.toFixed(2), gpu: gl.gpu, detected: gl.detection },
         fps: +s.fps.toFixed(1),

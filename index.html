@@ -10,18 +10,21 @@
       html, body { margin: 0; height: 100%; background: #07080c; overflow: hidden; overscroll-behavior: none; touch-action: none; -webkit-user-select: none; user-select: none; }
       #app { position: fixed; inset: 0; }
       #app canvas { display: block; width: 100%; height: 100%; outline: none; }
-      #loading { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; background: radial-gradient(ellipse at 50% 40%, #151a26 0%, #07080c 70%); color: #e9eef7; font-family: 'Oxanium', system-ui, sans-serif; z-index: 50; transition: opacity .45s ease; }
+      #loading { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; background: radial-gradient(ellipse at 50% 40%, #182030 0%, #07080c 70%); color: #e9eef7; font-family: 'Oxanium', system-ui, sans-serif; z-index: 50; transition: opacity .5s ease; }
+      #loading::before { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(0deg, rgba(255,255,255,.025) 0 1px, transparent 1px 3px); pointer-events: none; }
       #loading.done { opacity: 0; pointer-events: none; }
-      #loading h1 { margin: 0; font-weight: 800; font-size: 44px; letter-spacing: .28em; text-indent: .28em; }
-      #loading h1 b { color: #ffb21a; }
-      #loading .bar { width: 220px; height: 3px; background: #1b2232; overflow: hidden; border-radius: 2px; }
-      #loading .bar i { display: block; height: 100%; width: 0%; background: linear-gradient(90deg, #ffb21a, #ff6a1a); transition: width .2s ease; }
-      #loading small { opacity: .55; letter-spacing: .2em; font-size: 11px; }
+      .ld-logo { display: flex; gap: .22em; font-weight: 800; font-size: min(11vw, 20vh, 84px); letter-spacing: .06em; font-style: italic; line-height: 1; transform: skewX(-6deg); filter: drop-shadow(0 6px 0 rgba(0,0,0,.55)); }
+      .ld-logo span { background: linear-gradient(180deg,#fff,#aeb9cc); -webkit-background-clip: text; background-clip: text; color: transparent; }
+      .ld-logo b { background: linear-gradient(180deg,#ffd34a,#ff6a1a); -webkit-background-clip: text; background-clip: text; color: transparent; }
+      .ld-bar { width: min(52vw, 340px); height: 4px; background: #1b2232; overflow: hidden; transform: skewX(-20deg); }
+      .ld-bar i { display: block; height: 100%; width: 0%; background: linear-gradient(90deg, #ffb21a, #ff6a1a); box-shadow: 0 0 12px #ff8a1a; transition: width .25s ease; }
+      .ld-row { display: flex; justify-content: space-between; width: min(52vw, 340px); }
+      .ld-row small { opacity: .6; letter-spacing: .22em; font-size: 11px; font-weight: 600; }
     </style>
   </head>
   <body>
     <div id="app"></div>
-    <div id="loading"><h1>BATTLE<b>BOTS</b></h1><div class="bar"><i id="loading-bar"></i></div><small id="loading-text">INITIALIZING</small></div>
+    <div id="loading"><div class="ld-logo"><span>BATTLE</span><b>BOTS</b></div><div class="ld-bar"><i id="loading-bar"></i></div><div class="ld-row"><small id="loading-text">INITIALIZING</small><small id="loading-pct">0%</small></div></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

@@ -27,6 +27,8 @@ import { buildEnvironment, studioEnvConfig } from '../render/environment';
 import { createKeyLight, createRimLight } from '../render/lights';
 import { BotMaterialHandle, setBotRim } from '../render/materials/botMaterial';
 import type { GradeConfig } from '../render/post';
+import { Particles } from '../fx/particles';
+import { MathUtils } from 'three';
 import type { GameScene, SceneContext } from './types';
 
 const BACKDROP_VERT = /* glsl */ `
@@ -108,6 +110,20 @@ export class GarageScene implements GameScene {
   private envTex: Texture;
   private floorMat: ShaderMaterial;
   private accent = new Color();
+  private rimA!: DirectionalLight;
+  private backdrop!: ShaderMaterial;
+  private tableMesh!: Mesh;
+  readonly particles = new Particles(360, 0.07);
+  private clock = 0;
+  /** screen-space shift of the subject (fraction of the width; + moves it right) so UI panels do not cover the bot */
+  viewShift = 0;
+  viewShiftTarget = 0;
+  private appliedShift = NaN;
+  private versus: { group: Group; enemy: Bot } | null = null;
+  private swap: { t: number; slot: Slot; items: Array<{ pm: { mesh: { position: Vector3; scale: Vector3 } }; sign: number }>; fired: boolean } | null = null;
+  private shake = 0;
+  /** the garage keeps rendering (idle spin etc.) while true */
+  interactive = true;
 
   constructor(private ctx: SceneContext) {
     const { quality, opts } = ctx;
@@ -144,15 +160,14 @@ export class GarageScene implements GameScene {
     const dome = new Mesh(new SphereGeometry(40, 32, 18), bd);
     dome.renderOrder = -10;
     this.scene.add(dome);
+    this.backdrop = bd;
     this.disposables.push(bd, dome.geometry);
 
     // turntable (kit geometry + bot shader with the lead maker's accent)
     const tgeo = this.buildTurntableGeometry();
-    this.table = new BotMaterialHandle({
-      livery: { ...lead.livery, primary: 0x14171d, secondary: 0x1b1f27, metal: 0x6a7080, paintRough: 0.4, paintMetal: 0.75, secRough: 0.35, secMetal: 0.8, rust: 0.0, emissive: lead.accent, emissive2: lead.accent, glow: 1.6 },
-      seed: 7,
-    });
+    this.table = this.makeTable(lead.accent, lead.livery);
     const tmesh = new Mesh(tgeo, this.table.material);
+    this.tableMesh = tmesh;
     tmesh.receiveShadow = true;
     tmesh.castShadow = false;
     this.turntable.add(tmesh);
@@ -188,7 +203,8 @@ export class GarageScene implements GameScene {
     this.scene.add(this.keyLight, this.keyLight.target);
     const rimA = createRimLight(lead.accent, 3.4, new Vector3(3.5, 3.2, -4.5));
     const rimB = createRimLight(0xff9a5a, 2.2, new Vector3(-4, 2.2, -3.5));
-    this.scene.add(rimA, rimB);
+    this.rimA = rimA;
+    this.scene.add(rimA, rimB, this.particles.mesh);
     setBotRim(lead.accent, 0.4);
 
     this.bot = assembleBot(this.build, { name: 'GARAGE' });
@@ -220,6 +236,15 @@ export class GarageScene implements GameScene {
       const n = Math.round(dmg * 5);
       for (const slot of ['chest', 'head', 'arms', 'legs', 'core'] as Slot[]) for (let k = 0; k < n; k++) this.bot.hitPart(slot, 'both', 0.5 + dmg * 0.5);
     }
+  }
+
+  private tableLivery!: import('../bots/data/types').Livery;
+  private makeTable(accent: number, base: import('../bots/data/types').Livery): BotMaterialHandle {
+    this.tableLivery = base;
+    return new BotMaterialHandle({
+      livery: { ...base, primary: 0x14171d, secondary: 0x1b1f27, metal: 0x6a7080, paintRough: 0.4, paintMetal: 0.75, secRough: 0.35, secMetal: 0.8, rust: 0.0, emissive: accent, emissive2: accent, glow: 1.6 },
+      seed: 7,
+    });
   }
 
   private mountBot(): void {
@@ -256,14 +281,129 @@ export class GarageScene implements GameScene {
   }
 
   /** Swap the build shown on the turntable (garage UI hook). */
-  setBuild(build: BotBuild): void {
+  setBuild(build: BotBuild, keepCamera = false): void {
     this.turntable.remove(this.bot.root);
     this.bot.dispose();
     this.build = build;
+    this.swap = null;
     this.bot = assembleBot(build, { name: 'GARAGE' });
     this.mountBot();
+    if (!keepCamera) this.frameBot();
+    else {
+      this.rig.minDist = this.bot.height * 0.8;
+      this.rig.maxDist = this.bot.height * 4.2;
+    }
+  }
+
+  /** tint the studio lights and turntable with a maker accent (UI screens follow the player's / selected maker) */
+  setAccent(hexColor: number): void {
+    this.accent.set(hexColor);
+    const c = new Color(hexColor);
+    (this.backdrop.uniforms.cGlowB.value as Color).copy(c).multiplyScalar(0.12);
+    this.rimA.color.copy(c);
+    const old = this.table;
+    this.table = this.makeTable(hexColor, this.tableLivery);
+    this.tableMesh.material = this.table.material;
+    old.dispose();
+    setBotRim(hexColor, 0.4);
+  }
+
+  /** satisfying part swap: the new part flies in, clamps on with a spark burst and a hit-flash */
+  swapPart(build: BotBuild, slot: Slot): void {
+    this.setBuild(build, true);
+    const items: NonNullable<GarageScene['swap']>['items'] = [];
+    for (const st of this.bot.slotStates(slot)) for (const pm of st.meshes) items.push({ pm: pm.mesh as never, sign: st.side === 'L' ? 1 : st.side === 'R' ? -1 : 0 });
+    this.swap = { t: 0, slot, items, fired: false };
+    this.tickSwap(0);
+  }
+
+  private tickSwap(dt: number): void {
+    const sw = this.swap;
+    if (!sw) return;
+    sw.t += dt;
+    const D = 0.42;
+    const u = MathUtils.clamp(sw.t / D, 0, 1);
+    // ease-in (accelerate into the socket)
+    const e = u * u * (3 - 2 * u);
+    const k = 1 - e;
+    const out = sw.slot === 'head' ? 0 : 0.5;
+    for (const it of sw.items) {
+      const m = it.pm.mesh ?? (it.pm as unknown as { position: Vector3; scale: Vector3 });
+      m.position.set(it.sign * out * k, 0.6 * k + (sw.slot === 'legs' ? -0.1 : 0), 0.35 * k);
+      const sc = 1 + 0.5 * k;
+      m.scale.setScalar(sc);
+    }
+    if (u >= 1 && !sw.fired) {
+      sw.fired = true;
+      this.bot.hitPart(sw.slot, 'both', 0.55);
+      const wp = new Vector3();
+      const st = this.bot.slotStates(sw.slot);
+      this.bot.root.updateMatrixWorld(true);
+      for (const s of st) {
+        const j = s.meshes[0]?.joint;
+        if (!j) continue;
+        j.getWorldPosition(wp);
+        this.particles.sparks(wp.x, wp.y, wp.z, 0, 0.6, 0.4, 22, 3.2);
+        this.particles.impactFlash(wp.x, wp.y, wp.z, 0.8, 1.6, 1.3, 0.8);
+      }
+      this.shake = 1;
+    }
+    if (u >= 1 && sw.t > D + 0.1) {
+      for (const it of sw.items) {
+        const m = it.pm.mesh ?? (it.pm as unknown as { position: Vector3; scale: Vector3 });
+        m.position.set(0, 0, 0);
+        m.scale.setScalar(1);
+      }
+      this.swap = null;
+    }
+  }
+
+  /** two-bot "versus" staging: player left, opponent right, facing each other (no turntable) */
+  setVersus(enemy: BotBuild | null): void {
+    if (this.versus) {
+      this.scene.remove(this.versus.group);
+      this.versus.enemy.dispose();
+      this.versus = null;
+      this.turntable.add(this.bot.root);
+      this.bot.root.position.set(0, 0.07, 0);
+      this.bot.root.rotation.set(0, 0, 0);
+      this.turntable.visible = true;
+      this.rig.autoSpin = 0.25;
+    }
+    if (!enemy) return;
+    const grp = new Group();
+    const eb = assembleBot(enemy, { name: 'RIVAL' });
+    this.turntable.remove(this.bot.root);
+    this.turntable.visible = false;
+    this.bot.root.position.set(-1.25, 0, 0);
+    this.bot.root.rotation.set(0, Math.PI / 2 - 0.4, 0);
+    eb.root.position.set(1.25, 0, 0);
+    eb.root.rotation.set(0, -Math.PI / 2 + 0.4, 0);
+    grp.add(this.bot.root, eb.root);
+    this.scene.add(grp);
+    this.bot.setHandPose('both', 'fist');
+    eb.setHandPose('both', 'fist');
+    this.versus = { group: grp, enemy: eb };
+    this.rig.autoSpin = 0;
+    this.rig.yaw = this.rig.yawTarget = 0;
+    const H = Math.max(this.bot.height, eb.height);
+    this.rig.focusTarget.set(0, H * 0.48, 0);
+    this.rig.focus.copy(this.rig.focusTarget);
+    this.rig.distTarget = this.rig.distance = H * 2.1 + 2.2;
+    this.rig.pitchTarget = this.rig.pitch = 0.05;
+  }
+
+  /** is a versus staging active */
+  get isVersus(): boolean {
+    return !!this.versus;
+  }
+
+  /** return the player bot to the turntable, normal framing */
+  reset(): void {
+    this.setVersus(null);
     this.frameBot();
   }
+
 
   /** Smoothly zoom the camera towards a slot (garage slot tabs). */
   focusSlot(slot: Slot | null): void {
@@ -278,7 +418,10 @@ export class GarageScene implements GameScene {
       legs: r.legLen * 0.5,
     };
     if (!slot) this.rig.focusOn(0, H * 0.5 + 0.07, 0, H * 2.2 + 0.7);
-    else this.rig.focusOn(0, y[slot] + 0.07, 0, H * (slot === 'legs' || slot === 'chest' ? 1.7 : 1.25));
+    else {
+      const d: Record<Slot, number> = { head: 1.85, chest: 2.0, core: 1.95, arms: 1.95, fists: 1.75, legs: 2.1 };
+      this.rig.focusOn(0, y[slot] + 0.07, 0, H * d[slot] + 0.3);
+    }
   }
 
   /** Damage preview hook: setDamage(v) = whole bot, setDamage(v, slot, side) = one part. */
@@ -300,9 +443,20 @@ export class GarageScene implements GameScene {
   }
 
   render(_alpha: number, dt: number): void {
+    this.clock += dt;
     this.rig.update(dt);
     this.turntable.rotation.y = this.rig.yaw;
     this.bot.update(dt);
+    this.versus?.enemy.update(dt);
+    this.tickSwap(dt);
+    if (this.shake > 0) {
+      this.shake = Math.max(0, this.shake - dt * 5);
+      this.camera.position.x += Math.sin(this.clock * 90) * 0.03 * this.shake;
+      this.camera.position.y += Math.cos(this.clock * 77) * 0.025 * this.shake;
+    }
+    this.particles.setTime(this.clock);
+    this.particles.flush();
+    this.viewShift += (this.viewShiftTarget - this.viewShift) * (1 - Math.exp(-7 * dt));
     // keep the camera aspect in sync
     const { width, height } = this.ctx.gl.size;
     if (Math.abs(this.camera.aspect - width / height) > 1e-3) {
@@ -315,6 +469,11 @@ export class GarageScene implements GameScene {
     if (this.camera.fov !== wantFov) {
       this.camera.fov = wantFov;
       this.camera.updateProjectionMatrix();
+    }
+    if (Math.abs(this.viewShift - this.appliedShift) > 1e-4 || !Number.isFinite(this.appliedShift)) {
+      this.appliedShift = this.viewShift;
+      if (Math.abs(this.viewShift) < 1e-3) this.camera.clearViewOffset();
+      else this.camera.setViewOffset(width, height, -this.viewShift * width, 0, width, height);
     }
     void UniformsUtils;
     void Uniform;
@@ -335,6 +494,8 @@ export class GarageScene implements GameScene {
 
   dispose(): void {
     this.rig.detach();
+    this.particles.dispose();
+    this.versus?.enemy.dispose();
     this.bot.dispose();
     this.table.dispose();
     this.envTex.dispose();

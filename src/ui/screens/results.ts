@@ -1,0 +1,164 @@
+import { MANUFACTURERS } from '../../bots/data/manufacturers';
+import { CUPS } from '../../meta/cups';
+import type { GarageScene } from '../../scenes/garage';
+import { button, countUp, creditsChip, makerTag, stars } from '../kit';
+import { fmt, h, hex, stagger, wait } from '../dom';
+import { BaseScreen, type Params } from '../screen';
+import { sfx } from '../../combat/sfxEvents';
+import { haptics } from '../../core/haptics';
+import { music } from '../../audio/music';
+import { SLOT_ICON } from './garage';
+
+const METHOD: Record<string, string> = {
+  KO_HEAD: 'HEAD KNOCKED OFF', KO_ARMS: 'BOTH ARMS GONE', KO_LEGS: 'BOTH LEGS GONE', CHEST_EXPLODED: 'REACTOR OVERLOAD', CORE_COLLAPSE: 'CORE COLLAPSE', DECISION: 'JUDGES’ DECISION',
+};
+
+const mmss = (t: number): string => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+
+export class ResultsScreen extends BaseScreen {
+  readonly id = 'results' as const;
+  private alive = true;
+  private g!: GarageScene;
+  private confettiT = 0;
+  private lineEls: Array<{ row: HTMLElement; amt: HTMLElement; to: number }> = [];
+  private totalEl!: HTMLElement;
+  private chip!: ReturnType<typeof creditsChip>;
+  private win = false;
+
+  async setup(_p: Params): Promise<void> {
+    const app = this.app;
+    const game = app.game;
+    const lr = app.lastResult!;
+    const { settlement: s, match, cup } = lr;
+    this.win = s.won;
+    this.g = (await app.stage.use('garage')) as GarageScene;
+    this.g.reset();
+    this.g.setBuild({ ...game.build });
+    this.g.bot.setHandPose('both', s.won ? (s.cupCompleted ? 'thumbsUp' : 'fist') : 'peace');
+    app.stage.frame('results', true);
+    app.setBudget(1);
+    app.setMusic('none');
+    this.accent = s.won ? 0xffc83a : 0xff5a6a;
+    this.root.classList.add('results', s.won ? 'win' : 'lose');
+    this.root.style.setProperty('--ac', hex(this.accent));
+
+    const next = cup.fights[s.nextFight];
+    const cupDone = s.cupCompleted;
+    const title = s.won ? (cupDone ? 'CUP CHAMPION' : 'VICTORY') : 'DEFEAT';
+    const sub = s.won ? `${METHOD[match.method] ?? match.method} · ${mmss(match.time)}` : 'CUP ATTEMPT LOST · RETRY IS FREE';
+
+    // rewards
+    const rows = h('div', { class: 'rw-lines' });
+    this.lineEls = s.lines.map((l) => {
+      const amt = h('b', { class: 'num' }, '0');
+      const row = h('div', { class: 'rw-line' }, h('span', null, l.label), amt);
+      rows.appendChild(row);
+      return { row, amt, to: l.amount };
+    });
+    this.totalEl = h('b', { class: 'num rw-total-v' }, '0');
+    this.chip = creditsChip(game.credits - s.total);
+    this.chip.el.classList.add('st', 'r');
+    const rewards = h('div', { class: 'panel glass rw-panel st l', 'data-i': 3 },
+      rows,
+      h('div', { class: 'rw-total' }, h('span', { class: 'lbl' }, 'TOTAL'), h('div', { class: 'row', style: 'gap:.5em' }, h('i', { class: 'coin' }), this.totalEl)));
+
+    // salvage + cup progress
+    const side = h('div', { class: 'col rw-side' });
+    const partList = [...s.parts, ...(s.prizePart && !s.parts.includes(s.prizePart) ? [s.prizePart] : [])];
+    for (const [i, p] of partList.entries()) {
+      const m = MANUFACTURERS[p.maker];
+      const isPrize = s.prizePart?.id === p.id;
+      side.appendChild(h('div', { class: 'panel won-part st r', style: `--ac:${hex(m.accent)}`, 'data-i': 5 + i },
+        h('div', { class: 'wp-top' }, h('span', { class: 'tag good' }, isPrize ? 'CUP PRIZE' : 'SALVAGED'), h('span', { class: 'tag ac' }, m.name)),
+        h('div', { class: 'row', style: 'gap:.7em' }, h('span', { class: 'wp-ic', html: `<svg viewBox="0 0 24 24" width="1.7em" height="1.7em">${SLOT_ICON[p.slot]}</svg>` }), h('div', { class: 'col', style: 'gap:2px' }, h('b', { class: 'wp-name' }, p.name), h('div', { class: 'row' }, stars(p.tier), h('span', { class: 'lbl' }, p.slot.toUpperCase()))))));
+    }
+    if (!partList.length && s.won) side.appendChild(h('div', { class: 'panel flat won-part empty st r', 'data-i': 5 }, h('span', { class: 'lbl' }, 'NO PART DROP'), h('span', { class: 'dim', style: 'font-size:var(--fs-xs)' }, 'BOSSES ALWAYS DROP ONE')));
+    const segs = h('div', { class: 'cp-segs' });
+    cup.fights.forEach((_, i) => segs.appendChild(h('i', { class: i < (cupDone ? cup.fights.length : s.nextFight) ? 'on' : i === s.fightIndex && !s.won ? 'bad' : '' })));
+    side.appendChild(h('div', { class: 'panel flat cup-prog st r', 'data-i': 7 },
+      h('div', { class: 'row' }, h('span', { class: 'lbl' }, cup.name), h('div', { class: 'sp' }), cupDone ? stars(s.stars) : h('span', { class: 'num dim' }, `${s.won ? s.nextFight : 0}/${cup.fights.length}`)), segs,
+      s.unlockedCup ? h('div', { class: 'unlock' }, h('b', null, '\u{1F513}︎ UNLOCKED'), ` ${s.unlockedCup.name}`) : null));
+
+    // actions
+    const acts = h('div', { class: 'row rw-acts' });
+    if (s.won && !cupDone && next) acts.append(button('NEXT FIGHT', { primary: true, big: true, snd: 'confirm', cls: 'st z', onClick: () => void app.go('vs', { cupId: cup.id, fight: s.nextFight }) }));
+    else if (!s.won) acts.append(button('TRY AGAIN', { primary: true, big: true, snd: 'confirm', cls: 'st z', onClick: () => void app.go('vs', { cupId: cup.id, fight: 0 }) }));
+    else acts.append(button('WORLD MAP', { primary: true, big: true, snd: 'confirm', cls: 'st z', onClick: () => void app.go('map', { cupId: s.unlockedCup?.id ?? cup.id }) }));
+    acts.append(button('GARAGE', { sm: true, cls: 'st', onClick: () => void app.go('garage') }), button('HOME', { sm: true, ghost: true, snd: 'back', cls: 'st', onClick: () => void app.go('home') }));
+
+    this.root.append(
+      h('div', { class: 'topbar pass', style: 'justify-content:flex-end' }, this.chip.el),
+      h('div', { class: 'rs-body fill pass' },
+        h('div', { class: 'sp pass' }),
+        h('div', { class: 'rs-right' },
+          h('div', { class: 'rs-title st z', 'data-i': 0 }, h('b', null, title), h('span', null, sub)),
+          h('div', { class: 'rs-mid' }, rewards, side),
+          acts)),
+    );
+    stagger(this.root);
+
+    // reveal sequence (runs after the screen is visible)
+    this.lineEls.forEach((l) => l.row.classList.add('pending'));
+    void CUPS;
+  }
+
+  override onShow(): void {
+    void this.run();
+  }
+
+  private async run(): Promise<void> {
+    const app = this.app;
+    const s = app.lastResult!.settlement;
+    if (this.win) {
+      sfx('sfx:ui', { kind: 'win' });
+      sfx('sfx:confetti', {});
+      haptics.play('success');
+      this.burst();
+    } else {
+      sfx('sfx:ui', { kind: 'lose' });
+      haptics.play('warning');
+    }
+    await wait(650);
+    for (const l of this.lineEls) {
+      if (!this.alive) return;
+      l.row.classList.remove('pending');
+      l.row.classList.add('show');
+      sfx('sfx:ui', { kind: 'pop' });
+      await countUp(l.amt, l.to, 520, 0, false);
+      sfx('sfx:ui', { kind: 'coin' });
+      await wait(120);
+    }
+    if (!this.alive) return;
+    await countUp(this.totalEl, s.total, 900, 0, true);
+    this.totalEl.parentElement?.classList.add('done');
+    this.chip.set(app.game.credits);
+    haptics.play('light');
+    if (s.unlockedCup) sfx('sfx:ui', { kind: 'unlock' });
+    music.play('menu');
+  }
+
+  private burst(): void {
+    const p = this.g.particles;
+    const H = this.g.bot.height;
+    for (let i = 0; i < 3; i++) {
+      p.confetti(-0.3 + i * 0.3, H * 0.9, 0, 40, 0.8, 4.5);
+    }
+    p.sparks(0, H + 0.1, 0, 0, 1, 0, 30, 3.5, 1.4, 1.1, 0.4);
+  }
+
+  override tick(dt: number): void {
+    if (!this.win) return;
+    this.confettiT += dt;
+    if (this.confettiT > 1.1 && this.confettiT < 4.5) {
+      this.confettiT = 1.1 + (this.confettiT - 1.1) % 1.1 + 1.1;
+      const H = this.g.bot.height;
+      this.g.particles.confetti((Math.random() - 0.5) * 1.6, H * 1.1, (Math.random() - 0.5) * 0.8, 18, 0.9, 3.2);
+    }
+  }
+
+  override dispose(): void {
+    this.alive = false;
+  }
+}
+void makerTag;
+void fmt;

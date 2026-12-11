@@ -25,6 +25,9 @@
  */
 import { bus } from '../core/events';
 
+/** menu / callout sounds (src/audio/sfx.ts `ui`) */
+export type UiSoundKind = 'whoosh' | 'pop' | 'tick' | 'stinger' | 'click' | 'back' | 'confirm' | 'error' | 'coin' | 'buy' | 'equip' | 'tab' | 'count' | 'unlock' | 'win' | 'lose' | 'swipe' | 'start';
+
 export type ImpactMaterial = 'armor' | 'metal' | 'core' | 'head' | 'block' | 'limb';
 
 export interface SfxEvents {
@@ -44,7 +47,7 @@ export interface SfxEvents {
   'sfx:ko': { fighter: number; method: string };
   'sfx:confetti': Record<string, never>;
   'sfx:hover': { gain: number };
-  'sfx:ui': { kind: 'whoosh' | 'pop' | 'tick' | 'stinger' };
+  'sfx:ui': { kind: UiSoundKind };
   'sfx:fall': { fighter: number; force: number };
   haptic: { kind: 'light' | 'medium' | 'heavy' | 'success' | 'warning'; force: number };
 }

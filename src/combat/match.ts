@@ -15,6 +15,8 @@ export interface MatchOptions {
   theme: string;
   seed?: number;
   autoplay?: boolean;
+  /** the menu VS screen already introduced the fighters: hide the in-arena name cards */
+  skipVsCards?: boolean;
 }
 
 export interface MatchResult {
@@ -24,6 +26,8 @@ export interface MatchResult {
   detachedByPlayer: number;
   damageDealt: number;
   damageTaken: number;
+  /** the player left from the pause menu (no win / loss) */
+  quit?: boolean;
 }
 
 /**
@@ -36,11 +40,25 @@ export interface MatchContext {
   loop: GameLoop;
   container: HTMLElement;
   router?: SceneRouter;
+  /** called when the pause button / Escape is pressed during the match */
+  onPause?: () => void;
+  /** called once the match scene is built and on screen (the intro starts running) */
+  onReady?: () => void;
 }
 
 /** the match currently running (dev / test hooks) */
 let active: FightScene | null = null;
 export const activeMatch = (): FightScene | null => active;
+
+/** pause / resume the running match (sim time stops, the render keeps going) */
+export function pauseMatch(on: boolean): void {
+  active?.setPaused(on);
+}
+
+/** leave the running match: resolves startMatch with `quit: true` */
+export function quitMatch(): void {
+  active?.abort();
+}
 
 /**
  * Play one complete match: intro, 3-2-1-FIGHT, the fight, KO slow-mo, victory scene and the stretcher exit. Resolves after
@@ -52,7 +70,7 @@ export async function startMatch(ctx: MatchContext, opts: MatchOptions): Promise
   const done = new Promise<MatchResult>((r) => (resolve = r));
   const scene = new FightScene(
     { gl, quality: gl.quality, opts: {}, canvas: gl.canvas },
-    { match: opts, container, loop, onFinish: (r) => resolve(r) },
+    { match: opts, container, loop, onFinish: (r) => resolve(r), onPause: ctx.onPause },
   );
   scene.loop = loop;
   const prevCb = loop.getCallbacks();
@@ -74,6 +92,7 @@ export async function startMatch(ctx: MatchContext, opts: MatchOptions): Promise
   }
   loop.timeScale = 1;
   active = scene;
+  ctx.onReady?.();
   try {
     return await done;
   } finally {

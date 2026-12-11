@@ -31,6 +31,7 @@ export interface FightInit {
   container?: HTMLElement;
   loop?: GameLoop;
   onFinish?: (r: MatchResult) => void;
+  onPause?: () => void;
 }
 
 const START_X = 1.55;
@@ -176,9 +177,57 @@ export class FightScene implements GameScene {
     this.cam.aspect = ctx.gl.size.width / Math.max(1, ctx.gl.size.height);
     this.cam.snap();
     this.hud.setPhaseVisible(false);
-    this.hud.showVS(this.names, this.fighters.map((f) => f.dominantMaker()) as [never, never]);
+    if (!mo?.skipVsCards) this.hud.showVS(this.names, this.fighters.map((f) => f.dominantMaker()) as [never, never]);
+    this.setupPause(init.onPause);
     sfx('sfx:crowd', { kind: 'chant', intensity: 0.6 });
     this.arena.fitCamera();
+  }
+
+  // ---- pause ---------------------------------------------------------------------------------------
+
+  paused = false;
+  private pauseBtn: HTMLElement | null = null;
+  private onKey = (e: KeyboardEvent): void => {
+    if (e.code === 'Escape' || e.code === 'KeyP') this.requestPause?.();
+  };
+  private requestPause: (() => void) | undefined;
+
+  private setupPause(cb?: () => void): void {
+    if (!cb) return;
+    this.requestPause = cb;
+    const b = document.createElement('button');
+    b.className = 'bb-pause';
+    b.type = 'button';
+    b.setAttribute('aria-label', 'Pause');
+    b.innerHTML = '<i></i><i></i>';
+    b.addEventListener('pointerdown', (e) => e.stopPropagation());
+    b.addEventListener('click', () => {
+      if (!this.paused && this.phase !== 'done') cb();
+    });
+    this.root.appendChild(b);
+    this.pauseBtn = b;
+    window.addEventListener('keydown', this.onKey);
+  }
+
+  /** stop / resume sim time (the pause menu is drawn by the UI layer) */
+  setPaused(on: boolean): void {
+    if (this.paused === on) return;
+    this.paused = on;
+    this.setUserTimeScale(on ? 0 : 1);
+    this.controls.enabled = !on && !this.autoplay;
+    if (this.pauseBtn) this.pauseBtn.style.visibility = on ? 'hidden' : '';
+  }
+
+  /** leave the match early (pause menu > quit); the result is flagged `quit` */
+  abort(): void {
+    if (this.finished) return;
+    this.finished = true;
+    this.setPaused(false);
+    this.setPhase('done');
+    const p = this.fighters[this.playerIdx];
+    const e = this.fighters[1 - this.playerIdx];
+    this.result = { winner: 'enemy', method: 'DECISION', time: +this.world.time.toFixed(2), detachedByPlayer: this.detachedByPlayer, damageDealt: Math.round(p.damageDealt), damageTaken: Math.round(e.damageDealt), quit: true };
+    this.onFinish?.(this.result);
   }
 
   // ---- GameScene -------------------------------------------------------------------------------------
@@ -741,6 +790,7 @@ export class FightScene implements GameScene {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    window.removeEventListener('keydown', this.onKey);
     this.controls.dispose();
     this.hud.dispose();
     this.root.remove();
