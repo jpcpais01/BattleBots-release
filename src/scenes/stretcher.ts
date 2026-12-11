@@ -36,11 +36,15 @@ const CAPTIONS = [
   'It’s just a flesh wound. (They have no flesh.)',
   'Nothing a little duct tape can’t fix.',
   'Insured by Big Wrench & Sons.',
-  'Dispatching to the Repair Bay…',
   'Warranty void. Spirit intact.',
   'Have you tried turning them off and on again?',
 ];
-const GESTURES = ['Peace', 'Thumb', 'Wave', 'Guns'] as const;
+// the signature gag is the peace sign (weighted 3:1:1:1); every gesture is framed by the same close-up
+const GESTURES = ['Peace', 'Peace', 'Peace', 'Thumb', 'Wave', 'Guns'] as const;
+/** stage time (s) of the gesture / close-up cut, and how long the close-up holds */
+const GESTURE_T = 3.5;
+const CLOSEUP_HOLD = 1.7;
+const HAND_SCALE = 1.3;
 const GLOW = (r: number, g: number, b: number): MeshBasicMaterial => new MeshBasicMaterial({ color: new Color(r, g, b), toneMapped: false });
 
 const _v = new Vector3();
@@ -48,6 +52,7 @@ const _w = new Vector3();
 const _q = new Quaternion();
 const _q2 = new Quaternion();
 const _m = new Matrix4();
+const _m1 = new Vector3();
 const _box = new Box3();
 const UP = new Vector3(0, 1, 0);
 
@@ -103,6 +108,8 @@ interface PartSlot {
  */
 export class StretcherStage {
   done = false;
+  /** dev / tests: pin the gesture instead of the weighted random pick */
+  forceGesture: (typeof GESTURES)[number] | null = null;
   readonly group = new Group();
   private readonly stretcher = new Group();
   private readonly drones: Group[] = [];
@@ -131,6 +138,10 @@ export class StretcherStage {
   private bodyYaw = 0;
   private rollFix = false;
   private gestureDone = false;
+  /** seconds since the close-up cut (-1 = not in the close-up) */
+  private closeT = -1;
+  private gHand: Object3D | null = null;
+  private gElbow: Object3D | null = null;
   private winkT = -1;
   private caption = '';
   private bodyCenter = new Vector3();
@@ -176,19 +187,19 @@ export class StretcherStage {
       sh.quadraticCurveTo(x, y, x + r, y);
       return sh;
     };
-    const hullG = new ExtrudeGeometry(rr(1.5, 3.0, 0.34), { depth: 0.07, bevelEnabled: true, bevelSize: 0.035, bevelThickness: 0.03, bevelSegments: 3, curveSegments: 10 });
+    const hullG = new ExtrudeGeometry(rr(1.95, 3.0, 0.4), { depth: 0.07, bevelEnabled: true, bevelSize: 0.035, bevelThickness: 0.03, bevelSegments: 3, curveSegments: 10 });
     hullG.rotateX(-Math.PI / 2);
     this.disposables.push(hullG);
     const hull = new Mesh(hullG, trimMat);
     hull.position.set(0, 0.02, 0);
     this.stretcher.add(hull);
-    const rimG = new ExtrudeGeometry(rr(1.56, 3.06, 0.37), { depth: 0.02, bevelEnabled: false, curveSegments: 10 });
+    const rimG = new ExtrudeGeometry(rr(2.01, 3.06, 0.43), { depth: 0.02, bevelEnabled: false, curveSegments: 10 });
     rimG.rotateX(-Math.PI / 2);
     this.disposables.push(rimG);
     const rim = new Mesh(rimG, glowA);
     rim.position.set(0, 0.0, 0);
     this.stretcher.add(rim);
-    const padG = new ExtrudeGeometry(rr(1.12, 2.5, 0.3), { depth: 0.05, bevelEnabled: true, bevelSize: 0.03, bevelThickness: 0.03, bevelSegments: 2, curveSegments: 8 });
+    const padG = new ExtrudeGeometry(rr(1.5, 2.5, 0.36), { depth: 0.05, bevelEnabled: true, bevelSize: 0.03, bevelThickness: 0.03, bevelSegments: 2, curveSegments: 8 });
     padG.rotateX(-Math.PI / 2);
     this.disposables.push(padG);
     const matt = new Mesh(padG, slabMat);
@@ -200,7 +211,7 @@ export class StretcherStage {
     // hover pads (underside) and floor glow pools
     const tex = radialTexture();
     this.disposables.push(tex);
-    for (const [x, z] of [[0.55, 1.15], [-0.55, 1.15], [0.55, -1.15], [-0.55, -1.15]]) {
+    for (const [x, z] of [[0.74, 1.15], [-0.74, 1.15], [0.74, -1.15], [-0.74, -1.15]]) {
       const pg = new CylinderGeometry(0.24, 0.28, 0.07, 18);
       this.disposables.push(pg);
       const pad = new Mesh(pg, glowB);
@@ -218,7 +229,7 @@ export class StretcherStage {
       this.glows.push(glow);
     }
     // thrusters at the foot end
-    for (const x of [0.36, -0.36]) {
+    for (const x of [0.5, -0.5]) {
       const tg = new CylinderGeometry(0.1, 0.13, 0.28, 12);
       this.disposables.push(tg);
       const th = new Mesh(tg, trimMat);
@@ -335,6 +346,9 @@ export class StretcherStage {
     this.done = false;
     this.attached = false;
     this.gestureDone = false;
+    this.closeT = -1;
+    this.gHand = null;
+    this.gElbow = null;
     this.group.position.set(0, 0, 0);
     this.stretcher.position.set(0, -80, 0);
     host.debris.update(0);
@@ -374,7 +388,7 @@ export class StretcherStage {
     this.headPart = null;
     this.slots = [];
     // parts: collect and plan their slots on the slab
-    const offs: Record<string, [number, number]> = { armL: [0.66, 0.6], armR: [-0.66, 0.6], legL: [0.62, -0.2], legR: [-0.62, -0.2], head: [-0.58, 1.0] };
+    const offs: Record<string, [number, number]> = { armL: [0.86, 0.6], armR: [-0.86, 0.6], legL: [0.8, -0.2], legR: [-0.8, -0.2], head: [-0.74, 1.0] };
     for (const p of parts) {
       if (p.f !== loser) continue;
       host.debris.remove(p.holder);
@@ -488,11 +502,13 @@ export class StretcherStage {
       const y = this.hover.y + wallLift + bob + Math.sin(t * 1.7) * 0.03;
       // heading: head toward the door, turning smoothly
       const heading = Math.atan2(this.doorSide, 0);
-      this.heading = this.heading + angleDiffLocal(this.heading, heading) * (1 - Math.exp(-1.5 * dt));
+      // the heading turn waits until the gag close-up is over (a stable subject for the shot)
+      const turn = smoothstep(GESTURE_T + CLOSEUP_HOLD - 0.2, GESTURE_T + CLOSEUP_HOLD + 0.8, t);
+      this.heading = this.heading + angleDiffLocal(this.heading, heading) * (1 - Math.exp(-1.5 * dt * turn));
       this.setStretcher(x, y, z, this.heading, Math.sin(t * 2.2) * 0.04, -0.03 + Math.sin(t * 1.3) * 0.015);
       (this.beam.material as MeshBasicMaterial).opacity = 0;
       // gesture and gag caption
-      if (!this.gestureDone && t > 4.1) this.doGesture();
+      if (!this.gestureDone && t > GESTURE_T) this.doGesture();
       if (this.winkT < 0 && this.headPart && t > 5.2) this.winkT = 0;
       if (this.winkT >= 0) this.winkT += dt;
       // dust of light under the pads
@@ -529,7 +545,7 @@ export class StretcherStage {
   private updateDrones(t: number): void {
     const s = this.stretcher;
     for (let i = 0; i < 2; i++) {
-      const sx = i === 0 ? -0.6 : 0.6;
+      const sx = i === 0 ? -0.8 : 0.8;
       _v.set(sx + Math.sin(t * 2.1 + i) * 0.08, 0.55 + Math.sin(t * 3.3 + i * 2) * 0.1, 2.85 + Math.sin(t * 1.7 + i) * 0.12);
       _q.setFromEuler(s.rotation);
       _v.applyQuaternion(_q).add(s.position);
@@ -537,7 +553,7 @@ export class StretcherStage {
       this.drones[i].quaternion.copy(_q);
       this.drones[i].rotateZ(Math.sin(t * 2.4 + i) * 0.12);
       // tether to the nose corner
-      _w.set(sx * 0.7, 0.2, 2.0).applyQuaternion(_q).add(s.position);
+      _w.set(sx * 0.95, 0.2, 2.0).applyQuaternion(_q).add(s.position);
       const mid = this.tethers[i];
       mid.position.copy(_v).add(_w).multiplyScalar(0.5);
       const len = _v.distanceTo(_w);
@@ -590,24 +606,70 @@ export class StretcherStage {
     const host = this.host;
     host.hud.caption(this.caption);
     sfx('sfx:ui', { kind: 'pop' });
-    const g = GESTURES[host.world.rng.int(0, GESTURES.length)];
-    // a hand on the body pops up; with no arms left a loose arm on the slab does it
+    const g = this.forceGesture ?? GESTURES[host.world.rng.int(0, GESTURES.length)];
+    // a hand on the body pops up (the one nearest the camera, so the gesture reads); with no arms left a loose arm on the slab does it
     const arms = [0, 1].filter((i) => L.armPresent(i));
     if (arms.length) {
-      const i = arms[host.world.rng.int(0, arms.length)];
-      const id = `lying${g}${i}`;
+      let best = arms[0];
+      let bd = Infinity;
+      for (const i of arms) {
+        L.bot.joints.hand[L.anim.sideOf(i)].getWorldPosition(_v);
+        const d = _v.distanceToSquared(host.camera.position);
+        if (d < bd) { bd = d; best = i; }
+      }
+      const side = L.anim.sideOf(best);
+      const id = `lying${g}${best}`;
       L.anim.interrupt(0.3);
       L.runner.start(MOVES[id] ?? MOVES.lying, 1);
+      this.gHand = L.bot.joints.hand[side];
+      this.gElbow = L.bot.joints.forearm[side];
     } else {
       const arm = this.slots.find((sl) => sl.part === 'armL' || sl.part === 'armR');
       if (arm) {
         const { side } = slotOf(arm.part);
-        const hand = arm.f.bot.joints.hand[side === 'L' ? 'L' : 'R'];
-        void hand;
-        arm.f.bot.setHandPose(side === 'L' ? 'L' : 'R', g === 'Peace' ? 'peace' : g === 'Thumb' ? 'thumbsUp' : g === 'Guns' ? 'point' : 'open');
+        const sd = side === 'L' ? 'L' : 'R';
+        arm.f.bot.setHandPose(sd, g === 'Peace' ? 'peace' : g === 'Thumb' ? 'thumbsUp' : g === 'Guns' ? 'point' : 'open');
         this.armUp = arm;
+        this.gHand = arm.f.bot.joints.hand[sd];
+        this.gElbow = arm.f.bot.joints.forearm[sd];
       }
     }
+    // cut to the 3/4 close-up (snapped: a hard cut), held while the hand pops up and sits there
+    if (this.gHand) {
+      this.closeT = 0;
+      this.placeCloseup();
+      host.cam.setMode('closeup', true);
+      sfx('sfx:ui', { kind: 'whoosh' });
+    }
+  }
+
+  /** frame the raised hand 3/4 from the camera side and the head end, face and hand together */
+  private placeCloseup(): void {
+    const host = this.host;
+    const cam = host.cam;
+    const s = this.stretcher;
+    const hand = this.gHand!;
+    hand.getWorldPosition(_v);
+    _q.setFromEuler(s.rotation);
+    const fwd = _w.set(0, 0, 1).applyQuaternion(_q);
+    fwd.y = 0;
+    fwd.normalize();
+    // lateral axis towards the viewer's side of the ring (+Z)
+    const lat = _m1.set(-fwd.z, 0, fwd.x);
+    if (lat.z < 0) lat.negate();
+    const u = smoothstep(0, 1, clamp(this.closeT / 0.5, 0, 1));
+    // scale the shot to the robot's forearm so a 3 m Talon and a 2 m Volta both read the same: hand big, centred, 3/4 on
+    const el = this.gElbow!.getWorldPosition(_w);
+    const lf = Math.max(0.3, Math.hypot(_v.x - el.x, _v.y - el.y, _v.z - el.z));
+    const ux = (_v.x - el.x) / lf;
+    const uy = (_v.y - el.y) / lf;
+    const uz = (_v.z - el.z) / lf;
+    const dl = 1.3 * lf;
+    const df = 1.0 * lf;
+    cam.closeP.set(_v.x + lat.x * dl + fwd.x * df, _v.y + (0.12 + 0.08 * u) * lf, _v.z + lat.z * dl + fwd.z * df);
+    // aim at the fingers (past the wrist along the forearm), so the V sits mid-frame whatever the arm does
+    cam.closeL.set(_v.x + ux * 0.4 * lf, _v.y + uy * 0.4 * lf, _v.z + uz * 0.4 * lf);
+    cam.closeFov = 32;
   }
   private armUp: PartSlot | null = null;
 
@@ -642,6 +704,19 @@ export class StretcherStage {
       _q.setFromAxisAngle(_v.set(1, 0, 0), -Math.PI / 2 + 0.2);
       h.quaternion.slerp(_q.multiply(this.armUp.targetQ), 0.04);
       h.quaternion.slerp(_q2.setFromAxisAngle(_v.set(0, 0, 1), 0), 0);
+    }
+    // the gag: finger scale x1.3 pops in with the raise; the close-up holds, then pulls back to the tracking shot
+    if (this.gHand) {
+      const k = this.closeT >= 0 ? this.closeT : 9;
+      const pop = HAND_SCALE * (1 + 0.18 * Math.exp(-Math.max(0, k - 0.45) * 6) * Math.sin(Math.min(1, k / 0.45) * Math.PI * 0.5));
+      this.gHand.scale.setScalar(1 + (pop - 1) * smoothstep(0, 1, clamp(k / 0.45, 0, 1)));
+    }
+    if (this.closeT >= 0) {
+      this.closeT += dt;
+      if (this.closeT >= CLOSEUP_HOLD) {
+        this.closeT = -2;
+        host.cam.setMode('stretcher');
+      } else this.placeCloseup();
     }
     // camera tracks the stretcher
     this.host.cam.focus.set(s.position.x, 0.8 + (this.attached ? 0 : 0), s.position.z);

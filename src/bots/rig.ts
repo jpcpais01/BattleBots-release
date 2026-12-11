@@ -153,6 +153,8 @@ interface HandPoseDef {
   curl: Array<[number, number]>;
   thumbSwing: number;
   spread: number;
+  /** explicit index / middle splay (rad, opposite signs = a V): the peace sign has to read as a clear V from across the ring */
+  vee?: [number, number];
 }
 
 const HAND_POSES: Record<HandPoseName, HandPoseDef> = {
@@ -161,7 +163,7 @@ const HAND_POSES: Record<HandPoseName, HandPoseDef> = {
   relaxed: { curl: [[0.35, 0.3], [0.6, 0.6], [0.65, 0.65], [0.7, 0.7]], thumbSwing: 0.1, spread: 0.04 },
   point: { curl: [[0.9, 0.9], [0.0, 0.04], [1.55, 1.7], [1.5, 1.65]], thumbSwing: 0.5, spread: 0 },
   thumbsUp: { curl: [[0.0, 0.0], [1.5, 1.7], [1.55, 1.7], [1.5, 1.65]], thumbSwing: -0.55, spread: 0 },
-  peace: { curl: [[0.95, 0.9], [0.0, 0.03], [0.0, 0.03], [1.5, 1.65]], thumbSwing: 0.55, spread: 0.2 },
+  peace: { curl: [[0.95, 0.9], [0.0, 0.03], [0.0, 0.03], [1.5, 1.65]], thumbSwing: 0.55, spread: 0.2, vee: [0.42, -0.42] },
 };
 
 /**
@@ -174,7 +176,7 @@ export function poseHand(fingers: Bone[][], side: SideKey, pose: HandPoseName, b
   for (let k = 0; k < DIGITS.length; k++) {
     const [c0, c1] = def.curl[k];
     const b0 = fingers[k][0], b1 = fingers[k][1];
-    const spreadX = k === 0 ? 0 : (k === 1 ? 1 : k === 2 ? 0.2 : -0.9) * def.spread;
+    const spreadX = def.vee && (k === 1 || k === 2) ? def.vee[k - 1] : k === 0 ? 0 : (k === 1 ? 1 : k === 2 ? 0.2 : -0.9) * def.spread;
     const t0 = c0 * sgn;
     const t1 = c1 * sgn;
     if (blend >= 1) {

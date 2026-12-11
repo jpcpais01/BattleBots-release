@@ -39,6 +39,7 @@ export class VictoryStage {
     const o = this.host.world.outcome!;
     const sub = o.method === 'DECISION' ? 'BY DECISION' : o.method === 'KO_HEAD' ? 'HEAD KNOCKED OFF' : o.method === 'KO_ARMS' ? 'ARMS DISARMED' : o.method === 'KO_LEGS' ? 'LEGS TAKEN OUT' : o.method === 'CHEST_EXPLODED' ? 'REACTOR OVERLOAD' : 'CORE COLLAPSE';
     this.host.hud.showResult(playerWon, sub);
+    this.host.cam.focusH = winner.bot.height;
     this.host.cam.focus.set(winner.x, 1.4, winner.z);
   }
 

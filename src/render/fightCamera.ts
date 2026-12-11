@@ -1,9 +1,13 @@
 import { PerspectiveCamera, Vector3 } from 'three';
 import { clamp, damp, lerp, noise1, smoothstep } from '../anim/curves';
 
-export type CamMode = 'intro' | 'fight' | 'ko' | 'victory' | 'stretcher' | 'free';
+export type CamMode = 'intro' | 'fight' | 'ko' | 'victory' | 'stretcher' | 'closeup' | 'free';
 
 const _d = new Vector3();
+/** half-width (rad) of the victory camera's sway across the winner's front: never swings behind the robot (+-57 deg) */
+const VICTORY_ARC = 1.0;
+/** the VICTORY / DEFEAT card owns the top of the frame: the winner's head must sit below this screen fraction (NDC y) */
+const TITLE_SAFE_NDC = 0.1;
 
 /**
  * Dynamic fight camera (DESIGN 6.5): frames both fighters from the ring's +Z side (the player's bot on the left), low and
@@ -25,6 +29,12 @@ export class FightCamera {
   readonly b = new Vector3();
   /** focus point for scripted modes (victory winner, KO loser, stretcher) */
   readonly focus = new Vector3(0, 1.1, 0);
+  /** stature (m) of the victory winner, so the orbit can fit the whole robot under the title card */
+  focusH = 2.4;
+  /** scripted close-up (the stretcher gag): the stage writes the camera position, target and lens every frame */
+  readonly closeP = new Vector3();
+  readonly closeL = new Vector3();
+  closeFov = 34;
   /** direction of travel for the stretcher camera (unit xz) */
   readonly travel = new Vector3(0, 0, -1);
   /** which side the KO replay favours (+1/-1) */
@@ -63,7 +73,11 @@ export class FightCamera {
     if (this.mode === m) return;
     this.mode = m;
     this.modeT = 0;
-    if (m === 'victory') this.orbit = Math.atan2(this.pos.x - this.focus.x, this.pos.z - this.focus.z);
+    if (m === 'victory') {
+      // start the front-arc sway where the camera already is (clamped to the winner's front, which faces +Z)
+      const az0 = Math.atan2(this.pos.x - this.focus.x, this.pos.z - this.focus.z);
+      this.orbit = Math.asin(clamp(clamp(az0, -0.9, 0.9) / VICTORY_ARC, -1, 1));
+    }
     if (snap) this.snapNext = true;
   }
   private snapNext = false;
@@ -122,12 +136,19 @@ export class FightCamera {
         break;
       }
       case 'victory': {
-        this.orbit += dt * 0.34;
-        const r = 4.9;
-        P.set(this.focus.x + Math.sin(this.orbit) * r, 1.05 + 0.3 * Math.sin(this.modeT * 0.5), this.focus.z + Math.cos(this.orbit) * r);
-        this.inside(P, 4.7);
-        L.set(this.focus.x, 1.25, this.focus.z);
-        fovT = narrow ? 50 : 36;
+        // slow sway across the winner's FRONT (it faces +Z), low and heroic. The robot's stature H is fitted to the screen span
+        // [head at +T, feet at -F] (NDC), so the whole machine sits under the VICTORY title card: the distance is chosen first,
+        // and when the arena clamps it the lens narrows/widens to compensate.
+        this.orbit += dt * 0.3;
+        const az = VICTORY_ARC * Math.sin(this.orbit);
+        const H = this.focusH;
+        const span = TITLE_SAFE_NDC + 0.86;
+        const tanWide = Math.tan(((narrow ? 50 : 38) * Math.PI) / 360);
+        const d = clamp(H / (span * tanWide), 5.2, Math.max(5.2, 8.6 - Math.hypot(this.focus.x, this.focus.z) * 0.45));
+        const tanV = Math.max(tanWide * 0.8, H / (span * d));
+        fovT = (2 * Math.atan(tanV) * 180) / Math.PI;
+        P.set(this.focus.x + Math.sin(az) * d, 1.75 + 0.15 * Math.sin(this.modeT * 0.5), this.focus.z + Math.cos(az) * d);
+        L.set(this.focus.x, H - TITLE_SAFE_NDC * d * tanV, this.focus.z);
         posRate = 3;
         lookRate = 4;
         break;
@@ -141,6 +162,14 @@ export class FightCamera {
         fovT = narrow ? 54 : 40;
         posRate = 2.6;
         lookRate = 5;
+        break;
+      }
+      case 'closeup': {
+        P.copy(this.closeP);
+        L.copy(this.closeL);
+        fovT = this.closeFov;
+        posRate = 12;
+        lookRate = 14;
         break;
       }
       case 'free':
