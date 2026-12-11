@@ -1,6 +1,6 @@
 import { Box3, Vector3 } from 'three';
 import { Animator } from '../anim/animator';
-import { angleDiff, clamp, damp } from '../anim/curves';
+import { angleDiff, clamp, damp, hyp2, hyp3 } from '../anim/curves';
 import { MOVES } from '../anim/library';
 import { MoveRunner, rootAt, type CueDef, type HitSrc, type InputBtn, type PartTarget } from '../anim/moves';
 import { Bot } from '../bots/assemble';
@@ -14,6 +14,8 @@ export const SPECIAL_MOVE: Record<string, string> = {
   Haymaker: 'haymaker', 'Piston Punch': 'piston', 'Jet Fist': 'jet', Buzzsaw: 'buzzsaw', 'Tesla Knuckle': 'tesla', 'Bulwark Parry': 'parry',
 };
 
+const FIST_KEY = { L: 'fist.L.strike', R: 'fist.R.strike' } as const;
+const SOLE_KEY = { L: 'foot.L.sole', R: 'foot.R.sole' } as const;
 const _v = new Vector3();
 const _v2 = new Vector3();
 
@@ -219,7 +221,7 @@ export class Fighter {
   }
 
   get opponentDist(): number {
-    return Math.hypot(this.opp.x - this.x, this.opp.z - this.z);
+    return hyp2(this.opp.x - this.x, this.opp.z - this.z);
   }
 
   // ---- queries --------------------------------------------------------------------------------------
@@ -234,7 +236,8 @@ export class Fighter {
   hpPct(): number {
     let cur = 0;
     let max = 0;
-    for (const k of PART_KEYS) {
+    for (let i = 0; i < PART_KEYS.length; i++) {
+      const k = PART_KEYS[i];
       max += this.maxHp[k];
       if (!this.detached[k]) cur += this.hp[k];
     }
@@ -371,13 +374,13 @@ export class Fighter {
       const p = this.srcPos[i];
       this.srcPrev[i].copy(first ? p : p);
       // fists
-      const sock = this.bot.sockets[`fist.${side}.strike`];
+      const sock = this.bot.sockets[FIST_KEY[side]];
       if (sock && !this.detached[side === 'L' ? 'armL' : 'armR']) {
         sock.getWorldPosition(_v);
         this.assignSrc(i, _v, first);
       }
       // feet
-      const fs = this.bot.sockets[`foot.${side}.sole`];
+      const fs = this.bot.sockets[SOLE_KEY[side]];
       if (fs && !this.detached[side === 'L' ? 'legL' : 'legR']) {
         fs.getWorldPosition(_v);
         this.assignSrc(2 + i, _v, first);
@@ -408,7 +411,8 @@ export class Fighter {
     }
     let best = 0;
     let bestD = Infinity;
-    for (const w of this.hurt) {
+    for (let wi = 0; wi < this.hurt.length; wi++) {
+      const w = this.hurt[wi];
       if (!w.alive || !ids.includes(w.id)) continue;
       const cx = (w.ax + w.bx) * 0.5, cy = (w.ay + w.by) * 0.5, cz = (w.az + w.bz) * 0.5;
       const d = (cx - from.x) ** 2 + (cz - from.z) ** 2;
@@ -523,18 +527,19 @@ export class Fighter {
 
   // ---- input handling -------------------------------------------------------------------------------
 
+  private pushBtn(btn: InputBtn): void {
+    this.buf.push({ btn, age: 0 });
+    if (this.buf.length > 4) this.buf.shift();
+  }
+
   private processInput(dt: number): void {
     const inp = this.input;
     // buffer one-shot presses
-    const push = (btn: InputBtn): void => {
-      this.buf.push({ btn, age: 0 });
-      if (this.buf.length > 4) this.buf.shift();
-    };
-    if (inp.pressJab) push('jab');
-    if (inp.pressHeavy) push('heavy');
-    if (inp.pressKick) push('kick');
-    if (inp.pressSpecial) push('special');
-    if (inp.pressDodge) push('dodge');
+    if (inp.pressJab) this.pushBtn('jab');
+    if (inp.pressHeavy) this.pushBtn('heavy');
+    if (inp.pressKick) this.pushBtn('kick');
+    if (inp.pressSpecial) this.pushBtn('special');
+    if (inp.pressDodge) this.pushBtn('dodge');
     inp.pressJab = inp.pressHeavy = inp.pressKick = inp.pressSpecial = inp.pressDodge = false;
     for (let i = this.buf.length - 1; i >= 0; i--) {
       this.buf[i].age += dt;
@@ -659,7 +664,7 @@ export class Fighter {
     if (this.locked && this.walkTo) {
       const dx = this.walkTo.x - this.x;
       const dz = this.walkTo.z - this.z;
-      const d = Math.hypot(dx, dz);
+      const d = hyp2(dx, dz);
       if (d > 0.06) {
         // walk in world space: convert to the fighter frame
         const c = Math.cos(this.yaw);
@@ -683,7 +688,7 @@ export class Fighter {
     const lcrip = (this.legUsable(0) ? 0 : 1) + (this.legUsable(1) ? 0 : 1);
     if (lcrip > 0 && !this.oneLegged) maxSpeed *= 1 - 0.22 * lcrip;
     if (this.opponentDist < this.radius + opp.radius + 0.05 && fwd > 0) fwd *= 0.2;
-    const len = Math.hypot(fwd, side);
+    const len = hyp2(fwd, side);
     if (len > 1) {
       fwd /= len;
       side /= len;
@@ -691,10 +696,10 @@ export class Fighter {
     const tvx = side * maxSpeed * 0.82;
     const tvz = fwd * maxSpeed * (fwd > 0 ? 1 : 0.78);
     // heavy bots accelerate and brake slowly
-    const acc = (11 + 14 * (1 - this.massN)) * (Math.hypot(tvx, tvz) < Math.hypot(this.vlx, this.vlz) ? 1.5 : 1);
+    const acc = (11 + 14 * (1 - this.massN)) * (hyp2(tvx, tvz) < hyp2(this.vlx, this.vlz) ? 1.5 : 1);
     const dvx = tvx - this.vlx;
     const dvz = tvz - this.vlz;
-    const dl = Math.hypot(dvx, dvz);
+    const dl = hyp2(dvx, dvz);
     const mx = acc * dt;
     if (dl <= mx) {
       this.vlx = tvx;
@@ -812,10 +817,11 @@ export class Fighter {
     a.limp[1] = this.hp[this.anim.sideOf(1) === 'L' ? 'armL' : 'armR'] <= 0 && !this.detached[this.anim.sideOf(1) === 'L' ? 'armL' : 'armR'];
     // damage jitter (servo trouble)
     let worst = 0;
-    for (const k of PART_KEYS) if (!this.detached[k]) worst = Math.max(worst, this.partFrac(k));
+    for (let i = 0; i < PART_KEYS.length; i++) if (!this.detached[PART_KEYS[i]]) worst = Math.max(worst, this.partFrac(PART_KEYS[i]));
     a.jitter = Math.max(this.state === 'zapped' ? 1 : 0, worst > 0.65 ? (worst - 0.65) / 0.35 : 0, this.reactorT >= 0 ? 1 : 0);
     // look at the opponent's head (or where it was)
-    const headHb = opp.hurt.find((h) => h.id === 'head');
+    let headHb: (typeof opp.hurt)[number] | undefined;
+    for (let i = 0; i < opp.hurt.length; i++) if (opp.hurt[i].id === 'head') headHb = opp.hurt[i];
     if (headHb && headHb.alive) a.look.set((headHb.ax + headHb.bx) * 0.5, (headHb.ay + headHb.by) * 0.5, (headHb.az + headHb.bz) * 0.5);
     else a.look.set(opp.x, opp.bot.height * 0.78, opp.z);
     this.updateAim();
@@ -854,12 +860,12 @@ export class Fighter {
     if (radius <= 0) return;
     // reach check
     const dx = _v.x - _v2.x, dy = _v.y - _v2.y, dz = _v.z - _v2.z;
-    const dist = Math.hypot(dx, dy, dz);
+    const dist = hyp3(dx, dy, dz);
     const reach = limbIsFoot ? (this.anim.L + 0.5) * 1.3 : (this.anim.A + this.strikeOff) * 1.5;
     if (dist > reach) return;
     // direction must be roughly forward
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
-    const hd = Math.hypot(dx, dz) || 1;
+    const hd = hyp2(dx, dz) || 1;
     if ((dx * fx + dz * fz) / hd < 0.25) return;
     const back = (limbIsFoot ? radius * 0.35 + 0.12 : radius * 0.55 + this.strikeOff) / (dist || 1);
     const tgt = limbIsFoot ? a.kickAim[lim] : a.aim[lim];

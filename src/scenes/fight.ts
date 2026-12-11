@@ -1,5 +1,5 @@
 import { PerspectiveCamera, Vector3, type Group, type Scene } from 'three';
-import { clamp, lerp, smoothstep } from '../anim/curves';
+import { clamp, lerp, smoothstep, hyp3 } from '../anim/curves';
 import { MOVES } from '../anim/library';
 import type { BotBuild } from '../bots/data/types';
 import { AIController } from '../combat/ai';
@@ -262,8 +262,7 @@ export class FightScene implements GameScene {
     if (this.disposed) return;
     this.arena.fitCamera();
     this.cam.aspect = this.camera.aspect;
-    for (const f of this.fighters) if (!f.anim.manualRoot) f.anim.applyRender(alpha);
-    else f.anim.applyRender(alpha);
+    for (let fi = 0; fi < 2; fi++) this.fighters[fi].anim.applyRender(alpha);
     // victim jitter while the sim is frozen on an impact
     if (this.jitterT > 0) {
       this.jitterT -= frameDt;
@@ -297,7 +296,8 @@ export class FightScene implements GameScene {
 
   /** smear ribbons behind the striking fist / foot (render-time, interpolated positions) */
   private updateTrails(frameDt: number): void {
-    for (const f of this.fighters) {
+    for (let fi = 0; fi < 2; fi++) {
+      const f = this.fighters[fi];
       const r = f.runner;
       const cm = r.cm;
       if (cm && !r.done && f.state === 'move' && cm.def.hit && r.t > cm.actStart - 0.05 && r.t < cm.actEnd + 0.1) {
@@ -309,7 +309,7 @@ export class FightScene implements GameScene {
           if (sock) {
             sock.getWorldPosition(_v);
             const id = f.idx * 4 + si;
-            const speed = this.trailLast[id] >= 0 && frameDt > 1e-4 ? Math.hypot(_v.x - this.trailX[id * 3], _v.y - this.trailX[id * 3 + 1], _v.z - this.trailX[id * 3 + 2]) / frameDt : 0;
+            const speed = this.trailLast[id] >= 0 && frameDt > 1e-4 ? hyp3(_v.x - this.trailX[id * 3], _v.y - this.trailX[id * 3 + 1], _v.z - this.trailX[id * 3 + 2]) / frameDt : 0;
             this.trailX[id * 3] = _v.x; this.trailX[id * 3 + 1] = _v.y; this.trailX[id * 3 + 2] = _v.z;
             this.trailLast[id] = 1;
             const k = clamp((speed - 2) / 5, 0, 1);
@@ -717,7 +717,8 @@ export class FightScene implements GameScene {
     if (this.phase === 'intro' || frameDt <= 0) return;
     const P = this.particles;
     const dt = Math.min(frameDt, 0.05);
-    for (const f of this.fighters) {
+    for (let fi = 0; fi < 2; fi++) {
+      const f = this.fighters[fi];
       if (f.state === 'ko' && this.phase === 'stretcher') continue;
       for (let i = 0; i < f.hurt.length; i++) {
         const w = f.hurt[i];
@@ -753,7 +754,8 @@ export class FightScene implements GameScene {
       if (r > 1 - dt * 5) this.particles.smoke(_v.x, _v.y, _v.z, 1, 0.2, 1.0, 0.9, 0.14);
     }
     // reactor critical: chest flickers between damaged and blown, sparks and white light
-    for (const f of this.fighters) {
+    for (let fi = 0; fi < 2; fi++) {
+      const f = this.fighters[fi];
       if (f.reactorT > 0) {
         const on = Math.sin(this.simT * 38) > 0;
         f.bot.setPartDamage('chest', 'C', on ? 1 : 0.55);

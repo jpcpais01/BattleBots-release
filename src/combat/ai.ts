@@ -1,4 +1,4 @@
-import { clamp } from '../anim/curves';
+import { clamp, hyp2 } from '../anim/curves';
 import { MOVES } from '../anim/library';
 import type { Rng } from '../core/rng';
 import type { MakerId } from '../bots/data/types';
@@ -197,7 +197,7 @@ export class AIController {
     }
 
     // wall avoidance: steer toward the ring centre when close to the ropes
-    const rad = Math.hypot(f.x, f.z);
+    const rad = hyp2(f.x, f.z);
     if (rad > 3.5) {
       const k = clamp((rad - 3.5) / 1.1, 0, 1) * 0.9;
       const cx = -f.x / rad;
@@ -343,7 +343,7 @@ export class AIController {
     this.plan = { kind, until: this.t + (kind === 'feint' ? 1.5 : dur), side: this.rng.sign(), str: [], i: 0, wait: 0, fired: false, t0: this.t };
     // prefer the circling direction that leads toward the ring centre
     if (kind === 'circle' || kind === 'retreat') {
-      const rad = Math.hypot(f.x, f.z);
+      const rad = hyp2(f.x, f.z);
       if (rad > 3.0) {
         const sy = Math.sin(f.yaw);
         const cy = Math.cos(f.yaw);

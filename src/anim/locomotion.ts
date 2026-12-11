@@ -1,4 +1,4 @@
-import { angleDiff, clamp, damp } from './curves';
+import { angleDiff, clamp, damp, hyp2 } from './curves';
 
 /**
  * Velocity driven procedural stepping (DESIGN 6.2.4). Each foot is either PLANTED at a fixed world
@@ -121,7 +121,7 @@ export class Locomotion {
   update(dt: number, r: RootState, free: boolean, moveSpeedMax: number): void {
     const c = Math.cos(r.yaw);
     const s = Math.sin(r.yaw);
-    const speed = Math.hypot(r.vx, r.vz);
+    const speed = hyp2(r.vx, r.vz);
     this.speedN = clamp(speed / Math.max(0.5, moveSpeedMax), 0, 1.3);
     this.lastMoveSpeed = speed;
     // local velocity
@@ -205,7 +205,7 @@ export class Locomotion {
       const ilz = this.homeZ[i] + clamp(vlz * leadT, -0.45 * L, 0.45 * L);
       const ix = r.x + ilx * c + ilz * s;
       const iz = r.z - ilx * s + ilz * c;
-      const err = Math.hypot(f.x - ix, f.z - iz);
+      const err = hyp2(f.x - ix, f.z - iz);
       const yawErr = Math.abs(angleDiff(f.yaw, r.yaw + this.homeYaw[i]));
       const score = Math.max(err / thr, yawErr / 0.75);
       if (score > 1 && score > bestScore) {

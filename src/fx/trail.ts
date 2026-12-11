@@ -1,3 +1,4 @@
+import { hyp3 } from '../anim/curves';
 import {
   BufferAttribute,
   BufferGeometry,
@@ -106,8 +107,11 @@ export class MotionTrails {
     this.mesh.name = 'trails';
   }
 
+  private dirty = true;
+
   /** record a limb position for trail `t` (once per render frame while striking) */
   push(t: number, x: number, y: number, z: number, intensity: number, width: number, r: number, g: number, b: number): void {
+    this.dirty = true;
     const h = (this.head[t] + 1) % NP;
     this.head[t] = h;
     this.count[t] = Math.min(NP, this.count[t] + 1);
@@ -125,6 +129,7 @@ export class MotionTrails {
 
   /** age the points and rebuild the ribbon facing `camera` */
   update(dt: number, camera: Camera): void {
+    if (!this.dirty) return;
     const cx = camera.position.x;
     const cy = camera.position.y;
     const cz = camera.position.z;
@@ -159,14 +164,14 @@ export class MotionTrails {
         let tx = this.px[oa * 3] - this.px[ob * 3];
         let ty = this.px[oa * 3 + 1] - this.px[ob * 3 + 1];
         let tz = this.px[oa * 3 + 2] - this.px[ob * 3 + 2];
-        const tl = Math.hypot(tx, ty, tz) || 1;
+        const tl = hyp3(tx, ty, tz) || 1;
         tx /= tl; ty /= tl; tz /= tl;
         // side = tangent x (point -> camera)
         const vx = cx - x, vy = cy - y, vz = cz - z;
         let sx = ty * vz - tz * vy;
         let sy = tz * vx - tx * vz;
         let sz = tx * vy - ty * vx;
-        const sl = Math.hypot(sx, sy, sz) || 1;
+        const sl = hyp3(sx, sy, sz) || 1;
         const life = 1 - this.age[o] / LIFE;
         const w = this.wid[o] * (k < valid ? (0.35 + 0.65 * life) : 0);
         sx = (sx / sl) * w; sy = (sy / sl) * w; sz = (sz / sl) * w;
@@ -182,6 +187,10 @@ export class MotionTrails {
     }
     (this.geo.getAttribute('position') as BufferAttribute).needsUpdate = true;
     (this.geo.getAttribute('aCol') as BufferAttribute).needsUpdate = true;
+    // idle (nothing alive, buffers already zeroed) -> later frames cost nothing until push() is called again
+    let live = false;
+    for (let t = 0; t < this.n; t++) if (this.count[t] > 0) live = true;
+    this.dirty = live;
   }
 
   dispose(): void {

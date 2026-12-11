@@ -6,7 +6,7 @@ import { crowdBed, crowdTick, installSfx } from '../audio/sfx';
 import { music, type TrackName } from '../audio/music';
 import { CUP_BY_ID, CUPS, type Cup } from '../meta/cups';
 import { Game, type Settlement } from '../meta/game';
-import { pauseMatch, quitMatch, startMatch, type MatchResult } from '../combat/match';
+import { pauseMatch, quitMatch, startMatch, type MatchResult } from '../combat/matchApi';
 import { sfx } from '../combat/sfxEvents';
 import { getPart } from '../bots/data/parts';
 import { SLOTS } from '../bots/data/types';

@@ -1,5 +1,5 @@
 import { PerspectiveCamera, Vector3 } from 'three';
-import { clamp, damp, lerp, noise1, smoothstep } from '../anim/curves';
+import { clamp, damp, lerp, noise1, smoothstep, hyp2 } from '../anim/curves';
 
 export type CamMode = 'intro' | 'fight' | 'ko' | 'victory' | 'stretcher' | 'closeup' | 'free';
 
@@ -62,7 +62,7 @@ export class FightCamera {
 
   /** keep a scripted camera position inside the ring walls (radius r) */
   private inside(p: Vector3, r: number): void {
-    const l = Math.hypot(p.x, p.z);
+    const l = hyp2(p.x, p.z);
     if (l > r) {
       p.x *= r / l;
       p.z *= r / l;
@@ -144,7 +144,7 @@ export class FightCamera {
         const H = this.focusH;
         const span = TITLE_SAFE_NDC + 0.86;
         const tanWide = Math.tan(((narrow ? 50 : 38) * Math.PI) / 360);
-        const d = clamp(H / (span * tanWide), 5.2, Math.max(5.2, 8.6 - Math.hypot(this.focus.x, this.focus.z) * 0.45));
+        const d = clamp(H / (span * tanWide), 5.2, Math.max(5.2, 8.6 - hyp2(this.focus.x, this.focus.z) * 0.45));
         const tanV = Math.max(tanWide * 0.8, H / (span * d));
         fovT = (2 * Math.atan(tanV) * 180) / Math.PI;
         P.set(this.focus.x + Math.sin(az) * d, 1.75 + 0.15 * Math.sin(this.modeT * 0.5), this.focus.z + Math.cos(az) * d);
@@ -200,7 +200,7 @@ export class FightCamera {
       }
     }
     // keep the camera inside the ring surroundings
-    const rr = Math.hypot(P.x, P.z);
+    const rr = hyp2(P.x, P.z);
     if (rr > 8.8) {
       P.x *= 8.8 / rr;
       P.z *= 8.8 / rr;

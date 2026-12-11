@@ -419,6 +419,9 @@ export class BotMaterialHandle {
   readonly material: MeshStandardMaterial;
   readonly livery: Livery;
   damage = 0;
+  private heatAge = 99;
+  /** true while the hit flash or heat glow is still animating; Bot.update skips idle materials */
+  busy = false;
   flash = 0;
   private uDamage = new Uniform(0);
   private uFlash = new Uniform(0);
@@ -509,6 +512,8 @@ export class BotMaterialHandle {
     this.uHitCount.value = this.hitN;
     this.flash = 1;
     this.uFlash.value = 1;
+    this.heatAge = 0;
+    this.busy = true;
   }
 
   clearHits(): void {
@@ -524,7 +529,10 @@ export class BotMaterialHandle {
       this.flash = Math.max(0, this.flash - dt / 0.08);
       this.uFlash.value = this.flash;
     }
-    if (this.hitN > 0) {
+    if (this.flash <= 0 && (this.hitN === 0 || this.heatAge >= 6)) this.busy = false;
+    // heat glow of recent hits fades (tau 1.3 s); after 6 s it is below 1% and invisible, so stop touching the uniforms
+    if (this.hitN > 0 && this.heatAge < 6) {
+      this.heatAge += dt;
       const k = Math.exp(-dt / 1.3);
       for (let i = 0; i < this.hitN; i++) this.uHitS.value[i].z *= k;
     }

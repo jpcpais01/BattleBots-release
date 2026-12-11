@@ -1,11 +1,11 @@
 import { Euler, Quaternion, Vector3, type Object3D } from 'three';
 import type { Bot } from '../bots/assemble';
 import { poseHand, type HandPoseName, type SideKey } from '../bots/rig';
-import { angleDiff, clamp, damp, E, ease, noise1 } from './curves';
+import { angleDiff, clamp, damp, E, ease, noise1, hyp2 } from './curves';
 import { applyLimbPole, makeTwoBoneResult, solveTwoBone } from './ik';
 import { Locomotion, type RootState } from './locomotion';
 import type { MoveRunner } from './moves';
-import { blendPose, CH, GUARD, makePose, NCH, type Pose } from './pose';
+import { blendPose, CH, CHI, GUARD, makePose, NCH, type Pose } from './pose';
 import { ReactionSprings, RS } from './reaction';
 
 const HAND_NAMES: HandPoseName[] = ['fist', 'open', 'point', 'thumbsUp', 'peace', 'relaxed'];
@@ -283,12 +283,12 @@ export class Animator {
       const w = this.limpW[i];
       if (w > 0.002) {
         const s = Math.sin(t * 1.7 + i) * 0.03;
-        out[CH[`ax${i}`]] += (0.36 - out[CH[`ax${i}`]]) * w;
-        out[CH[`ay${i}`]] += (-0.93 + s - out[CH[`ay${i}`]]) * w;
-        out[CH[`az${i}`]] += (0.1 - out[CH[`az${i}`]]) * w;
-        out[CH[`aim${i}`]] *= 1 - w;
-        out[CH[`awp${i}`]] += (0.25 - out[CH[`awp${i}`]]) * w;
-        out[CH[`hand${i}`]] = w > 0.5 ? 5 : out[CH[`hand${i}`]];
+        out[CHI.ax[i]] += (0.36 - out[CHI.ax[i]]) * w;
+        out[CHI.ay[i]] += (-0.93 + s - out[CHI.ay[i]]) * w;
+        out[CHI.az[i]] += (0.1 - out[CHI.az[i]]) * w;
+        out[CHI.aim[i]] *= 1 - w;
+        out[CHI.awp[i]] += (0.25 - out[CHI.awp[i]]) * w;
+        out[CHI.hand[i]] = w > 0.5 ? 5 : out[CHI.hand[i]];
       }
     }
     void NCH;
@@ -361,17 +361,17 @@ export class Animator {
       const f = this.loco.feet[i];
       this.loco.local(i, root, _loc);
       const side = this.signOf(i);
-      let w = Math.max(clamp(out[CH[`fw${i}`]], 0, 1), clamp(out[CH.free], 0, 1));
+      let w = Math.max(clamp(out[CHI.fw[i]], 0, 1), clamp(out[CH.free], 0, 1));
       let ax = _loc.x;
       let ay = r.footH + f.lift;
       let az = _loc.z;
       let yawR = _loc.yaw;
       let pitch = f.pitch;
       if (w > 0.001 || free) {
-        const faim = out[CH[`faim${i}`]];
-        let px = side * out[CH[`fx${i}`]] * L;
-        let py = r.footH + out[CH[`fy${i}`]] * L;
-        let pz = out[CH[`fz${i}`]] * L;
+        const faim = out[CHI.faim[i]];
+        let px = side * out[CHI.fx[i]] * L;
+        let py = r.footH + out[CHI.fy[i]] * L;
+        let pz = out[CHI.fz[i]] * L;
         this.kickK[i] = instant ? (this.kickValid[i] ? 1 : 0) : damp(this.kickK[i], this.kickValid[i] ? 1 : 0, 13, dt);
         const faimW = faim * this.kickK[i];
         if (faimW > 0.001) {
@@ -385,11 +385,11 @@ export class Animator {
         ax += (px - ax) * w;
         ay += (py - ay) * w;
         az += (pz - az) * w;
-        pitch += (out[CH[`fp${i}`]] - pitch) * w;
+        pitch += (out[CHI.fp[i]] - pitch) * w;
         yawR += (this.loco.homeYaw[i] - yawR) * w;
       }
       // pivot: the planted foot turns on the spot with the pelvis twist
-      const piv = out[CH[`fv${i}`]];
+      const piv = out[CHI.fv[i]];
       if (piv > 0.001 && w < 0.5) yawR += piv * (pYaw - GUARD[CH.pYaw] * m);
       ankle[i].set(ax, ay, az);
       this.footYaw[i] = yawR;
@@ -447,7 +447,7 @@ export class Animator {
       _v2.copy(ankle[i]).sub(J.pelvis.position).applyQuaternion(_qpi);
       _v1.set(side * r.hipX, -r.hipDrop, 0);
       const rel = this.footYaw[i] - pYaw;
-      _pole.set(Math.sin(rel) + side * out[CH[`fk${i}`]], 0.05, Math.cos(rel));
+      _pole.set(Math.sin(rel) + side * out[CHI.fk[i]], 0.05, Math.cos(rel));
       solveTwoBone(_v1, _v2, r.thigh, r.shin, _pole, _res);
       applyLimbPole(_res, 1, _qa, _qb);
       const lo = k === 'L' ? 0 : 1;
@@ -481,7 +481,7 @@ export class Animator {
       J.chest.worldToLocal(_v1);
       _v1.y -= hy;
       const ly = clamp(Math.atan2(_v1.x, _v1.z), -1.05, 1.05);
-      const lp = clamp(-Math.atan2(_v1.y, Math.hypot(_v1.x, _v1.z)), -0.45, 0.55);
+      const lp = clamp(-Math.atan2(_v1.y, hyp2(_v1.x, _v1.z)), -0.45, 0.55);
       const lw = out[CH.look];
       if (instant) {
         this.lyaw = ly;
@@ -507,12 +507,12 @@ export class Animator {
       const k = this.sideOf(i);
       const side = this.signOf(i);
       const o = i === 0 ? RS.a0X : RS.a1X;
-      let tx = side * out[CH[`ax${i}`]] * A + sp[o] * A;
-      let ty = r.shoulderY + out[CH[`ay${i}`]] * A + sp[o + 1] * A;
-      let tz = out[CH[`az${i}`]] * A + sp[o + 2] * A;
+      let tx = side * out[CHI.ax[i]] * A + sp[o] * A;
+      let ty = r.shoulderY + out[CHI.ay[i]] * A + sp[o + 1] * A;
+      let tz = out[CHI.az[i]] * A + sp[o + 2] * A;
       _v2.set(side * r.shoulderX, r.shoulderY, 0);
       this.aimK[i] = instant ? (this.aimValid[i] ? 1 : 0) : damp(this.aimK[i], this.aimValid[i] ? 1 : 0, 24, dt);
-      const aimW = out[CH[`aim${i}`]] * this.aimK[i];
+      const aimW = out[CHI.aim[i]] * this.aimK[i];
       if (aimW > 0.001) {
         _v1.copy(this.aim[i]);
         J.chest.worldToLocal(_v1);
@@ -527,7 +527,7 @@ export class Animator {
         tz += (_v1.z - tz) * w;
       }
       _v1.set(tx, ty, tz);
-      _pole.set(side * out[CH[`aex${i}`]], out[CH[`aey${i}`]], -0.15);
+      _pole.set(side * out[CHI.aex[i]], out[CHI.aey[i]], -0.15);
       solveTwoBone(_v2, _v1, r.upper, r.fore, _pole, _res);
       applyLimbPole(_res, -1, _qa, _qb);
       const ao = k === 'L' ? 0 : 1;
@@ -535,7 +535,7 @@ export class Animator {
       this.lim(_qb, JI.forearm + ao);
       J.upperArm[k].quaternion.copy(_qa);
       J.forearm[k].quaternion.copy(_qb);
-      eul(J.hand[k].quaternion, out[CH[`awp${i}`]], out[CH[`awr${i}`]] * side, 0);
+      eul(J.hand[k].quaternion, out[CHI.awp[i]], out[CHI.awr[i]] * side, 0);
       this.lim(J.hand[k].quaternion, JI.hand + ao);
     }
     this.updateHands();
@@ -550,7 +550,7 @@ export class Animator {
     const out = this.out;
     for (let i = 0; i < 2; i++) {
       if (!this.armPresent[i]) continue;
-      const code = Math.round(out[CH[`hand${i}`]]);
+      const code = Math.round(out[CHI.hand[i]]);
       if (code !== this.handApplied[i]) {
         this.handApplied[i] = code;
         this.handBlend[i] = 6;

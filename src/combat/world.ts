@@ -1,6 +1,6 @@
 import { Vector3, type Group, type Object3D } from 'three';
 import type { CompiledMove, CueDef, HitDef } from '../anim/moves';
-import { clamp } from '../anim/curves';
+import { clamp, hyp2, hyp3 } from '../anim/curves';
 import { RS } from '../anim/reaction';
 import { Rng } from '../core/rng';
 import { Fighter, type WorldHurt } from './fighter';
@@ -84,7 +84,8 @@ export class World {
 
   setLive(v: boolean): void {
     this.live = v;
-    for (const f of this.f) f.fightLive = v;
+    this.f[0].fightLive = v;
+    this.f[1].fightLive = v;
   }
 
   /** remaining fraction of total HP for each fighter */
@@ -127,7 +128,7 @@ export class World {
     } else {
       const dx = b.x - a.x;
       const dz = b.z - a.z;
-      const d = Math.hypot(dx, dz) || 1e-4;
+      const d = hyp2(dx, dz) || 1e-4;
       const min = a.radius + b.radius;
       if (d < min) {
         const over = min - d;
@@ -141,7 +142,8 @@ export class World {
         b.z += nz * over * (1 - wa);
       }
     }
-    for (const f of this.f) this.ring(f);
+    this.ring(this.f[0]);
+    this.ring(this.f[1]);
   }
 
   /** push `o` out of the lying capsule of `l` (head and feet lie along l's facing axis) */
@@ -156,7 +158,7 @@ export class World {
     const t = clamp(((o.x - ax) * abx + (o.z - az) * abz) / len2, 0, 1);
     const cx = ax + abx * t, cz = az + abz * t;
     let dx = o.x - cx, dz = o.z - cz;
-    const d = Math.hypot(dx, dz);
+    const d = hyp2(dx, dz);
     const min = o.radius + 0.3 * amt;
     if (d >= min) return;
     if (d < 1e-4) {
@@ -179,7 +181,8 @@ export class World {
       f.lieSegment(lie, seg2);
       const sx = Math.sin(f.yaw);
       const sz = Math.cos(f.yaw);
-      for (const e of [seg2.a, seg2.b]) {
+      for (let ei = 0; ei < 2; ei++) {
+        const e = ei === 0 ? seg2.a : seg2.b;
         const ex = f.x + sx * e;
         const ez = f.z + sz * e;
         for (let k = 0; k < 8; k++) {
@@ -267,7 +270,7 @@ export class World {
     let ox = px - cx;
     let oy = py - cy;
     let oz = pz - cz;
-    const ol = Math.hypot(ox, oy, oz) || 1;
+    const ol = hyp3(ox, oy, oz) || 1;
     ox /= ol; oy /= ol; oz /= ol;
     ev.x = cx + ox * best.r * 0.85;
     ev.y = cy + oy * best.r * 0.85;
@@ -286,7 +289,7 @@ export class World {
     // push direction (attacker -> defender, horizontal) + a lift for uppercuts / slams
     let dx = d.x - a.x;
     let dz = d.z - a.z;
-    const dl = Math.hypot(dx, dz) || 1;
+    const dl = hyp2(dx, dz) || 1;
     dx /= dl;
     dz /= dl;
     const dy = cm.def.id === 'uppercut' ? 0.55 : h.src.startsWith('foot') && h.height === 'high' ? 0.15 : 0.05;
@@ -299,7 +302,7 @@ export class World {
     // is the hit within the defender's guard arc?
     const toAx = a.x - d.x;
     const toAz = a.z - d.z;
-    const tl = Math.hypot(toAx, toAz) || 1;
+    const tl = hyp2(toAx, toAz) || 1;
     const front = (toAx * sy + toAz * cy) / tl > HALF_ARC;
     const isFist = h.src.startsWith('fist') || h.src.startsWith('shoulder');
 
@@ -486,7 +489,8 @@ export class World {
   }
 
   private addBleed(d: Fighter, part: PartKey, dps: number): void {
-    for (const b of d.bleeds) {
+    for (let bi = 0; bi < d.bleeds.length; bi++) {
+      const b = d.bleeds[bi];
       if (b.part === part) {
         b.t = 2.4;
         b.dps = Math.max(b.dps, dps);
@@ -577,7 +581,7 @@ export class World {
     const o = d.opp;
     let ex = o.x - d.x;
     let ez = o.z - d.z;
-    const el = Math.hypot(ex, ez) || 1;
+    const el = hyp2(ex, ez) || 1;
     ex /= el;
     ez /= el;
     if (el < 3.2 && o.state !== 'ko') {
@@ -639,7 +643,7 @@ export class World {
     const d = this.f[i];
     const dx = d.x - d.opp.x;
     const dz = d.z - d.opp.z;
-    const l = Math.hypot(dx, dz) || 1;
+    const l = hyp2(dx, dz) || 1;
     this.endMatch(d, d.opp, method, dx / l, dz / l);
   }
 
@@ -648,7 +652,7 @@ export class World {
     const d = this.f[i];
     const dx = d.x - d.opp.x;
     const dz = d.z - d.opp.z;
-    const l = Math.hypot(dx, dz) || 1;
+    const l = hyp2(dx, dz) || 1;
     d.hp[part] = Math.min(d.hp[part], d.maxHp[part] * 0.2);
     this.detach(d, part, 1.0, dx / l, dz / l, d.opp);
   }

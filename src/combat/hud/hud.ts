@@ -37,11 +37,10 @@ interface Side {
   trail: HTMLElement;
   energy: HTMLElement;
   pct: HTMLElement;
-  parts: Map<PartKey, SVGGElement>;
-  xs: Map<PartKey, SVGGElement>;
+  /** body-silhouette cells (array, not Map: the per-frame loop must not allocate iterator entries) */
+  cells: { k: PartKey; g: SVGGElement; x: SVGGElement | undefined; last: number }[];
   trailV: number;
   lastHp: number;
-  lastFrac: Map<PartKey, number>;
   lastEnergy: number;
   flash: number;
 }
@@ -137,21 +136,19 @@ export class FightHud {
       <div class="bb-bar"><div class="bb-trail"></div><div class="bb-fill"></div><div class="bb-seg"></div></div>
       <div class="bb-en"><div class="bb-enf"></div></div>
       <svg class="bb-sil" viewBox="0 0 40 64">${sil}<g class="bb-x">${xs}</g></svg>`;
-    const parts = new Map<PartKey, SVGGElement>();
-    const xm = new Map<PartKey, SVGGElement>();
-    p.querySelectorAll<SVGGElement>('g[data-k]').forEach((g) => parts.set(g.dataset.k as PartKey, g));
-    p.querySelectorAll<SVGGElement>('g[data-x]').forEach((g) => xm.set(g.dataset.x as PartKey, g));
+    const xm = new Map<string, SVGGElement>();
+    p.querySelectorAll<SVGGElement>('g[data-x]').forEach((g) => xm.set(g.dataset.x as string, g));
+    const cells: Side['cells'] = [];
+    p.querySelectorAll<SVGGElement>('g[data-k]').forEach((g) => cells.push({ k: g.dataset.k as PartKey, g, x: xm.get(g.dataset.k as string), last: -1 }));
     this.sides[i] = {
       root: p,
       fill: p.querySelector('.bb-fill') as HTMLElement,
       trail: p.querySelector('.bb-trail') as HTMLElement,
       energy: p.querySelector('.bb-enf') as HTMLElement,
       pct: p.querySelector('.bb-pct') as HTMLElement,
-      parts,
-      xs: xm,
+      cells,
       trailV: 1,
       lastHp: 1,
-      lastFrac: new Map(),
       lastEnergy: -1,
       flash: 0,
     };
@@ -267,21 +264,20 @@ export class FightHud {
         s.trail.style.transform = `scaleX(${hp.toFixed(4)})`;
       }
       const en = f.energy / f.energyMax;
-      if (Math.abs(en - s.lastEnergy) > 0.004) {
+      if (Math.abs(en - s.lastEnergy) > 0.01) {
         s.energy.style.transform = `scaleX(${en.toFixed(3)})`;
         s.root.classList.toggle('lowen', en < 0.25);
         s.lastEnergy = en;
       }
-      for (const [k, g] of s.parts) {
-        const det = f.detached[k];
-        const fr = det ? 1 : f.partFrac(k);
-        const last = s.lastFrac.get(k);
-        if (last === undefined || Math.abs(fr - last) > 0.008) {
-          g.style.fill = det ? '#2a2f38' : dmgColor(fr);
-          g.classList.toggle('flash', !det && fr >= 0.85);
-          s.lastFrac.set(k, fr);
-          const x = s.xs.get(k);
-          if (x) x.style.display = det ? 'block' : 'none';
+      for (let ci = 0; ci < s.cells.length; ci++) {
+        const c = s.cells[ci];
+        const det = f.detached[c.k];
+        const fr = det ? 1 : f.partFrac(c.k);
+        if (c.last < 0 || Math.abs(fr - c.last) > 0.008) {
+          c.g.style.fill = det ? '#2a2f38' : dmgColor(fr);
+          c.g.classList.toggle('flash', !det && fr >= 0.85);
+          c.last = fr;
+          if (c.x) c.x.style.display = det ? 'block' : 'none';
         }
       }
     }

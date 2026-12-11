@@ -348,7 +348,11 @@ export class Bot {
 
   update(dt: number): void {
     if (!this.externalAnim) this.stance.update(dt);
-    for (const st of this.states) for (const m of st.meshes) m.mat.update(dt);
+    const states = this.states;
+    for (let i = 0; i < states.length; i++) {
+      const ms = states[i].meshes;
+      for (let j = 0; j < ms.length; j++) if (ms[j].mat.busy) ms[j].mat.update(dt);
+    }
   }
 
   /** Free everything this bot owns on the GPU: materials, hand bone textures and (when unshared) the part geometry. */

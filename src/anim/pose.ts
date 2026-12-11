@@ -96,6 +96,13 @@ defs.forEach((d, i) => {
   CH_NAMES.push(d.name);
 });
 
+/** paired channels by side index: CHI.ax[1] === CH.ax1 (the animator reads these every frame; building `ax${i}` keys allocated strings) */
+export const CHI: Record<string, [number, number]> = {};
+for (const n of CH_NAMES) {
+  const m = /^(.*)([01])$/.exec(n);
+  if (m) (CHI[m[1]] ??= [-1, -1])[+m[2]] = CH[n];
+}
+
 export type ChannelName = string;
 export type SparsePose = Record<ChannelName, number>;
 

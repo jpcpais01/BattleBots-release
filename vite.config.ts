@@ -7,6 +7,12 @@ export default defineConfig({
   build: {
     target: 'es2020',
     sourcemap: false,
-    chunkSizeWarningLimit: 1600,
+    chunkSizeWarningLimit: 900,
+    rollupOptions: {
+      output: {
+        // three.js in its own long-cacheable chunk; the fight code (sim, anim library, HUD, arena, victory / stretcher) is lazy-loaded by combat/matchApi.ts
+        manualChunks: (id: string) => (id.includes('node_modules/three/') ? 'three' : undefined),
+      },
+    },
   },
 });

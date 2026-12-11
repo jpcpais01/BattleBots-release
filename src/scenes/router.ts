@@ -1,20 +1,18 @@
 import { bus } from '../core/events';
 import type { GameRenderer } from '../render/renderer';
 import { ArenaScene } from './arena';
-import { AnimLabScene } from './animLab';
-import { FightScene } from './fight';
 import { GarageScene } from './garage';
 import type { GameScene, SceneContext } from './types';
 
 export type SceneName = 'arena' | 'garage' | 'lab' | 'fight';
 export const SCENE_NAMES: SceneName[] = ['arena', 'garage', 'lab', 'fight'];
 
-type Factory = (ctx: SceneContext) => GameScene;
+type Factory = (ctx: SceneContext) => GameScene | Promise<GameScene>;
 const FACTORIES: Record<SceneName, Factory> = {
   arena: (c) => new ArenaScene(c),
   garage: (c) => new GarageScene(c),
-  lab: (c) => new AnimLabScene(c),
-  fight: (c) => new FightScene(c),
+  lab: async (c) => new (await import('./animLab')).AnimLabScene(c),
+  fight: async (c) => new (await import('./fight')).FightScene(c),
 };
 
 /** Temporary dev router (?scene=arena|garage). M3 replaces this with the menu flow. */
@@ -31,7 +29,7 @@ export class SceneRouter {
     const prev = this.current;
     this.opts = opts;
     const ctx: SceneContext = { gl: this.gl, quality: this.gl.quality, opts, canvas: this.gl.canvas, loop: this.loop ?? undefined };
-    const next = FACTORIES[key](ctx);
+    const next = await FACTORIES[key](ctx);
     this.gl.setView(next.scene, next.camera);
     this.gl.setGrade(next.grade, next.tone);
     this.gl.resize(true);

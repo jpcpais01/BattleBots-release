@@ -149,3 +149,7 @@ export class Spring1 {
 export function noise1(t: number, seed = 0): number {
   return (Math.sin(t * 1.0 + seed * 12.9898) * 0.5 + Math.sin(t * 2.31 + seed * 7.13 + 1.7) * 0.3 + Math.sin(t * 4.77 + seed * 3.7 + 0.4) * 0.2);
 }
+
+/** sqrt(a^2 + b^2) / sqrt(a^2 + b^2 + c^2): Math.hypot is a variadic builtin that allocates in unoptimised code, these do not */
+export const hyp2 = (a: number, b: number): number => Math.sqrt(a * a + b * b);
+export const hyp3 = (a: number, b: number, c: number): number => Math.sqrt(a * a + b * b + c * c);

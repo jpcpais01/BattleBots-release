@@ -1,14 +1,10 @@
-import '@fontsource/oxanium/500.css';
-import '@fontsource/oxanium/600.css';
-import '@fontsource/oxanium/700.css';
-import '@fontsource/oxanium/800.css';
-import '@fontsource/chakra-petch/500.css';
-import '@fontsource/chakra-petch/700.css';
+import './ui/fonts.css';
 import { Capacitor } from '@capacitor/core';
 import { Scene, PerspectiveCamera } from 'three';
 import { allParams, param, paramNum } from './core/params';
 import { gameRng } from './core/rng';
 import { GameLoop } from './core/loop';
+import { loadMatchModule } from './combat/matchApi';
 import { installBB } from './debug/bb';
 import { LocalStorageStore, PreferencesStore } from './meta/save';
 import { Game } from './meta/game';
@@ -131,6 +127,8 @@ async function boot(): Promise<void> {
   $('loading')?.classList.add('done');
   setTimeout(() => $('loading')?.remove(), 800);
   void botGlobals;
+  // fetch the fight chunk while the menu is idle so the first match starts without a network / parse hitch
+  if (!devScene) setTimeout(() => void loadMatchModule().catch(() => undefined), 1500);
 }
 
 boot().catch((e) => {

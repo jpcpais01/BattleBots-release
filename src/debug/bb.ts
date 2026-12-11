@@ -4,7 +4,7 @@ import type { GameLoop } from '../core/loop';
 import type { Slot, Side } from '../bots/data/types';
 import type { GameRenderer } from '../render/renderer';
 import type { SceneRouter } from '../scenes/router';
-import { startMatch, type MatchOptions, type MatchResult } from '../combat/match';
+import { startMatch, type MatchOptions, type MatchResult } from '../combat/matchApi';
 import type { FightScene } from '../scenes/fight';
 import { parseBuild } from '../bots/data/parts';
 import { SCENE_NAMES } from '../scenes/router';
