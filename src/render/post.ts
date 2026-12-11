@@ -115,9 +115,9 @@ export function createPostStack(renderer: WebGLRenderer, scene: Scene, camera: C
     blendFunction: BlendFunction.ADD,
     mipmapBlur: true,
     levels: q.bloomLevels,
-    luminanceThreshold: 1.0,
-    luminanceSmoothing: 0.35,
-    intensity: 0.9,
+    luminanceThreshold: 1.35,
+    luminanceSmoothing: 0.45,
+    intensity: 0.95,
     radius: 0.72,
   });
   if (!q.bloom) bloom.blendMode.setBlendFunction(BlendFunction.SKIP);

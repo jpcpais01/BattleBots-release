@@ -1,6 +1,6 @@
 import { Euler, Quaternion, Vector3 } from 'three';
 import type { Bot } from '../bots/assemble';
-import { poseHand } from '../bots/rig';
+import { poseHand, type HandPoseName } from '../bots/rig';
 import { applyLimbRotations, makeTwoBoneResult, solveTwoBone } from './ik';
 
 /**
@@ -43,8 +43,19 @@ export class Stance {
   /** 0 = frozen pose, 1 = full idle motion */
   idleAmount = 1;
   /** fist/open etc. applied to both hands */
-  hands: 'fist' | 'open' | 'relaxed' = 'fist';
-  private handsApplied = '';
+  handsL: HandPoseName = 'fist';
+  handsR: HandPoseName = 'fist';
+  private appliedL = '';
+  private appliedR = '';
+
+  /** both hands at once */
+  set hands(p: HandPoseName) {
+    this.handsL = p;
+    this.handsR = p;
+  }
+  get hands(): HandPoseName {
+    return this.handsL;
+  }
 
   constructor(private bot: Bot, phase = 0) {
     const r = bot.rig;
@@ -147,10 +158,13 @@ export class Stance {
       J.hand[side].quaternion.setFromEuler(_e.set(isLead ? 0.05 : 0.12, 0, sgn * (isLead ? 0.1 : 0.2)));
       J.clav[side].quaternion.setFromEuler(_e.set(0, 0, -sgn * 0.0));
     }
-    if (this.handsApplied !== this.hands) {
-      poseHand(J.fingers.L, 'L', this.hands);
-      poseHand(J.fingers.R, 'R', this.hands);
-      this.handsApplied = this.hands;
+    if (this.appliedL !== this.handsL) {
+      poseHand(J.fingers.L, 'L', this.handsL);
+      this.appliedL = this.handsL;
+    }
+    if (this.appliedR !== this.handsR) {
+      poseHand(J.fingers.R, 'R', this.handsR);
+      this.appliedR = this.handsR;
     }
   }
 }

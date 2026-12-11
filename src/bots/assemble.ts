@@ -17,7 +17,7 @@ import type { BotBuild, Livery, MakerId, PartDef, Side, Slot } from './data/type
 import { buildPartGeometry } from './geo/parts';
 import type { BuiltPart } from './geo/parts/common';
 import { DIGITS } from './geo/parts/common';
-import { computeRigDims, createHurtboxes, createJoints, poseHand, type Hurtbox, type Joints, type RigDims, type SideKey } from './rig';
+import { computeRigDims, createHurtboxes, createJoints, poseHand, type HandPoseName, type Hurtbox, type Joints, type RigDims, type SideKey } from './rig';
 
 /** One rigid (or skinned) renderable of a part. */
 export interface PartMesh {
@@ -288,8 +288,15 @@ export class Bot {
     this.root.updateMatrixWorld(true);
     const holder = new Group();
     holder.name = `detached.${slot}.${side}`;
+    // holder pivot = the joint being detached, so debris physics rotates the part about its own origin
+    st.detachRoot.getWorldPosition(holder.position);
+    st.detachRoot.getWorldQuaternion(holder.quaternion);
     const parent = into ?? this.root.parent;
-    if (parent) parent.add(holder);
+    if (parent) {
+      parent.worldToLocal(holder.position);
+      parent.add(holder);
+    }
+    holder.updateMatrixWorld(true);
     holder.attach(st.detachRoot);
     st.detached = true;
     if (slot === 'arms') {
@@ -297,6 +304,12 @@ export class Bot {
       if (f) f.detached = true;
     }
     return holder;
+  }
+
+  /** Pose a hand (fist / open / point / thumbsUp / peace / relaxed). side 'both' = both hands. */
+  setHandPose(side: SideKey | 'both', pose: HandPoseName): void {
+    if (side !== 'R') this.stance.handsL = pose;
+    if (side !== 'L') this.stance.handsR = pose;
   }
 
   // ---- per-frame ------------------------------------------------------------------------

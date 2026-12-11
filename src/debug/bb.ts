@@ -14,6 +14,8 @@ export interface BBApi {
   /** setDamage(0.8) = whole bot(s); setDamage('arms','L',0.9) = one part */
   setDamage(a: number | string, b?: string | number, c?: number): void;
   hit(slot: Slot, side?: Side | 'both', strength?: number): void;
+  /** knock a part off a fighter (arena): detach('arms','L') hits bot B, pass 0 as 3rd arg for bot A */
+  detach(slot: Slot, side?: Side, which?: 0 | 1): boolean;
   setBuild(build: string | Record<string, string>): void;
   setTimeScale(x: number): void;
   setQuality(tier: 'low' | 'med' | 'high'): void;
@@ -59,6 +61,10 @@ export function installBB(router: SceneRouter, gl: GameRenderer, loop: GameLoop)
     hit(slot, side = 'both', strength = 0.8) {
       const cur = router.current as (typeof router.current & { hit?: (...x: unknown[]) => void }) | null;
       cur?.hit?.(slot, side, strength);
+    },
+    detach(slot, side = 'C', which = 1) {
+      const cur = router.current as (typeof router.current & { detach?: (...x: unknown[]) => boolean }) | null;
+      return cur?.detach?.(slot, side, which) ?? false;
     },
     setBuild(build) {
       const cur = router.current as (typeof router.current & { setBuildSpec?: (b: unknown) => void }) | null;

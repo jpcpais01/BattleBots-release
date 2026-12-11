@@ -239,7 +239,7 @@ if ( bbI == 2 ) {
 }
 
 // ---- wear: edge chipping + scratches reveal bare metal
-float chip = smoothstep( 0.36, 0.78, edgePos * ( 0.55 + 0.95 * grainV ) + ( d1.g - 0.35 ) * 0.1 );
+float chip = smoothstep( 0.58, 1.05, edgePos * ( 0.5 + 1.1 * grainV ) + ( d1.g - 0.35 ) * 0.14 );
 float scrM = smoothstep( 0.5, 0.88, d1.g ) * ( 0.1 + uDamage * 0.9 );
 float wearMask = clamp( chip + scrM * 0.8, 0.0, 1.0 ) * wearAmt;
 if ( bbI <= 3 ) {

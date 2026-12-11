@@ -80,7 +80,7 @@ async function shot(browser, name, query, opts = {}) {
   try {
     if (argv[0] === 'one') {
       // node tools/shots.mjs one <name> "<query>" [w h]
-      await shot(browser, argv[1], argv[2], argv[3] ? { w: Number(argv[3]), h: Number(argv[4]) } : {});
+      await shot(browser, argv[1], argv[2], { ...(argv[3] ? { w: Number(argv[3]), h: Number(argv[4]) } : {}), ...(process.env.PRE ? { pre: process.env.PRE, frames: Number(process.env.FRAMES || 30) } : {}) });
       return;
     }
     if (sel('garage')) for (const m of MAKERS) await shot(browser, `garage_${m}`, `scene=garage&build=${m}&quality=high`);

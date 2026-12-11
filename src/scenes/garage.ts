@@ -21,6 +21,7 @@ import { MANUFACTURERS } from '../bots/data/manufacturers';
 import { parseBuild } from '../bots/data/parts';
 import type { BotBuild, MakerId, Side, Slot } from '../bots/data/types';
 import { Geo, Mat, Var } from '../bots/geo/kit';
+import type { HandPoseName } from '../bots/rig';
 import { TurntableRig } from '../render/cameraRigs';
 import { buildEnvironment, studioEnvConfig } from '../render/environment';
 import { createKeyLight, createRimLight } from '../render/lights';
@@ -179,7 +180,11 @@ export class GarageScene implements GameScene {
     this.disposables.push(floorGeo, floor.material as Material);
 
     // lights: key (shadow) + cool rim + warm kicker
-    this.keyLight = createKeyLight(quality, 0xfff0dc, 4.6, new Vector3(-0.6, 1.0, 0.9), 3.4, 11);
+    // bright liveries (ZEPHYR white) need less key light or they clip; dark ones (TALON red) get a bit more
+    const pc = new Color(lead.livery.primary);
+    const lum = pc.r * 0.2126 + pc.g * 0.7152 + pc.b * 0.0722;
+    const keyGain = Math.min(1.1, Math.max(0.6, 1.15 - 0.62 * lum));
+    this.keyLight = createKeyLight(quality, 0xfff0dc, 4.6 * keyGain, new Vector3(-0.6, 1.0, 0.9), 3.4, 11);
     this.scene.add(this.keyLight, this.keyLight.target);
     const rimA = createRimLight(lead.accent, 3.4, new Vector3(3.5, 3.2, -4.5));
     const rimB = createRimLight(0xff9a5a, 2.2, new Vector3(-4, 2.2, -3.5));
@@ -190,13 +195,25 @@ export class GarageScene implements GameScene {
     this.mountBot();
     ctx.gl.setGrade(this.grade, this.tone);
     this.frameBot();
-    if (opts.focus) {
+    if (opts.hand) this.bot.setHandPose('both', opts.hand as HandPoseName);
+    if (opts.handr) this.bot.setHandPose('R', opts.handr as HandPoseName);
+    if (opts.focus === 'handL' || opts.focus === 'handR') {
+      // dev: close-up on a hand (pose checks)
+      this.turntable.rotation.y = this.rig.yaw;
+      this.scene.updateMatrixWorld(true);
+      const hp = new Vector3();
+      this.bot.sockets[`fist.${opts.focus === 'handL' ? 'L' : 'R'}.strike`].getWorldPosition(hp);
+      this.rig.focus.copy(hp);
+      this.rig.focusTarget.copy(this.rig.focus);
+      this.rig.distance = this.rig.distTarget = Number(opts.dist ?? 1.1);
+      this.rig.minDist = 0.4;
+    } else if (opts.focus) {
       // dev: ?focus=chest|head|arms|fists|legs|core snaps the camera to that slot
       this.focusSlot(opts.focus as Slot);
       this.rig.focus.copy(this.rig.focusTarget);
       this.rig.distance = this.rig.distTarget;
     }
-    if (opts.dist) this.rig.distance = this.rig.distTarget = Number(opts.dist);
+    if (opts.dist && !opts.focus?.startsWith('hand')) this.rig.distance = this.rig.distTarget = Number(opts.dist);
     const dmg = Number(opts.damage ?? 0);
     if (dmg > 0) {
       this.bot.setAllDamage(dmg);
@@ -212,7 +229,7 @@ export class GarageScene implements GameScene {
 
   private frameBot(): void {
     const H = this.bot.height;
-    const dist = H * 2.5 + 0.8;
+    const dist = H * 2.2 + 0.7;
     this.rig.focus.set(0, H * 0.5 + 0.07, 0);
     this.rig.focusTarget.set(0, H * 0.5 + 0.07, 0);
     this.rig.distance = this.rig.distTarget = dist;
@@ -260,7 +277,7 @@ export class GarageScene implements GameScene {
       fists: r.pelvisY + r.coreH + r.shoulderY - r.upper * 0.2,
       legs: r.legLen * 0.5,
     };
-    if (!slot) this.rig.focusOn(0, H * 0.5 + 0.07, 0, H * 2.5 + 0.8);
+    if (!slot) this.rig.focusOn(0, H * 0.5 + 0.07, 0, H * 2.2 + 0.7);
     else this.rig.focusOn(0, y[slot] + 0.07, 0, H * (slot === 'legs' || slot === 'chest' ? 1.7 : 1.25));
   }
 

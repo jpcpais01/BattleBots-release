@@ -54,7 +54,7 @@ export function buildFloorTextures(theme: ArenaTheme, size: number, extent: numb
   // ---- base concrete ----
   A.fillStyle = srgb(mix(theme.floorA, theme.floorB, 0.4));
   A.fillRect(0, 0, S, S);
-  R.fillStyle = 'rgb(150,150,150)';
+  R.fillStyle = 'rgb(188,188,188)';
   R.fillRect(0, 0, S, S);
   E.fillStyle = '#000';
   E.fillRect(0, 0, S, S);
@@ -69,7 +69,7 @@ export function buildFloorTextures(theme: ArenaTheme, size: number, extent: numb
     A.fillStyle = g;
     A.fillRect(x - r, y - r, r * 2, r * 2);
     const rg = R.createRadialGradient(x, y, 0, x, y, r);
-    const v = Math.round(rng.range(110, 195));
+    const v = Math.round(rng.range(150, 225));
     rg.addColorStop(0, `rgba(${v},${v},${v},0.3)`);
     rg.addColorStop(1, `rgba(${v},${v},${v},0)`);
     R.fillStyle = rg;
@@ -122,8 +122,8 @@ export function buildFloorTextures(theme: ArenaTheme, size: number, extent: numb
 
   // ---- polished foot-traffic zone along the fighting axis (low roughness) ----
   const pol = R.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, L(4.2));
-  pol.addColorStop(0, 'rgba(70,70,70,0.75)');
-  pol.addColorStop(0.55, 'rgba(95,95,95,0.4)');
+  pol.addColorStop(0, 'rgba(120,120,120,0.65)');
+  pol.addColorStop(0.55, 'rgba(140,140,140,0.35)');
   pol.addColorStop(1, 'rgba(95,95,95,0)');
   R.fillStyle = pol;
   R.fillRect(0, 0, S, S);
@@ -271,7 +271,7 @@ export function buildFloorTextures(theme: ArenaTheme, size: number, extent: numb
   const T = tmpC.getContext('2d')!;
   T.drawImage(cP, 0, 0);
   T.globalCompositeOperation = 'source-in';
-  T.fillStyle = 'rgb(150,150,150)';
+  T.fillStyle = 'rgb(175,175,175)';
   T.fillRect(0, 0, S, S);
   R.drawImage(tmpC, 0, 0);
   R.globalAlpha = 1;

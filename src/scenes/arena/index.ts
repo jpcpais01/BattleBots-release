@@ -15,8 +15,10 @@ import {
   type Material,
 } from 'three';
 import { Bot, assembleBot } from '../../bots/assemble';
+import { gameRng } from '../../core/rng';
 import { parseBuild } from '../../bots/data/parts';
 import type { BotBuild, Side, Slot } from '../../bots/data/types';
+import { DebrisField } from '../../fx/debris';
 import { FightRig, OrbitRig } from '../../render/cameraRigs';
 import { arenaEnvConfig, buildEnvironment } from '../../render/environment';
 import { createKeyLight, createRimLight } from '../../render/lights';
@@ -58,6 +60,7 @@ export class ArenaScene implements GameScene {
   readonly bots: [Bot, Bot];
   readonly builds: [BotBuild, BotBuild];
 
+  readonly debris = new DebrisField(0.02);
   private uniforms: ArenaUniforms = { uTime: new Uniform(0) };
   private useFightCam: boolean;
   private keyLight: DirectionalLight;
@@ -86,7 +89,7 @@ export class ArenaScene implements GameScene {
     this.scene.environmentIntensity = 0.62;
     this.keyLight = createKeyLight(quality, theme.key, theme.keyIntensity, new Vector3(-0.42, 1.0, 0.62), 5.9, 14);
     this.scene.add(this.keyLight, this.keyLight.target);
-    this.scene.add(createRimLight(theme.rimA, 1.5, new Vector3(6, 3.2, -6)), createRimLight(theme.rimB, 1.4, new Vector3(-6, 2.6, 6.5)));
+    this.scene.add(createRimLight(theme.rimA, 1.3, new Vector3(6, 4.6, -6)), createRimLight(theme.rimB, 1.2, new Vector3(-6, 3.6, 6.5)));
     setBotRim(theme.led, 0.5);
 
     // ---- architecture --------------------------------------------------------------------------
@@ -115,6 +118,9 @@ export class ArenaScene implements GameScene {
       emissive: 0xffffff,
       emissiveMap: this.floorTex.emissive,
       emissiveIntensity: 2.2,
+      // explicit env so the floor reflects less than the bots (grazing-angle blue wash otherwise)
+      envMap: this.envTex,
+      envMapIntensity: 0.32,
     });
     const floorGeo = new CircleGeometry(Rv, 8, Math.PI / 8);
     floorGeo.rotateX(-Math.PI / 2);
@@ -170,7 +176,7 @@ export class ArenaScene implements GameScene {
 
     // ---- cameras -------------------------------------------------------------------------------
     this.orbit = new OrbitRig(this.camera);
-    this.orbit.radius = Number(opts.radius ?? 7.9);
+    this.orbit.radius = Number(opts.radius ?? 8.3);
     this.orbit.height = Number(opts.height ?? 1.55);
     this.orbit.angle = Number(opts.angle ?? 0.62);
     this.orbit.speed = opts.orbit !== undefined ? Number(opts.orbit) : 0.18;
@@ -198,6 +204,25 @@ export class ArenaScene implements GameScene {
     for (const bot of this.bots) bot.hitPart(slot, side, strength);
   }
 
+  /**
+   * Knock a part off one fighter (dev hook / M2 combat): it tumbles away from the opponent and lies on the
+   * floor with its damage state intact. Returns false for non-detachable parts.
+   */
+  detach(slot: Slot, side: Side = 'C', which: 0 | 1 = 1): boolean {
+    const bot = this.bots[which];
+    const holder = bot.detachPart(slot, side, this.scene);
+    if (!holder) return false;
+    const away = which === 1 ? 1 : -1;
+    const radius = slot === 'head' ? 0.2 : slot === 'fists' ? 0.1 : slot === 'legs' ? 0.15 : 0.13;
+    this.debris.add(holder, {
+      vel: new Vector3(away * gameRng.range(1.2, 2.0), gameRng.range(2.6, 3.6), gameRng.range(-0.7, 0.7)),
+      spin: new Vector3(gameRng.range(-4.5, 4.5), gameRng.range(-3, 3), gameRng.range(-4.5, 4.5)),
+      radius,
+      limb: slot === 'arms' || slot === 'legs',
+    });
+    return true;
+  }
+
   setCheer(v: number): void {
     this.crowd.setCheer(v);
   }
@@ -218,8 +243,9 @@ export class ArenaScene implements GameScene {
     this.scene.add(bot.root);
   }
 
-  update(_dt: number): void {
-    // fixed-step simulation hooks arrive with M2 (combat); the arena itself is purely visual
+  update(dt: number): void {
+    // fixed-step simulation; combat arrives with M2, for now only debris physics
+    this.debris.update(dt);
   }
 
   render(_alpha: number, dt: number): void {
