@@ -4,6 +4,7 @@ import { accentOf, button, dominantMaker } from '../kit';
 import { fmt, h, hex, stagger } from '../dom';
 import { BaseScreen, type Params } from '../screen';
 import type { GarageScene } from '../../scenes/garage';
+import { ensurePortraits, portraitEl } from '../portraits';
 
 const ICONS = {
   play: '<svg viewBox="0 0 24 24" width="1em" height="1em"><path d="M7 4l13 8-13 8z" fill="currentColor"/></svg>',
@@ -20,6 +21,9 @@ export class HomeScreen extends BaseScreen {
     const game = app.game;
     const g = (await app.stage.use('garage')) as GarageScene;
     g.reset();
+    // the next opponent's portrait is rendered first (it borrows the studio), then the player's bot goes back on the turntable
+    const nextCup = app.recommendedCup();
+    ensurePortraits(g, [nextCup.fights[Math.min(game.cup(nextCup.id).fight, nextCup.fights.length - 1)].build]);
     g.setBuild({ ...game.build });
     g.setAccent(accentOf(game.build));
     app.stage.frame('home', true);
@@ -62,7 +66,11 @@ export class HomeScreen extends BaseScreen {
     const cont = h('div', { class: 'panel next-card st r', style: `--ac:${hex(cup.accent)}` },
       h('div', { class: 'panel-h' }, h('b', null, 'NEXT'), `${cup.name}`),
       h('div', { class: 'nc-row' },
-        h('div', { class: 'badge-mono', style: `--ac:${hex(MANUFACTURERS[dominantMaker(next.build)].accent)}` }, next.name.split(' ').map((w) => w[0]).slice(0, 2).join('')),
+        (() => {
+          const p = portraitEl(next.build, next.name, true);
+          p.style.setProperty('--ac', hex(MANUFACTURERS[dominantMaker(next.build)].accent));
+          return p;
+        })(),
         h('div', { class: 'col', style: 'gap:2px;min-width:0' },
           h('div', { class: 'nc-name' }, next.name),
           h('div', { class: 'dim nc-sub' }, `FIGHT ${Math.min(prog.fight, cup.fights.length - 1) + 1} / ${cup.fights.length} · ${cup.city.toUpperCase()}`))),

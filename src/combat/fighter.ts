@@ -565,7 +565,7 @@ export class Fighter {
     const inp = this.input;
     switch (btn) {
       case 'jab': return 'jab';
-      case 'heavy': return inp.fwd > 0.45 ? 'uppercut' : 'hook';
+      case 'heavy': return inp.fwd > 0.45 || inp.up > 0.5 ? 'uppercut' : 'hook';
       case 'kick':
         if (inp.fwd > 0.45) return 'frontKick';
         if (inp.fwd < -0.3 || Math.abs(inp.side) > 0.55) return 'lowKick';
@@ -596,7 +596,7 @@ export class Fighter {
       if (!c) return null;
       if (r.t < c.from || r.t > c.to) return null;
       if (c.onHit && !r.hitConnected) return null;
-      id = btn === 'heavy' && c.heavyFwd && inp.fwd > 0.45 ? c.heavyFwd : (c.chain[btn] ?? null);
+      id = btn === 'heavy' && c.heavyFwd && (inp.fwd > 0.45 || inp.up > 0.5) ? c.heavyFwd : (c.chain[btn] ?? null);
     } else if (this.state === 'idle') {
       id = this.baseMove(btn);
     } else return null;

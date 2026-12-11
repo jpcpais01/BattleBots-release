@@ -1,7 +1,7 @@
 import { MANUFACTURERS } from '../../bots/data/manufacturers';
 import { CUPS } from '../../meta/cups';
 import type { GarageScene } from '../../scenes/garage';
-import { button, countUp, creditsChip, makerTag, stars } from '../kit';
+import { button, countUp, creditsChip, flyCoins, makerTag, stars } from '../kit';
 import { fmt, h, hex, stagger, wait } from '../dom';
 import { BaseScreen, type Params } from '../screen';
 import { sfx } from '../../combat/sfxEvents';
@@ -68,7 +68,7 @@ export class ResultsScreen extends BaseScreen {
     for (const [i, p] of partList.entries()) {
       const m = MANUFACTURERS[p.maker];
       const isPrize = s.prizePart?.id === p.id;
-      side.appendChild(h('div', { class: 'panel won-part st r', style: `--ac:${hex(m.accent)}`, 'data-i': 5 + i },
+      side.appendChild(h('div', { class: 'panel won-part hold', style: `--ac:${hex(m.accent)}`, 'data-i': 5 + i },
         h('div', { class: 'wp-top' }, h('span', { class: 'tag good' }, isPrize ? 'CUP PRIZE' : 'SALVAGED'), h('span', { class: 'tag ac' }, m.name)),
         h('div', { class: 'row', style: 'gap:.7em' }, h('span', { class: 'wp-ic', html: `<svg viewBox="0 0 24 24" width="1.7em" height="1.7em">${SLOT_ICON[p.slot]}</svg>` }), h('div', { class: 'col', style: 'gap:2px' }, h('b', { class: 'wp-name' }, p.name), h('div', { class: 'row' }, stars(p.tier), h('span', { class: 'lbl' }, p.slot.toUpperCase()))))));
     }
@@ -119,6 +119,9 @@ export class ResultsScreen extends BaseScreen {
       haptics.play('warning');
     }
     await wait(650);
+    // each reward line counts up, then a few coins arc into the TOTAL, which ticks up as they land
+    let running = 0;
+    const flights: Promise<void>[] = [];
     for (const l of this.lineEls) {
       if (!this.alive) return;
       l.row.classList.remove('pending');
@@ -126,13 +129,42 @@ export class ResultsScreen extends BaseScreen {
       sfx('sfx:ui', { kind: 'pop' });
       await countUp(l.amt, l.to, 520, 0, false);
       sfx('sfx:ui', { kind: 'coin' });
-      await wait(120);
+      const n = Math.max(1, Math.min(4, Math.ceil(l.to / 120)));
+      flights.push(
+        flyCoins(l.amt, this.totalEl, n, 460, () => {
+          running += l.to / n;
+          this.totalEl.textContent = fmt(Math.round(running));
+          sfx('sfx:ui', { kind: 'tick' });
+          haptics.play('light', 0.3);
+        }),
+      );
+      await wait(150);
     }
+    await Promise.all(flights);
     if (!this.alive) return;
-    await countUp(this.totalEl, s.total, 900, 0, true);
+    await countUp(this.totalEl, s.total, 380, Math.round(running), true);
     this.totalEl.parentElement?.classList.add('done');
-    this.chip.set(app.game.credits);
+    sfx('sfx:ui', { kind: 'stinger' });
+    haptics.play('medium');
+    // fanfare: the total pays out into the credits chip
+    const bank = app.game.credits - s.total;
+    await flyCoins(this.totalEl, this.chip.el, Math.max(5, Math.min(12, Math.round(s.total / 60))), 720, (i) => {
+      if (i % 2 === 0) sfx('sfx:ui', { kind: 'coin' });
+    });
+    if (!this.alive) return;
+    this.chip.set(bank + s.total);
     haptics.play('light');
+    // part drops are revealed one by one
+    const drops = Array.from(this.root.querySelectorAll<HTMLElement>('.won-part.hold'));
+    for (const d of drops) {
+      if (!this.alive) return;
+      d.classList.remove('hold');
+      d.classList.add('drop');
+      sfx('sfx:ui', { kind: 'unlock' });
+      sfx('sfx:confetti', {});
+      haptics.play('success');
+      await wait(520);
+    }
     if (s.unlockedCup) sfx('sfx:ui', { kind: 'unlock' });
     music.play('menu');
   }

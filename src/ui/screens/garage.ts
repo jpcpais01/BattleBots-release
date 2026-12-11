@@ -56,6 +56,13 @@ export class GarageUiScreen extends BaseScreen {
   private info!: HTMLElement;
   private warn!: HTMLElement;
   private selId: string | null = null;
+  private listPanel!: HTMLElement;
+
+  /** fade + "MORE" chip while the part list continues below the fold */
+  private updateMore(): void {
+    const l = this.list;
+    this.listPanel.classList.toggle('more', l.scrollHeight - l.scrollTop - l.clientHeight > 8);
+  }
 
   async setup(p: Params): Promise<void> {
     const app = this.app;
@@ -74,8 +81,14 @@ export class GarageUiScreen extends BaseScreen {
     this.list = h('div', { class: 'g-list' });
     this.info = h('div', { class: 'g-info' });
     this.warn = h('div', { class: 'g-warn' });
-    const stat = h('div', { class: 'panel glass g-stat st l', 'data-i': 3 }, h('div', { class: 'panel-h' }, h('b', null, 'BUILD')), h('div', { class: 'g-statrow' }, this.rd.el, this.info), this.warn);
-    const listPanel = h('div', { class: 'panel glass g-listpanel st r', 'data-i': 2 }, h('div', { class: 'panel-h g-slothead' }), this.list);
+    const stat = h('div', { class: 'panel glass g-stat st l' + (matchMedia('(max-height:460px) and (min-aspect-ratio:2/1)').matches ? '' : ' open'), 'data-i': 3 }, h('div', { class: 'panel-h' }, h('b', null, 'BUILD')), h('div', { class: 'g-statrow' }, this.rd.el, this.info), this.warn);
+    const listPanel = h('div', { class: 'panel glass g-listpanel st r', 'data-i': 2 }, h('div', { class: 'panel-h g-slothead' }), this.list, h('div', { class: 'g-more' }, '▾ MORE'));
+    this.listPanel = listPanel;
+    stat.addEventListener('click', () => {
+      stat.classList.toggle('open');
+      sfx('sfx:ui', { kind: 'tick' });
+    });
+    this.list.addEventListener('scroll', () => this.updateMore(), { passive: true });
     this.root.append(
       this.topbar('GARAGE', 'BUILD YOUR BOT'),
       h('div', { class: 'g-main fill pass' }, this.rail, h('div', { class: 'g-center pass' }, stat), listPanel),
@@ -148,6 +161,8 @@ export class GarageUiScreen extends BaseScreen {
     });
     const selEl = this.list.querySelector('.sel');
     selEl?.scrollIntoView({ block: 'nearest' });
+    this.updateMore();
+    requestAnimationFrame(() => this.updateMore());
   }
 
   private detail(p: PartDef, owned: boolean, isEq: boolean): HTMLElement {
@@ -184,7 +199,7 @@ export class GarageUiScreen extends BaseScreen {
     this.renderStats(true);
   }
 
-  private equip(p: PartDef): void {
+  private equip(p: PartDef, quiet = false): void {
     const game = this.app.game;
     if (!game.equip(p.id)) return;
     this.g.swapPart({ ...game.build }, this.slot);
@@ -193,7 +208,7 @@ export class GarageUiScreen extends BaseScreen {
     this.buildRail();
     this.renderList();
     this.renderStats(false);
-    toast(`${p.name} EQUIPPED`);
+    if (!quiet) toast(`${p.name} EQUIPPED`);
   }
 
   private buy(p: PartDef): void {
@@ -205,8 +220,8 @@ export class GarageUiScreen extends BaseScreen {
     }
     game.buy(p.id);
     haptics.play('success');
-    toast(`${p.name} PURCHASED`);
-    this.equip(p);
+    toast(`${p.name} PURCHASED + EQUIPPED`);
+    this.equip(p, true);
   }
 
   private renderStats(animate: boolean): void {

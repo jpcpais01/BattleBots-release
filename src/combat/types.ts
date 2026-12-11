@@ -36,6 +36,8 @@ export interface FighterInput {
   fwd: number;
   /** -1..1, + = toward the fighter's left */
   side: number;
+  /** -1..1, + = stick pushed toward the top of the screen (HEAVY + up = uppercut on touch / keyboard / pad) */
+  up: number;
   /** held */
   block: boolean;
   /** one-shot presses (consumed by the fighter's input buffer) */
@@ -46,7 +48,7 @@ export interface FighterInput {
   pressDodge: boolean;
 }
 
-export const newInput = (): FighterInput => ({ fwd: 0, side: 0, block: false, pressJab: false, pressHeavy: false, pressKick: false, pressSpecial: false, pressDodge: false });
+export const newInput = (): FighterInput => ({ fwd: 0, side: 0, up: 0, block: false, pressJab: false, pressHeavy: false, pressKick: false, pressSpecial: false, pressDodge: false });
 
 export type FState = 'idle' | 'move' | 'stun' | 'stagger' | 'down' | 'zapped' | 'ko';
 

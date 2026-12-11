@@ -29,6 +29,10 @@ export class PlayerControls {
   private pad = false;
   private unsub: Array<() => void> = [];
   private touchUi: boolean;
+  /** true when the on-screen touch controls are in use (keyboard / pad hints otherwise) */
+  get isTouch(): boolean {
+    return this.touchUi;
+  }
   private input: FighterInput;
   private specialReady = false;
   private visible = true;
@@ -45,13 +49,13 @@ export class PlayerControls {
       <div class="bb-stick"><div class="bb-base"></div><div class="bb-knob"></div></div>
       <div class="bb-btns">
         <div class="bb-b bb-special" data-k="special"><svg viewBox="0 0 64 64"><circle class="bb-ring-bg" cx="32" cy="32" r="29"/><circle class="bb-ring" cx="32" cy="32" r="29"/></svg><span>SPECIAL</span></div>
-        <div class="bb-b bb-heavy" data-k="heavy"><span>HEAVY</span></div>
+        <div class="bb-b bb-heavy" data-k="heavy"><em>▲</em><span>HEAVY</span></div>
         <div class="bb-b bb-jab" data-k="jab"><span>JAB</span></div>
         <div class="bb-b bb-kick" data-k="kick"><span>KICK</span></div>
         <div class="bb-b bb-block" data-k="block"><span>BLOCK</span></div>
         <div class="bb-b bb-dodge" data-k="dodge"><span>DODGE</span></div>
       </div>
-      <div class="bb-keys">WASD move &nbsp; J jab &nbsp; K heavy &nbsp; L kick &nbsp; SPACE block &nbsp; U special &nbsp; SHIFT dodge</div>`;
+      <div class="bb-keys">WASD move &nbsp; J jab &nbsp; K heavy (W / forward: uppercut) &nbsp; L kick &nbsp; SPACE block &nbsp; U special &nbsp; SHIFT dodge</div>`;
     root.appendChild(el);
     this.el = el;
     this.zone = el.querySelector('.bb-zone') as HTMLElement;
@@ -239,6 +243,7 @@ export class PlayerControls {
       sx = sy = 0;
     }
     i.block = block;
+    i.up = -sy > 0 ? -sy : 0;
     if (!f) return;
     // screen vector -> world (camera right = (cos az, -sin az), screen-up = (-sin az, -cos az))
     const c = Math.cos(this.camAz);

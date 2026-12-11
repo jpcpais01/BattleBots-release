@@ -295,6 +295,35 @@ export class GarageScene implements GameScene {
     }
   }
 
+  /**
+   * Render a head-and-shoulders portrait of `build` (the studio backdrop and lights, a 3/4 view) into a new square canvas. The
+   * turntable is left showing `build` with a bust camera, so the caller re-frames (Stage.frame) / re-sets its own build afterwards.
+   */
+  renderPortrait(build: BotBuild, size = 160): HTMLCanvasElement {
+    const gl = this.ctx.gl;
+    this.setBuild(build);
+    const H = this.bot.height;
+    const r = this.rig;
+    const fy = H * 0.77;
+    r.yaw = r.yawTarget = 0.5;
+    r.pitch = r.pitchTarget = 0.03;
+    r.focus.set(0, fy, 0);
+    r.focusTarget.set(0, fy, 0);
+    r.minDist = 0.5;
+    r.distance = r.distTarget = (H * 0.68) / 2 / Math.tan(MathUtils.degToRad(15));
+    this.viewShift = this.viewShiftTarget = 0;
+    this.appliedShift = NaN;
+    this.camera.clearViewOffset();
+    this.render(0, 0);
+    gl.render(0);
+    const src = gl.canvas;
+    const side = Math.min(src.width, src.height);
+    const out = document.createElement('canvas');
+    out.width = out.height = size;
+    out.getContext('2d')!.drawImage(src, (src.width - side) / 2, (src.height - side) / 2, side, side, 0, 0, size, size);
+    return out;
+  }
+
   /** tint the studio lights and turntable with a maker accent (UI screens follow the player's / selected maker) */
   setAccent(hexColor: number): void {
     this.accent.set(hexColor);

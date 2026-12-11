@@ -86,10 +86,14 @@ export class Stage {
     r.minDist = H * 0.8;
     r.autoSpin = f.spin ?? 0.2;
     r.pitchTarget = f.pitch ?? 0.1;
-    r.focusTarget.set(0, H * (f.focusY ?? 0.5) + 0.07, 0);
-    r.distTarget = H * (f.dist ?? 2.3) + 0.4;
+    // wide-and-short screens (a phone in landscape): the title block takes the top of the screen, so the bot is framed smaller and lower
+    const wideShort = preset === 'title' && this.gl.size.width / Math.max(1, this.gl.size.height) > 1.9;
+    r.focusTarget.set(0, H * ((f.focusY ?? 0.5) + (wideShort ? 0.07 : 0)) + 0.07, 0);
+    r.distTarget = H * (f.dist ?? 2.3) * (wideShort ? 1.16 : 1) + 0.4;
     if (f.yaw !== undefined && snap) r.yaw = r.yawTarget = f.yaw;
-    g.viewShiftTarget = f.shift ?? 0;
+    // phone landscape: the bot sits in the gap between the (wider, lower) build panel and the part list
+    const shortGarage = (preset === 'garage' || preset === 'shop') && this.gl.size.width / Math.max(1, this.gl.size.height) > 2 && this.gl.size.height < 460;
+    g.viewShiftTarget = (f.shift ?? 0) + (shortGarage ? 0.02 : 0);
     if (snap) {
       g.viewShift = g.viewShiftTarget;
       r.focus.copy(r.focusTarget);

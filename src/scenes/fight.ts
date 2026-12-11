@@ -183,6 +183,7 @@ export class FightScene implements GameScene {
     this.hud.setPhaseVisible(false);
     if (!mo?.skipVsCards) this.hud.showVS(this.names, this.fighters.map((f) => f.dominantMaker()) as [never, never]);
     this.setupPause(init.onPause);
+    this.syncOverlays();
     sfx('sfx:crowd', { kind: 'chant', intensity: 0.6 });
     this.arena.fitCamera();
   }
@@ -331,6 +332,27 @@ export class FightScene implements GameScene {
   private setPhase(p: Phase): void {
     this.phase = p;
     this.phaseT = 0;
+    this.syncOverlays();
+  }
+
+  /** first two touch matches: say how the uppercut works (the stick direction is camera-relative, so 'forward' is not obvious) */
+  private upperTip(): void {
+    if (!this.controls.isTouch || this.autoplay) return;
+    try {
+      const n = Number(localStorage.getItem('bb.tip.upper') ?? '0');
+      if (n >= 2) return;
+      localStorage.setItem('bb.tip.upper', String(n + 1));
+    } catch {
+      return;
+    }
+    window.setTimeout(() => this.hud.caption('STICK UP + HEAVY = UPPERCUT'), 1400);
+  }
+
+  /** touch controls + keyboard hint only while a player can act; the pause button also stays out of the intro / victory / stretcher shots */
+  private syncOverlays(): void {
+    const live = this.phase === 'countdown' || this.phase === 'fight';
+    this.controls.setVisible(live);
+    if (this.pauseBtn) this.pauseBtn.style.display = live || this.phase === 'ko' ? '' : 'none';
   }
 
   private stepPhase(dt: number): void {
@@ -367,6 +389,7 @@ export class FightScene implements GameScene {
           sfx('sfx:crowd', { kind: 'roar', intensity: 0.9 });
           haptics.play('heavy', 1);
           this.beginFight();
+          this.upperTip();
         }
         if (this.phaseT > 3.0) this.setPhase('fight');
         break;

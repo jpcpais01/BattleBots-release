@@ -126,6 +126,41 @@ export function countUp(el: HTMLElement, to: number, dur = 900, from = 0, tick =
   });
 }
 
+/** coins that arc from `from` to `to` (screen space); `onArrive(i)` fires per coin as it lands, the promise resolves after the last one */
+export function flyCoins(from: Element, to: Element, n = 6, dur = 640, onArrive?: (i: number) => void): Promise<void> {
+  const host = document.getElementById('ui') ?? document.body;
+  const a = from.getBoundingClientRect();
+  const b = to.getBoundingClientRect();
+  const sx = a.left + a.width / 2;
+  const sy = a.top + a.height / 2;
+  const ex = b.left + b.width / 2;
+  const ey = b.top + b.height / 2;
+  let landed = 0;
+  return new Promise((res) => {
+    if (n <= 0) return res();
+    for (let i = 0; i < n; i++) {
+      const c = document.createElement('i');
+      c.className = 'coin fly';
+      host.appendChild(c);
+      const mx = (sx + ex) / 2 + (Math.random() - 0.5) * 90;
+      const my = Math.min(sy, ey) - 34 - Math.random() * 56;
+      const anim = c.animate(
+        [
+          { transform: `translate(${sx}px,${sy}px) scale(.5)`, opacity: 0 },
+          { transform: `translate(${mx}px,${my}px) scale(1.2)`, opacity: 1, offset: 0.45 },
+          { transform: `translate(${ex}px,${ey}px) scale(.75)`, opacity: 1 },
+        ],
+        { duration: dur, delay: i * 60, easing: 'cubic-bezier(.35,.1,.3,1)', fill: 'both' },
+      );
+      anim.onfinish = () => {
+        c.remove();
+        onArrive?.(i);
+        if (++landed === n) res();
+      };
+    }
+  });
+}
+
 // ---- inputs -----------------------------------------------------------------------------------------
 
 export function slider(value: number, onInput: (v: number) => void, onCommit?: () => void): HTMLElement {
@@ -201,7 +236,7 @@ export interface Radar {
 }
 
 export function radar(size = 120): Radar {
-  const R = 36;
+  const R = 40;
   const cx = 50, cy = 50;
   const pt = (i: number, r: number): string => {
     const a = -Math.PI / 2 + (i / 6) * Math.PI * 2;
@@ -218,7 +253,7 @@ export function radar(size = 120): Radar {
     const dy = i === 0 ? -1.5 : i === 3 ? 4.5 : 1.8;
     labels += `<text x="${(x + dx).toFixed(1)}" y="${(y + dy).toFixed(1)}" text-anchor="${anchor}" font-size="8.4" font-weight="700" letter-spacing=".3" fill="#a9b6cc" font-family="Oxanium,sans-serif">${RADAR_AXES[i]}</text>`;
   }
-  const el = svg(`<svg viewBox="-24 -4 148 112" width="${size}" height="${size * 0.757}" style="overflow:visible">${grid}
+  const el = svg(`<svg viewBox="-23 -6 146 112" width="${size}" height="${size * 0.767}" style="overflow:visible">${grid}
     <polygon class="rg" points="" fill="rgba(255,255,255,.1)" stroke="rgba(255,255,255,.6)" stroke-width="0.8" stroke-dasharray="2 1.5"/>
     <polygon class="rv" points="" fill="var(--ac)" fill-opacity=".3" stroke="var(--ac)" stroke-width="1.4" stroke-linejoin="round" style="filter:drop-shadow(0 0 3px var(--ac))"/>${labels}</svg>`);
   const pv = el.querySelector('.rv') as SVGPolygonElement;
@@ -267,6 +302,8 @@ export function setToastHost(el: HTMLElement): void {
 }
 export function toast(text: string, kind: 'ok' | 'bad' = 'ok'): void {
   if (!toastHost) return;
+  // one toast at a time: a new one replaces the old (stacked toasts used to cover the header and the part list)
+  toastHost.replaceChildren();
   const t = h('div', { class: 'toast' + (kind === 'bad' ? ' bad' : '') }, text);
   toastHost.appendChild(t);
   setTimeout(() => t.remove(), 2700);

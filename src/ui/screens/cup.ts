@@ -8,6 +8,7 @@ import { fmt, h, hex, stagger } from '../dom';
 import { SLOT_ICON } from './garage';
 import { BaseScreen, type Params } from '../screen';
 import { sfx } from '../../combat/sfxEvents';
+import { ensurePortraits, portraitEl } from '../portraits';
 
 export const initials = (n: string): string => n.split(/\s+/).map((w) => w[0]).slice(0, 2).join('');
 
@@ -37,13 +38,14 @@ export class CupScreen extends BaseScreen {
     const current = prog.completed && prog.fight === 0 ? 0 : prog.fight;
     this.selected = current;
     this.root.style.setProperty('--ac', hex(cup.accent));
+    ensurePortraits(this.g, cup.fights.map((o) => o.build));
     const list = h('div', { class: 'bracket' });
     cup.fights.forEach((o, i) => {
       const state = prog.completed || i < prog.fight ? 'done' : i === prog.fight ? 'next' : 'locked';
       const mk = MANUFACTURERS[dominantMaker(o.build)];
       const row = h('button', { class: `brow st l ${state}`, type: 'button', style: `--ac:${hex(mk.accent)}`, data: { snd: 'tab', i: 2 + i } },
         h('span', { class: 'bn' }, String(i + 1).padStart(2, '0')),
-        h('span', { class: 'bm' }, initials(o.name)),
+        portraitEl(o.build, o.name),
         h('span', { class: 'col', style: 'gap:1px;min-width:0;flex:1' }, h('b', { class: 'bname' }, o.name), h('small', null, o.title.toUpperCase())),
         h('span', { class: 'col', style: 'align-items:flex-end;gap:3px' }, pips(o.difficulty), state === 'done' ? h('span', { class: 'tag good' }, 'CLEARED') : state === 'next' ? h('span', { class: 'tag ac' }, o.boss ? 'BOSS' : 'NEXT') : o.boss ? h('span', { class: 'tag bad' }, 'BOSS') : h('span', { class: 'tag' }, 'LOCKED')));
       row.addEventListener('click', () => this.pick(i));

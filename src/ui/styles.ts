@@ -124,7 +124,7 @@ html.fx .panel.glass{background:linear-gradient(165deg,rgba(26,33,46,.72),rgba(1
 .toggle.on i{left:calc(100% - max(20px,calc(var(--u)*3)) - 6px);background:#15100a}
 
 /* ---------- toast / modal ---------- */
-.toasts{position:absolute;left:0;right:0;top:calc(var(--safe-t) + var(--pad-y) + max(44px,calc(var(--u)*6)));display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none;z-index:70}
+.toasts{position:absolute;left:0;right:0;top:calc(var(--safe-t) + var(--pad-y) + max(2px,calc(var(--u)*.5)));display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none;z-index:70}
 .toast{padding:.7em 1.4em;font-weight:700;font-size:var(--fs-s);letter-spacing:.12em;text-transform:uppercase;background:rgba(14,18,26,.95);border-bottom:2px solid var(--ac);clip-path:polygon(var(--cut) 0,100% 0,100% calc(100% - var(--cut)),calc(100% - var(--cut)) 100%,0 100%,0 var(--cut));animation:toast 2.6s var(--ease) both}
 .toast.bad{border-bottom-color:var(--bad)}
 @keyframes toast{0%{opacity:0;transform:translateY(-14px) scale(.9)}10%{opacity:1;transform:none}85%{opacity:1}100%{opacity:0;transform:translateY(-8px)}}

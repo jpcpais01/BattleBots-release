@@ -107,14 +107,16 @@ export const HUD_CSS = /* css */ `
 .bb-ring-bg{fill:none;stroke:rgba(255,255,255,.12);stroke-width:4}
 .bb-ring{fill:none;stroke:#ffd23a;stroke-width:4;stroke-linecap:round;stroke-dasharray:0 200;filter:drop-shadow(0 0 4px rgba(255,210,60,.8))}
 .bb-special.ready{animation:bb-ready .8s ease-in-out infinite alternate;color:#fff6c2}
+.bb-b em{position:absolute;top:9%;left:0;right:0;text-align:center;font-style:normal;font-size:calc(var(--u)*1.1);line-height:1;opacity:.7;color:#ffd9a0;pointer-events:none}
+.bb-kbd .bb-b em{display:none}
 .bb-keys{position:absolute;left:50%;bottom:1.4%;transform:translateX(-50%);font-size:calc(var(--u)*1.25);letter-spacing:.12em;opacity:.55;white-space:nowrap}
 .bb-touch .bb-keys{display:none}
 .bb-kbd .bb-zone,.bb-kbd .bb-btns{display:none}
 /* ---------- pause button ---------- */
-.bb-pause{position:absolute;left:50%;top:calc(env(safe-area-inset-top,0px) + calc(var(--u)*9.6));transform:translateX(-50%);width:max(44px,calc(var(--u)*5.6));height:max(44px,calc(var(--u)*5.6));display:flex;align-items:center;justify-content:center;gap:calc(var(--u)*.7);
+.bb-pause{position:absolute;left:calc(env(safe-area-inset-left,0px) + calc(var(--u)*1.6));top:calc(env(safe-area-inset-top,0px) + calc(var(--u)*9.4));width:max(44px,calc(var(--u)*5.6));height:max(44px,calc(var(--u)*5.6));display:flex;align-items:center;justify-content:center;gap:calc(var(--u)*.7);
   pointer-events:auto;touch-action:none;border:0;background:rgba(10,14,20,.7);color:#dce9ff;clip-path:polygon(8px 0,100% 0,calc(100% - 8px) 100%,0 100%);border-bottom:2px solid rgba(180,210,255,.5);cursor:pointer;padding:0}
 .bb-pause i{display:block;width:calc(var(--u)*.8);min-width:4px;height:calc(var(--u)*2.4);min-height:14px;background:currentColor}
-.bb-pause:active{filter:brightness(1.6);transform:translateX(-50%) scale(.94)}
+.bb-pause:active{filter:brightness(1.6);transform:scale(.94)}
 @keyframes bb-blink{50%{opacity:.4}}
 @keyframes bb-pulse{from{filter:brightness(1)}to{filter:brightness(2.2)}}
 @keyframes bb-callpop{0%{opacity:0;transform:skewX(-8deg) scale(2.1)}12%{opacity:1;transform:skewX(-8deg) scale(.94)}22%{transform:skewX(-8deg) scale(1.04)}30%{transform:skewX(-8deg) scale(1)}78%{opacity:1}100%{opacity:0;transform:skewX(-8deg) translateY(-18px) scale(1)}}

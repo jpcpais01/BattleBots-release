@@ -70,6 +70,22 @@ i.coin::after{content:"";position:absolute;inset:26%;border-radius:50%;border:2p
 .ir b{font-weight:800;letter-spacing:.04em;white-space:nowrap}
 .ir .lbl{font-size:max(10px,calc(var(--u)*1.2));letter-spacing:.16em}
 .g-warn{display:flex;flex-direction:column;gap:4px;margin-top:calc(var(--u)*.7)}
+/* wide-and-short screens (phone landscape): the build panel goes horizontal (bigger radar, lower profile) so it stops covering the bot */
+@media (max-height:460px) and (min-aspect-ratio:2/1){
+  .g-stat{width:max(264px,calc(var(--u)*34));padding:calc(var(--u)*.7) calc(var(--u)*1.2);cursor:pointer}
+  .g-stat .panel-h{margin-bottom:calc(var(--u)*.2)}
+  .g-stat .panel-h::after{content:'RADAR ▴';flex:none;height:auto;background:none;color:var(--ac);letter-spacing:.14em}
+  .g-stat.open .panel-h::after{content:'RADAR ▾'}
+  .g-statrow{flex-direction:row;align-items:center;gap:calc(var(--u)*.4)}
+  .g-statrow svg{width:64%;margin:0 0 0 -4%;flex:0 0 auto}
+  .g-info{grid-template-columns:1fr;gap:calc(var(--u)*.3);align-content:center}
+  .g-warn{margin-top:calc(var(--u)*.4)}
+  .g-warn .setchip.off{display:none}
+  /* collapsed (default): just the four numbers, so the bot's legs stay visible; tap the panel for the radar */
+  .g-stat:not(.open){width:max(176px,calc(var(--u)*23))}
+  .g-stat:not(.open) .g-statrow svg,.g-stat:not(.open) .g-warn{display:none}
+  .g-stat:not(.open) .g-info{grid-template-columns:1fr 1fr;gap:calc(var(--u)*.4) calc(var(--u)*1)}
+}
 .warnchip,.setchip{font-size:max(10px,calc(var(--u)*1.3));letter-spacing:.08em;line-height:1.3;padding:.35em .8em;font-weight:600;text-transform:uppercase}
 .warnchip{background:rgba(255,178,26,.14);border-left:3px solid var(--warn);color:#ffd9a0}
 .warnchip b{color:var(--warn)}
@@ -78,6 +94,11 @@ i.coin::after{content:"";position:absolute;inset:26%;border-radius:50%;border:2p
 .setchip.off{opacity:.6;border-left-color:var(--faint)}
 .g-listpanel{width:max(268px,calc(var(--u)*42));flex:0 0 auto;display:flex;flex-direction:column;min-height:0;padding:calc(var(--u)*1.2) calc(var(--u)*1.2) calc(var(--u)*1.2) calc(var(--u)*1.6)}
 .g-list{flex:1 1 0;min-height:0;overflow-y:auto;overflow-x:hidden;display:flex;flex-direction:column;gap:calc(var(--u)*.7);touch-action:pan-y;padding-right:6px;scrollbar-width:thin;scrollbar-color:var(--ac) transparent;overscroll-behavior:contain}
+.g-listpanel{position:relative}
+.g-listpanel.more .g-list{-webkit-mask-image:linear-gradient(180deg,#000 calc(100% - 38px),transparent);mask-image:linear-gradient(180deg,#000 calc(100% - 38px),transparent)}
+.g-more{position:absolute;left:50%;bottom:calc(var(--u)*.5);transform:translateX(-50%);display:none;align-items:center;gap:.5em;padding:.25em 1em;font-size:max(10px,calc(var(--u)*1.25));font-weight:800;letter-spacing:.2em;color:#fff;background:rgba(10,14,20,.82);border-bottom:2px solid var(--ac);pointer-events:none;animation:gmore 1.2s ease-in-out infinite alternate}
+.g-listpanel.more .g-more{display:flex}
+@keyframes gmore{from{transform:translate(-50%,0)}to{transform:translate(-50%,3px)}}
 .g-list::-webkit-scrollbar{width:4px}.g-list::-webkit-scrollbar-thumb{background:var(--ac)}
 .pcard{position:relative;display:flex;flex-direction:column;gap:calc(var(--u)*.55);padding:calc(var(--u)*1) calc(var(--u)*1.4) calc(var(--u)*1) calc(var(--u)*1.9);background:rgba(255,255,255,.05);flex:0 0 auto;cursor:pointer;
   clip-path:polygon(9px 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,0 100%,0 9px);transition:background .2s,transform .12s}
@@ -150,6 +171,9 @@ i.coin::after{content:"";position:absolute;inset:26%;border-radius:50%;border:2p
 .brow .bn{font-family:var(--mono);font-weight:700;font-size:var(--fs-xs);color:var(--dim);width:1.8em}
 .brow .bname{font-size:var(--fs-s);font-weight:800;letter-spacing:.06em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .brow small{font-size:max(9px,calc(var(--u)*1.2));letter-spacing:.14em;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+.bp{display:block;position:relative;width:calc(var(--u)*5.6);min-width:40px;height:calc(var(--u)*5.6);min-height:40px;flex:0 0 auto;overflow:hidden;background:#0b0f18;border-bottom:2px solid var(--ac);clip-path:polygon(18% 0,100% 0,82% 100%,0 100%)}
+.bp img{display:block;width:100%;height:100%;object-fit:cover;pointer-events:none}
+.bp.lg{width:calc(var(--u)*7);min-width:52px;height:calc(var(--u)*7);min-height:52px}
 .brow .bm{width:calc(var(--u)*4);min-width:30px;height:calc(var(--u)*4);min-height:30px;font-size:var(--fs-s)}
 .brow.next{animation:nextpulse 1.8s ease-in-out infinite}
 @keyframes nextpulse{50%{filter:brightness(1.3)}}
@@ -214,7 +238,13 @@ i.coin::after{content:"";position:absolute;inset:26%;border-radius:50%;border:2p
 .rw-total{display:flex;justify-content:space-between;align-items:center;padding-top:calc(var(--u)*.4)}
 .rw-total-v{font-size:var(--fs-l);color:#ffd36a;line-height:1}
 .rw-total .coin{font-size:var(--fs-m)}
-.rw-total.done .rw-total-v{animation:bump .5s var(--ease)}
+.rw-total.done .rw-total-v{animation:totalSlam .7s cubic-bezier(.2,1.5,.4,1)}
+@keyframes totalSlam{0%{transform:scale(1)}30%{transform:scale(1.55);color:#fff;text-shadow:0 0 22px #ffd36a}100%{transform:scale(1)}}
+i.coin.fly{position:fixed;left:0;top:0;width:calc(var(--u)*2.2);height:calc(var(--u)*2.2);min-width:14px;min-height:14px;margin:calc(var(--u)*-1.1) 0 0 calc(var(--u)*-1.1);pointer-events:none;z-index:90;opacity:0}
+.won-part.hold{visibility:hidden}
+.won-part.drop{visibility:visible;animation:partDrop .75s cubic-bezier(.2,1.4,.4,1) both}
+@keyframes partDrop{0%{opacity:0;transform:translateY(calc(var(--u)*-4)) scale(.6) rotate(-4deg);filter:brightness(3.2)}50%{opacity:1;transform:scale(1.07);filter:brightness(1.7)}100%{opacity:1;transform:none;filter:none}}
+.rw-line.fly b{animation:bump .4s var(--ease)}
 .rw-side{flex:1 1 0;min-width:0;gap:calc(var(--u)*1)}
 .won-part{display:flex;flex-direction:column;gap:calc(var(--u)*.7);padding-top:calc(var(--u)*1);padding-bottom:calc(var(--u)*1);box-shadow:inset 0 0 40px color-mix(in srgb,var(--ac) 14%,transparent)}
 .won-part.empty{gap:4px}

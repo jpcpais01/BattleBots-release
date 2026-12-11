@@ -149,7 +149,7 @@ export function installBB(router: SceneRouter, gl: GameRenderer, loop: GameLoop,
       api.ready = false;
       const container = document.getElementById('app')!;
       const p = startMatch(
-        { gl, loop, container, router },
+        { gl, loop, container, router, onPause: () => window.__bb?.app?.openPause?.() },
         {
           player: parseBuild(playerBuild, 'kodiak'),
           enemy: parseBuild(enemyBuild, 'zephyr'),
