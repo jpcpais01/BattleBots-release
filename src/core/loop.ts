@@ -39,6 +39,15 @@ export class GameLoop {
     this.cb = cb;
   }
 
+  getCallbacks(): LoopCallbacks {
+    return this.cb;
+  }
+
+  /** true while a hit-stop freeze is in effect */
+  get frozen(): boolean {
+    return performance.now() < this.freezeUntil;
+  }
+
   start(): void {
     if (this.running) return;
     this.running = true;

@@ -10,6 +10,8 @@ export interface SceneContext {
   /** URL / API options for the dev router */
   opts: Record<string, string>;
   canvas: HTMLCanvasElement;
+  /** the game loop (hit-stop / slow-mo for scenes that need it) */
+  loop?: import('../core/loop').GameLoop;
 }
 
 export interface GameScene {

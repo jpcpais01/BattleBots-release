@@ -1,0 +1,86 @@
+import type { BotBuild } from '../bots/data/types';
+import type { GameLoop } from '../core/loop';
+import type { GameRenderer } from '../render/renderer';
+import { setBotTime } from '../render/materials/botMaterial';
+import { FightScene } from '../scenes/fight';
+import type { SceneRouter } from '../scenes/router';
+import type { GameScene } from '../scenes/types';
+
+export interface MatchOptions {
+  player: BotBuild;
+  enemy: BotBuild;
+  playerName: string;
+  enemyName: string;
+  difficulty: 1 | 2 | 3 | 4 | 5;
+  theme: string;
+  seed?: number;
+  autoplay?: boolean;
+}
+
+export interface MatchResult {
+  winner: 'player' | 'enemy';
+  method: 'KO_HEAD' | 'KO_ARMS' | 'KO_LEGS' | 'CHEST_EXPLODED' | 'CORE_COLLAPSE' | 'DECISION';
+  time: number;
+  detachedByPlayer: number;
+  damageDealt: number;
+  damageTaken: number;
+}
+
+/**
+ * What a match needs from the app: the renderer wrapper and game loop from `main.ts`, the element the fight UI is mounted
+ * in, and (optionally) the scene router. With a router the match scene is adopted and handed back afterwards; without
+ * one the loop callbacks are swapped for the duration of the match.
+ */
+export interface MatchContext {
+  gl: GameRenderer;
+  loop: GameLoop;
+  container: HTMLElement;
+  router?: SceneRouter;
+}
+
+/** the match currently running (dev / test hooks) */
+let active: FightScene | null = null;
+export const activeMatch = (): FightScene | null => active;
+
+/**
+ * Play one complete match: intro, 3-2-1-FIGHT, the fight, KO slow-mo, victory scene and the stretcher exit. Resolves after
+ * the stretcher scene with the result; everything the match created (scene, DOM, listeners, GPU resources) is released.
+ */
+export async function startMatch(ctx: MatchContext, opts: MatchOptions): Promise<MatchResult> {
+  const { gl, loop, container, router } = ctx;
+  let resolve!: (r: MatchResult) => void;
+  const done = new Promise<MatchResult>((r) => (resolve = r));
+  const scene = new FightScene(
+    { gl, quality: gl.quality, opts: {}, canvas: gl.canvas },
+    { match: opts, container, loop, onFinish: (r) => resolve(r) },
+  );
+  scene.loop = loop;
+  const prevCb = loop.getCallbacks();
+  let prev: GameScene | null = null;
+  if (router) prev = await router.adopt(scene);
+  else {
+    gl.setView(scene.scene, scene.camera);
+    gl.setGrade(scene.grade, scene.tone);
+    gl.resize(true);
+    await gl.precompile(scene.scene, scene.camera);
+    loop.setCallbacks({
+      update: (dt) => scene.update(dt),
+      render: (alpha, dt) => {
+        setBotTime(loop.simTime + alpha / 60);
+        scene.render(alpha, dt);
+        gl.render(dt);
+      },
+    });
+  }
+  loop.timeScale = 1;
+  active = scene;
+  try {
+    return await done;
+  } finally {
+    active = null;
+    if (router) router.restore(prev);
+    else loop.setCallbacks(prevCb);
+    scene.dispose();
+    loop.timeScale = 1;
+  }
+}

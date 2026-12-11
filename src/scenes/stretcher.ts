@@ -1,0 +1,619 @@
+import {
+  AdditiveBlending,
+  Box3,
+  BoxGeometry,
+  CanvasTexture,
+  Color,
+  CylinderGeometry,
+  DoubleSide,
+  Euler,
+  Group,
+  Matrix4,
+  Mesh,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
+  PlaneGeometry,
+  Quaternion,
+  SphereGeometry,
+  SRGBColorSpace,
+  TorusGeometry,
+  Vector3,
+  type BufferGeometry,
+  type Material,
+  type Object3D,
+} from 'three';
+import { clamp, ease, E, lerp, smoothstep } from '../anim/curves';
+import { MOVES } from '../anim/library';
+import type { Fighter } from '../combat/fighter';
+import { sfx } from '../combat/sfxEvents';
+import { slotOf, type PartKey } from '../combat/types';
+import type { FightScene } from './fight';
+
+const CAPTIONS = [
+  'Relax. They’re always fine.',
+  'It’s just a flesh wound. (They have no flesh.)',
+  'Nothing a little duct tape can’t fix.',
+  'Insured by Big Wrench & Sons.',
+  'Dispatching to the Repair Bay…',
+  'Warranty void. Spirit intact.',
+  'Have you tried turning them off and on again?',
+];
+const GESTURES = ['Peace', 'Thumb', 'Wave', 'Guns'] as const;
+const GLOW = (r: number, g: number, b: number): MeshBasicMaterial => new MeshBasicMaterial({ color: new Color(r, g, b), toneMapped: false });
+
+const _v = new Vector3();
+const _w = new Vector3();
+const _q = new Quaternion();
+const _q2 = new Quaternion();
+const _m = new Matrix4();
+const _box = new Box3();
+const UP = new Vector3(0, 1, 0);
+
+function radialTexture(): CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d')!;
+  const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  gr.addColorStop(0, 'rgba(255,255,255,0.95)');
+  gr.addColorStop(0.35, 'rgba(255,255,255,0.4)');
+  gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr;
+  g.fillRect(0, 0, 128, 128);
+  const t = new CanvasTexture(c);
+  t.colorSpace = SRGBColorSpace;
+  return t;
+}
+
+function signTexture(text: string): CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 128;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#04141a';
+  g.fillRect(0, 0, 512, 128);
+  g.strokeStyle = '#2ee8ff';
+  g.lineWidth = 6;
+  g.strokeRect(8, 8, 496, 112);
+  g.fillStyle = '#9ff6ff';
+  g.font = '800 62px Oxanium, system-ui, sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText(text, 256, 68);
+  const t = new CanvasTexture(c);
+  t.colorSpace = SRGBColorSpace;
+  return t;
+}
+
+interface PartSlot {
+  f: Fighter;
+  part: PartKey;
+  holder: Group;
+  from: Vector3;
+  fromQ: Quaternion;
+  slotLocal: Vector3;
+  targetQ: Quaternion;
+}
+
+/**
+ * Stretcher exit (DESIGN 8.3, the signature gag): a sleek hover stretcher with glowing pads and two drone medics glides in,
+ * lifts the loser (with all its damage, the missing parts laid alongside), then floats off toward a glowing REPAIR BAY
+ * door while the loser's remaining hand pops up into a peace sign / thumbs-up / wave / finger-guns, with a gag caption.
+ */
+export class StretcherStage {
+  done = false;
+  readonly group = new Group();
+  private readonly stretcher = new Group();
+  private readonly drones: Group[] = [];
+  private readonly tethers: Mesh[] = [];
+  private readonly door = new Group();
+  private readonly doorPanel: Mesh;
+  private readonly flames: Mesh[] = [];
+  private readonly pads: Mesh[] = [];
+  private readonly glows: Mesh[] = [];
+  private readonly rotors: Mesh[] = [];
+  private readonly beam: Mesh;
+  private readonly disposables: Array<BufferGeometry | Material | CanvasTexture> = [];
+  private loser: Fighter | null = null;
+  private winner: Fighter | null = null;
+  private slots: PartSlot[] = [];
+  private t = 0;
+  private attached = false;
+  private bodyOffset = new Vector3();
+  private slabTop = 0.13;
+  private doorSide = 1;
+  private doorPos = new Vector3();
+  private start = new Vector3();
+  private hover = new Vector3();
+  private p0 = new Vector3();
+  private headDir = new Vector3(0, 0, 1);
+  private bodyYaw = 0;
+  private rollFix = false;
+  private gestureDone = false;
+  private winkT = -1;
+  private caption = '';
+  private bodyCenter = new Vector3();
+  private bodyMinY = 0;
+  private headPart: PartSlot | null = null;
+  private blinkBase = 0;
+  private heading = 0;
+  private fadeT = 0;
+  private lastBlink = 0;
+
+  constructor(private host: FightScene) {
+    const scene = host.scene;
+    const slabMat = new MeshStandardMaterial({ color: 0x252c3a, metalness: 0.75, roughness: 0.34 });
+    const trimMat = new MeshStandardMaterial({ color: 0xdfe6ef, metalness: 0.4, roughness: 0.3 });
+    const glowA = GLOW(0.15, 0.95, 2.4);
+    const glowB = GLOW(0.4, 1.4, 2.8);
+    this.disposables.push(slabMat, trimMat, glowA, glowB);
+    const box = (w: number, h: number, d: number, m: Material, x = 0, y = 0, z = 0, parent: Object3D = this.stretcher): Mesh => {
+      const g = new BoxGeometry(w, h, d);
+      this.disposables.push(g);
+      const mesh = new Mesh(g, m);
+      mesh.position.set(x, y, z);
+      parent.add(mesh);
+      return mesh;
+    };
+    // slab, side rails, nose, headrest, glowing plus emblem
+    box(1.5, 0.08, 3.3, slabMat, 0, 0.06, 0);
+    box(0.07, 0.12, 3.3, trimMat, 0.78, 0.1, 0);
+    box(0.07, 0.12, 3.3, trimMat, -0.78, 0.1, 0);
+    box(0.04, 0.04, 3.1, glowA, 0.78, 0.17, 0);
+    box(0.04, 0.04, 3.1, glowA, -0.78, 0.17, 0);
+    const nose = box(1.2, 0.08, 0.5, slabMat, 0, 0.05, 1.8);
+    nose.rotation.x = -0.12;
+    box(1.3, 0.1, 0.5, trimMat, 0, 0.14, 1.25);
+    box(0.5, 0.012, 0.12, glowB, 0, 0.112, -1.2);
+    box(0.12, 0.012, 0.5, glowB, 0, 0.112, -1.2);
+    // hover pads (underside) and floor glow pools
+    const tex = radialTexture();
+    this.disposables.push(tex);
+    for (const [x, z] of [[0.55, 1.15], [-0.55, 1.15], [0.55, -1.15], [-0.55, -1.15]]) {
+      const pg = new CylinderGeometry(0.24, 0.28, 0.07, 18);
+      this.disposables.push(pg);
+      const pad = new Mesh(pg, glowB);
+      pad.position.set(x, -0.03, z);
+      this.stretcher.add(pad);
+      this.pads.push(pad);
+      const gg = new PlaneGeometry(1.3, 1.3);
+      this.disposables.push(gg);
+      const gm = new MeshBasicMaterial({ map: tex, color: new Color(0.2, 0.9, 2.2), transparent: true, blending: AdditiveBlending, depthWrite: false, toneMapped: false });
+      this.disposables.push(gm);
+      const glow = new Mesh(gg, gm);
+      glow.rotation.x = -Math.PI / 2;
+      glow.position.set(x, -0.5, z);
+      this.stretcher.add(glow);
+      this.glows.push(glow);
+    }
+    // thrusters at the foot end
+    for (const x of [0.36, -0.36]) {
+      const tg = new CylinderGeometry(0.1, 0.13, 0.28, 12);
+      this.disposables.push(tg);
+      const th = new Mesh(tg, trimMat);
+      th.rotation.x = Math.PI / 2;
+      th.position.set(x, 0.07, -1.72);
+      this.stretcher.add(th);
+      const fg = new CylinderGeometry(0.0, 0.09, 0.5, 10);
+      this.disposables.push(fg);
+      const fm = new MeshBasicMaterial({ color: new Color(0.5, 1.4, 2.6), transparent: true, opacity: 0.85, blending: AdditiveBlending, depthWrite: false, toneMapped: false });
+      this.disposables.push(fm);
+      const fl = new Mesh(fg, fm);
+      fl.rotation.x = -Math.PI / 2;
+      fl.position.set(x, 0.07, -2.1);
+      this.stretcher.add(fl);
+      this.flames.push(fl);
+    }
+    // beam (tractor) used during the lift
+    const bg = new CylinderGeometry(0.9, 0.9, 1, 20, 1, true);
+    this.disposables.push(bg);
+    const bm = new MeshBasicMaterial({ color: new Color(0.3, 1.0, 2.0), transparent: true, opacity: 0.0, blending: AdditiveBlending, depthWrite: false, side: DoubleSide, toneMapped: false });
+    this.disposables.push(bm);
+    this.beam = new Mesh(bg, bm);
+    this.beam.position.y = 0.5;
+    this.group.add(this.beam);
+
+    // drone medics
+    for (let i = 0; i < 2; i++) {
+      const d = new Group();
+      const bodyG = new SphereGeometry(0.2, 18, 14);
+      const bodyM = new MeshStandardMaterial({ color: 0xeef2f7, metalness: 0.25, roughness: 0.28 });
+      this.disposables.push(bodyG, bodyM);
+      d.add(new Mesh(bodyG, bodyM));
+      const eyeG = new CylinderGeometry(0.075, 0.075, 0.05, 14);
+      this.disposables.push(eyeG);
+      const eye = new Mesh(eyeG, GLOW(0.4, 1.6, 2.8));
+      eye.rotation.x = Math.PI / 2;
+      eye.position.set(0, 0.03, 0.185);
+      d.add(eye);
+      const crossM = GLOW(2.6, 0.25, 0.4);
+      this.disposables.push(crossM);
+      const c1 = new Mesh(new BoxGeometry(0.15, 0.045, 0.02), crossM);
+      const c2 = new Mesh(new BoxGeometry(0.045, 0.15, 0.02), crossM);
+      c1.position.set(0, 0.11, 0.175);
+      c2.position.copy(c1.position);
+      c1.rotation.x = c2.rotation.x = -0.5;
+      d.add(c1, c2);
+      this.disposables.push(c1.geometry, c2.geometry);
+      for (const sx of [-1, 1]) {
+        const ring = new Mesh(new TorusGeometry(0.17, 0.018, 8, 20), trimMat);
+        ring.rotation.x = Math.PI / 2;
+        ring.position.set(sx * 0.27, 0.12, 0);
+        d.add(ring);
+        this.disposables.push(ring.geometry);
+        const rg = new BoxGeometry(0.32, 0.012, 0.045);
+        this.disposables.push(rg);
+        const rotor = new Mesh(rg, slabMat);
+        rotor.position.copy(ring.position);
+        d.add(rotor);
+        this.rotors.push(rotor);
+      }
+      this.drones.push(d);
+      this.group.add(d);
+      const tg = new CylinderGeometry(0.012, 0.012, 1, 6);
+      this.disposables.push(tg);
+      const tether = new Mesh(tg, glowA);
+      this.tethers.push(tether);
+      this.group.add(tether);
+    }
+    // REPAIR BAY door (freestanding gate at the ring edge)
+    const frameM = new MeshStandardMaterial({ color: 0x1c222c, metalness: 0.8, roughness: 0.4 });
+    this.disposables.push(frameM);
+    const dbox = (w: number, h: number, d: number, m: Material, x: number, y: number, z: number): void => {
+      const g = new BoxGeometry(w, h, d);
+      this.disposables.push(g);
+      const me = new Mesh(g, m);
+      me.position.set(x, y, z);
+      this.door.add(me);
+    };
+    dbox(0.35, 3.1, 0.5, frameM, -1.5, 1.55, 0);
+    dbox(0.35, 3.1, 0.5, frameM, 1.5, 1.55, 0);
+    dbox(3.35, 0.4, 0.5, frameM, 0, 3.2, 0);
+    dbox(0.06, 2.9, 0.06, glowA, -1.3, 1.5, 0.28);
+    dbox(0.06, 2.9, 0.06, glowA, 1.3, 1.5, 0.28);
+    dbox(2.7, 0.06, 0.06, glowA, 0, 2.95, 0.28);
+    const pg = new PlaneGeometry(2.6, 2.9);
+    const pm = new MeshBasicMaterial({ color: new Color(0.1, 0.55, 0.8), transparent: true, opacity: 0.85, blending: AdditiveBlending, depthWrite: false, side: DoubleSide, toneMapped: false });
+    this.disposables.push(pg, pm);
+    this.doorPanel = new Mesh(pg, pm);
+    this.doorPanel.position.set(0, 1.5, 0.05);
+    this.door.add(this.doorPanel);
+    const st = signTexture('REPAIR BAY');
+    const sg = new PlaneGeometry(2.6, 0.65);
+    const sm = new MeshBasicMaterial({ map: st, toneMapped: false });
+    this.disposables.push(st, sg, sm);
+    const sign = new Mesh(sg, sm);
+    sign.position.set(0, 3.75, 0.0);
+    this.door.add(sign);
+    const sign2 = sign.clone();
+    sign2.rotation.y = Math.PI;
+    this.door.add(sign2);
+    this.group.add(this.stretcher, this.door);
+    // parked far below the floor: visible (so the shader programs precompile) but never in view
+    this.group.position.set(0, -80, 0);
+    scene.add(this.group);
+  }
+
+  // ---- sequence ------------------------------------------------------------------------------------------------
+
+  begin(loser: Fighter, winner: Fighter, parts: Array<{ f: Fighter; part: PartKey; holder: Group }>): void {
+    const host = this.host;
+    this.loser = loser;
+    this.winner = winner;
+    this.t = 0;
+    this.done = false;
+    this.attached = false;
+    this.gestureDone = false;
+    this.group.position.set(0, 0, 0);
+    this.stretcher.position.set(0, -80, 0);
+    host.debris.update(0);
+    const bot = loser.bot;
+    const J = bot.joints;
+    // where is the loser and which way does its head point?
+    bot.root.updateMatrixWorld(true);
+    J.pelvis.getWorldPosition(_v);
+    const head = J.head;
+    if (!loser.detached.head) head.getWorldPosition(_w);
+    else J.chest.getWorldPosition(_w);
+    this.headDir.set(_w.x - _v.x, 0, _w.z - _v.z);
+    if (this.headDir.lengthSq() < 0.01) this.headDir.set(Math.sin(loser.yaw), 0, Math.cos(loser.yaw));
+    this.headDir.normalize();
+    this.bodyYaw = Math.atan2(this.headDir.x, this.headDir.z);
+    _box.setFromObject(bot.root, true);
+    _box.getCenter(this.bodyCenter);
+    this.bodyMinY = _box.min.y;
+    // free the root from the animator so the stage can lift / carry it
+    loser.anim.manualRoot = true;
+    loser.state = 'ko';
+    loser.runner.holdInput = true;
+    host.world.apothem = 40;
+    // door on the nearer side of the ring
+    this.doorSide = this.bodyCenter.x >= 0 ? 1 : -1;
+    this.doorPos.set(this.doorSide * 8.7, 0, 0);
+    this.door.position.copy(this.doorPos);
+    this.door.rotation.y = this.doorSide > 0 ? -Math.PI / 2 : Math.PI / 2;
+    // path
+    this.start.set(this.doorSide * 8.2, 1.8, this.bodyCenter.z * 0.5 + 2.4);
+    const perp = _v.set(-this.headDir.z, 0, this.headDir.x);
+    if (perp.x * this.doorSide < 0) perp.multiplyScalar(-1);
+    // hover alongside on the side facing the door
+    this.hover.set(this.bodyCenter.x + perp.x * 1.7, 0.62, this.bodyCenter.z + perp.z * 1.7);
+    this.caption = CAPTIONS[host.arena.bots.length ? (host.world.rng.int(0, CAPTIONS.length)) : 0];
+    this.headPart = null;
+    this.slots = [];
+    // parts: collect and plan their slots on the slab
+    const offs: Record<string, [number, number]> = { armL: [0.66, 0.6], armR: [-0.66, 0.6], legL: [0.62, -0.2], legR: [-0.62, -0.2], head: [-0.58, 1.0] };
+    for (const p of parts) {
+      if (p.f !== loser) continue;
+      host.debris.remove(p.holder);
+      const slot = new Vector3();
+      const targetQ = new Quaternion();
+      const o = offs[p.part] ?? [0.6, 0];
+      if (p.part === 'head') {
+        slot.set(o[0], this.slabTop + 0.2, o[1]);
+        targetQ.setFromEuler(new Euler(0, 0.4, Math.PI / 2));
+      } else {
+        slot.set(o[0], this.slabTop + 0.1, o[1] + 0.9);
+        targetQ.setFromAxisAngle(_v.set(1, 0, 0), Math.PI / 2);
+      }
+      this.slots.push({ f: p.f, part: p.part, holder: p.holder, from: p.holder.position.clone(), fromQ: p.holder.quaternion.clone(), slotLocal: slot, targetQ });
+      if (p.part === 'head') this.headPart = this.slots[this.slots.length - 1];
+    }
+    host.hud.setPhaseVisible(false);
+    host.hud.hideCaption();
+    host.controls.setVisible(false);
+    host.cam.focus.set(this.bodyCenter.x, 0.8, this.bodyCenter.z);
+    host.cam.travel.set(this.doorSide, 0, 0);
+    sfx('sfx:hover', { gain: 0.8 });
+    sfx('sfx:ui', { kind: 'whoosh' });
+    loser.anim.rootY = 0;
+    this.blinkBase = loser.detached.head ? 0.8 : 0;
+  }
+
+  /** world transform helpers */
+  private setStretcher(x: number, y: number, z: number, yaw: number, roll = 0, pitch = 0): void {
+    const s = this.stretcher;
+    s.position.set(x, y, z);
+    s.rotation.set(pitch, yaw, roll, 'YXZ');
+  }
+
+  update(dt: number): void {
+    const L = this.loser;
+    if (!L) return;
+    this.t += dt;
+    const t = this.t;
+    const host = this.host;
+    const P = host.particles;
+    const s = this.stretcher;
+    const bot = L.bot;
+    const bob = Math.sin(t * 3.1) * 0.035;
+    // ---- A: fly in (0..1.6)
+    if (t < 1.7) {
+      const u = ease(E.out3, clamp(t / 1.6, 0, 1));
+      const x = lerp(this.start.x, this.hover.x, u);
+      const y = lerp(this.start.y, this.hover.y, u) + bob;
+      const z = lerp(this.start.z, this.hover.z, u);
+      const yaw = lerp(this.bodyYaw + (this.doorSide > 0 ? 0.9 : -0.9), this.bodyYaw, u);
+      this.setStretcher(x, y, z, yaw, Math.sin(t * 2.4) * 0.03 * (1 - u), (1 - u) * -0.12);
+    }
+    // ---- B: lift the loser, lay out the parts, slide the stretcher underneath (1.7..3.1)
+    if (t >= 1.7 && t < 3.2) {
+      const lift = smoothstep(0, 1, clamp((t - 1.7) / 0.9, 0, 1));
+      const slide = smoothstep(0, 1, clamp((t - 2.25) / 0.85, 0, 1));
+      bot.root.position.y = lift * (this.hover.y + this.slabTop + 0.04 - this.bodyMinY + 0.0) + Math.sin(t * 5) * 0.012 * lift;
+      this.fixLoserYaw(lift);
+      const k = 1 - slide;
+      this.setStretcher(
+        lerp(this.bodyCenter.x, this.hover.x, k), this.hover.y + bob * 0.5, lerp(this.bodyCenter.z, this.hover.z, k), this.bodyYaw, 0, 0,
+      );
+      // beam
+      const bmat = this.beam.material as MeshBasicMaterial;
+      bmat.opacity = 0.45 * Math.sin(clamp((t - 1.7) / 1.4, 0, 1) * Math.PI);
+      this.beam.position.set(this.bodyCenter.x, 0.45, this.bodyCenter.z);
+      this.beam.scale.set(1.0, 1.0 + lift * 0.4, 1.0);
+      if (this.fadeT <= 0) this.fadeT = 0;
+      if (Math.random() < 0.5) P.sparks(this.bodyCenter.x + (Math.random() - 0.5) * 1.2, 0.05, this.bodyCenter.z + (Math.random() - 0.5) * 1.2, 0, 1, 0, 1, 1.6, 0.4, 1.3, 2.4);
+      // the missing parts hop onto the stretcher
+      for (const sl of this.slots) {
+        const u = ease(E.io2, clamp((t - 1.9) / 1.0, 0, 1));
+        _v.copy(sl.slotLocal).applyMatrix4(_m.compose(s.position, _q.setFromEuler(s.rotation), _w.set(1, 1, 1)));
+        sl.holder.position.lerpVectors(sl.from, _v, u);
+        sl.holder.position.y += Math.sin(u * Math.PI) * 0.8;
+        _q2.setFromEuler(s.rotation).multiply(sl.targetQ);
+        sl.holder.quaternion.slerpQuaternions(sl.fromQ, _q2, u);
+      }
+    }
+    // switch to the on-the-back pose at the start of the lift
+    if (t >= 1.7 && !this.rollFix) {
+      this.rollFix = true;
+      L.anim.interrupt(0.5);
+      L.runner.start(MOVES.lying, 1);
+      L.state = 'ko';
+      sfx('sfx:ui', { kind: 'pop' });
+    }
+    if (t >= 3.2 && !this.attached) this.attach();
+    // ---- C: float off to the REPAIR BAY (3.2..8.0)
+    if (t >= 3.2) {
+      const u = clamp((t - 3.2) / 4.9, 0, 1);
+      const sp = ease(E.io2, u);
+      // path: from the ring towards the door, rising over the walls
+      const from = this.p0;
+      const tx = this.doorPos.x - this.doorSide * 0.4;
+      const x = lerp(from.x, tx, sp);
+      const z = lerp(from.z, 0, smoothstep(0, 1, clamp(u * 1.6, 0, 1)));
+      const wallLift = smoothstep(4.2, 5.8, Math.abs(x)) * 0.55;
+      const y = this.hover.y + wallLift + bob + Math.sin(t * 1.7) * 0.03;
+      // heading: head toward the door, turning smoothly
+      const heading = Math.atan2(this.doorSide, 0);
+      this.heading = this.heading + angleDiffLocal(this.heading, heading) * (1 - Math.exp(-1.5 * dt));
+      this.setStretcher(x, y, z, this.heading, Math.sin(t * 2.2) * 0.04, -0.03 + Math.sin(t * 1.3) * 0.015);
+      (this.beam.material as MeshBasicMaterial).opacity = 0;
+      // gesture and gag caption
+      if (!this.gestureDone && t > 4.1) this.doGesture();
+      if (this.winkT < 0 && this.headPart && t > 5.2) this.winkT = 0;
+      if (this.winkT >= 0) this.winkT += dt;
+      // dust of light under the pads
+      if (Math.random() < 0.25) P.sparks(s.position.x, s.position.y - 0.1, s.position.z, 0, -0.5, 0, 1, 1.2, 0.4, 1.2, 2.2);
+      // arrival: the door flares, the stretcher shrinks into it
+      if (t > 7.4) {
+        const f = clamp((t - 7.4) / 0.8, 0, 1);
+        this.group.scale.setScalar(1);
+        s.scale.setScalar(1 - f * 0.9);
+        (this.doorPanel.material as MeshBasicMaterial).color.setRGB(0.1 + f * 3, 0.55 + f * 3, 0.8 + f * 3);
+        if (f > 0.99 && !this.done) {
+          this.done = true;
+          P.confetti(this.doorPos.x, 2.4, 0, 40, 1.4, 2);
+          P.sparks(this.doorPos.x, 1.5, 0, -this.doorSide, 0.4, 0, 24, 5, 0.6, 1.4, 2.4);
+          sfx('sfx:ui', { kind: 'stinger' });
+          sfx('sfx:hover', { gain: 0 });
+        }
+      }
+    }
+    // ---- ambient motion: pads pulse, flames flicker, rotors spin, drones lead the stretcher
+    const pulse = 0.85 + 0.15 * Math.sin(t * 9);
+    for (const g of this.glows) g.scale.setScalar(pulse);
+    for (const f of this.flames) f.scale.set(1, 0.8 + 0.4 * Math.sin(t * 40 + f.position.x * 9), 1);
+    for (const r of this.rotors) r.rotation.y += dt * 38;
+    this.updateDrones(t);
+    this.updateWinner();
+  }
+
+  private fixLoserYaw(lift: number): void {
+    const bot = this.loser!.bot;
+    bot.root.rotation.y = this.loser!.yaw;
+    void lift;
+  }
+
+  private updateDrones(t: number): void {
+    const s = this.stretcher;
+    for (let i = 0; i < 2; i++) {
+      const sx = i === 0 ? -0.6 : 0.6;
+      _v.set(sx + Math.sin(t * 2.1 + i) * 0.08, 0.55 + Math.sin(t * 3.3 + i * 2) * 0.1, 2.85 + Math.sin(t * 1.7 + i) * 0.12);
+      _q.setFromEuler(s.rotation);
+      _v.applyQuaternion(_q).add(s.position);
+      this.drones[i].position.copy(_v);
+      this.drones[i].quaternion.copy(_q);
+      this.drones[i].rotateZ(Math.sin(t * 2.4 + i) * 0.12);
+      // tether to the nose corner
+      _w.set(sx * 0.7, 0.2, 2.0).applyQuaternion(_q).add(s.position);
+      const mid = this.tethers[i];
+      mid.position.copy(_v).add(_w).multiplyScalar(0.5);
+      const len = _v.distanceTo(_w);
+      mid.scale.set(1, len, 1);
+      mid.quaternion.setFromUnitVectors(UP, _w.sub(_v).normalize());
+      mid.visible = s.position.y > -10;
+    }
+  }
+
+  private updateWinner(): void {
+    const w = this.winner;
+    if (!w) return;
+    // the winner watches the stretcher go
+    w.faceYaw = Math.atan2(this.stretcher.position.x - w.x, this.stretcher.position.z - w.z);
+  }
+
+  /** the stretcher and everything on it become one rigid group */
+  private attach(): void {
+    this.attached = true;
+    const s = this.stretcher;
+    const L = this.loser!;
+    const bot = L.bot;
+    s.updateMatrixWorld(true);
+    s.attach(bot.root);
+    bot.root.updateMatrixWorld(true);
+    for (const sl of this.slots) s.attach(sl.holder);
+    this.p0.copy(s.position);
+    this.heading = this.bodyYaw;
+    // remember the body's local rest so tiny offsets ease out
+    this.bodyOffset.copy(bot.root.position);
+    // the slots snap to their exact positions
+    for (const sl of this.slots) {
+      sl.holder.position.copy(sl.slotLocal);
+      sl.holder.quaternion.copy(sl.targetQ);
+    }
+    sfx('sfx:ui', { kind: 'tick' });
+  }
+
+  private doGesture(): void {
+    const L = this.loser!;
+    this.gestureDone = true;
+    const host = this.host;
+    host.hud.caption(this.caption);
+    sfx('sfx:ui', { kind: 'pop' });
+    const g = GESTURES[host.world.rng.int(0, GESTURES.length)];
+    // a hand on the body pops up; with no arms left a loose arm on the slab does it
+    const arms = [0, 1].filter((i) => L.armPresent(i));
+    if (arms.length) {
+      const i = arms[host.world.rng.int(0, arms.length)];
+      const id = `lying${g}${i}`;
+      L.anim.interrupt(0.3);
+      L.runner.start(MOVES[id] ?? MOVES.lying, 1);
+    } else {
+      const arm = this.slots.find((sl) => sl.part === 'armL' || sl.part === 'armR');
+      if (arm) {
+        const { side } = slotOf(arm.part);
+        const hand = arm.f.bot.joints.hand[side === 'L' ? 'L' : 'R'];
+        void hand;
+        arm.f.bot.setHandPose(side === 'L' ? 'L' : 'R', g === 'Peace' ? 'peace' : g === 'Thumb' ? 'thumbsUp' : g === 'Guns' ? 'point' : 'open');
+        this.armUp = arm;
+      }
+    }
+  }
+  private armUp: PartSlot | null = null;
+
+  render(dt: number): void {
+    const L = this.loser;
+    if (!L) return;
+    const host = this.host;
+    const s = this.stretcher;
+    // keep the loser's detached head popping and blinking
+    if (this.headPart && this.attached) {
+      const h = this.headPart.holder;
+      if (this.winkT >= 0) {
+        // turn to the camera, then blink the optics
+        const u = smoothstep(0, 1, clamp(this.winkT / 0.7, 0, 1));
+        h.getWorldPosition(_v);
+        _m.lookAt(host.camera.position, _v, _w.set(0, 1, 0).applyQuaternion(_q.setFromEuler(s.rotation)));
+        _q2.setFromRotationMatrix(_m);
+        // convert to the stretcher's local frame
+        _q.setFromEuler(s.rotation).invert();
+        _q2.premultiply(_q);
+        h.quaternion.slerp(_q2, u * 0.25 + (this.winkT > 0.7 ? 0.2 : 0));
+        const ph = (this.winkT - 0.7) % 1.2;
+        const closed = this.winkT > 0.8 && ph > 0 && ph < 0.14;
+        if (closed !== (this.lastBlink === 1)) {
+          this.lastBlink = closed ? 1 : 0;
+          L.bot.setPartDamage('head', 'C', closed ? 1 : this.blinkBase);
+        }
+      }
+    }
+    if (this.armUp) {
+      const h = this.armUp.holder;
+      _q.setFromAxisAngle(_v.set(1, 0, 0), -Math.PI / 2 + 0.2);
+      h.quaternion.slerp(_q.multiply(this.armUp.targetQ), 0.04);
+      h.quaternion.slerp(_q2.setFromAxisAngle(_v.set(0, 0, 1), 0), 0);
+    }
+    // camera tracks the stretcher
+    this.host.cam.focus.set(s.position.x, 0.8 + (this.attached ? 0 : 0), s.position.z);
+    const sp = this.attached ? Math.abs(this.p0.x - s.position.x) : 0;
+    void sp;
+    host.cam.travel.set(this.doorSide, 0, 0);
+    void dt;
+  }
+
+  end(): void {
+    /* nothing: the match finishes right after */
+  }
+
+  dispose(): void {
+    for (const d of this.disposables) d.dispose();
+    this.disposables.length = 0;
+    this.group.removeFromParent();
+  }
+}
+
+function angleDiffLocal(a: number, b: number): number {
+  let d = (b - a) % (Math.PI * 2);
+  if (d > Math.PI) d -= Math.PI * 2;
+  if (d < -Math.PI) d += Math.PI * 2;
+  return d;
+}

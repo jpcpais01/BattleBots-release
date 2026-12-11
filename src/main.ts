@@ -51,6 +51,7 @@ async function boot(): Promise<void> {
       gl.render(dt);
     },
   });
+  router.loop = loop;
   const api = installBB(router, gl, loop);
   window.__bb = api;
 

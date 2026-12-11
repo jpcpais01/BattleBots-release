@@ -3,6 +3,9 @@ import type { GameLoop } from '../core/loop';
 import type { Slot, Side } from '../bots/data/types';
 import type { GameRenderer } from '../render/renderer';
 import type { SceneRouter } from '../scenes/router';
+import { startMatch, type MatchOptions, type MatchResult } from '../combat/match';
+import type { FightScene } from '../scenes/fight';
+import { parseBuild } from '../bots/data/parts';
 import { SCENE_NAMES } from '../scenes/router';
 
 /** Test hooks for automated review (DESIGN §13). Exposed as window.__bb. */
@@ -24,6 +27,21 @@ export interface BBApi {
   frames(n: number): Promise<void>;
   /** current scene object (dev / tests) */
   scene(): unknown;
+  /**
+   * Start a complete match (intro .. stretcher) between two build specs (maker id, "slot:maker,..." or JSON). Resolves with the result.
+   * `autoplay` hands the player's bot to the AI; `seed` makes it deterministic.
+   */
+  quickMatch(playerBuild?: string, enemyBuild?: string, opts?: Partial<Omit<MatchOptions, 'player' | 'enemy'>>): Promise<MatchResult>;
+  /** drive the player's fighter with the AI */
+  setAutoPlay(on: boolean): void;
+  /** tear a part off a fighter in the running fight: forceDetach(1, 'armL') */
+  forceDetach(fighter: 0 | 1, part: string): void;
+  /** dev: raw damage to a part of a fighter in the running fight */
+  damage(fighter: 0 | 1, part: string, amount: number): void;
+  /** jump to a stage of the match flow */
+  skipTo(stage: 'fight' | 'victory' | 'stretcher'): void;
+  /** the last finished match result (dev) */
+  lastResult: MatchResult | null;
   /** advance exactly n fixed sim steps then render (deterministic capture; pair with setTimeScale(0)) */
   step(n?: number): void;
   [k: string]: unknown;
@@ -77,6 +95,42 @@ export function installBB(router: SceneRouter, gl: GameRenderer, loop: GameLoop)
     },
     setTimeScale(x) {
       loop.timeScale = x;
+      (router.current as Partial<FightScene> | null)?.setUserTimeScale?.(x);
+    },
+    lastResult: null,
+    async quickMatch(playerBuild = 'kodiak', enemyBuild = 'zephyr', opts = {}) {
+      api.ready = false;
+      const container = document.getElementById('app')!;
+      const p = startMatch(
+        { gl, loop, container, router },
+        {
+          player: parseBuild(playerBuild, 'kodiak'),
+          enemy: parseBuild(enemyBuild, 'zephyr'),
+          playerName: 'PLAYER',
+          enemyName: 'RIVAL',
+          difficulty: 3,
+          theme: 'rustbelt',
+          ...opts,
+        },
+      );
+      void api.frames(3).then(() => (api.ready = true));
+      const r = await p;
+      api.lastResult = r;
+      return r;
+    },
+    setAutoPlay(on) {
+      (router.current as Partial<FightScene> | null)?.setPlayerAuto?.(on);
+    },
+    forceDetach(fighter, part) {
+      (router.current as Partial<FightScene> | null)?.forceDetach?.(fighter, part as never);
+    },
+    damage(fighter, part, amount) {
+      (router.current as Partial<FightScene> | null)?.debugDamage?.(fighter, part as never, amount);
+    },
+    skipTo(stage) {
+      const cur = router.current as Partial<FightScene> | null;
+      if (stage === 'fight') cur?.skipIntro?.();
+      else cur?.skipTo?.(stage);
     },
     setQuality(tier) {
       gl.setTier(tier);

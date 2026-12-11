@@ -1,0 +1,755 @@
+import { PerspectiveCamera, Vector3, type Group, type Scene } from 'three';
+import { clamp, lerp, smoothstep } from '../anim/curves';
+import { MOVES } from '../anim/library';
+import type { BotBuild } from '../bots/data/types';
+import { AIController } from '../combat/ai';
+import { Fighter } from '../combat/fighter';
+import { PlayerControls } from '../combat/input';
+import type { MatchOptions, MatchResult } from '../combat/match';
+import { sfx } from '../combat/sfxEvents';
+import { TUNE, DIFFICULTY } from '../combat/tuning';
+import type { HitEvent, LossMethod, PartKey } from '../combat/types';
+import { slotOf } from '../combat/types';
+import { World } from '../combat/world';
+import { FightHud } from '../combat/hud/hud';
+import { haptics } from '../core/haptics';
+import { Rng } from '../core/rng';
+import type { GameLoop } from '../core/loop';
+import { DebrisField } from '../fx/debris';
+import { Particles } from '../fx/particles';
+import { FightCamera } from '../render/fightCamera';
+import type { GameRenderer } from '../render/renderer';
+import { ArenaScene } from './arena';
+import { StretcherStage } from './stretcher';
+import type { GameScene, SceneContext } from './types';
+import { VictoryStage } from './victory';
+
+export type Phase = 'intro' | 'countdown' | 'fight' | 'ko' | 'victory' | 'stretcher' | 'done';
+
+export interface FightInit {
+  match?: MatchOptions;
+  container?: HTMLElement;
+  loop?: GameLoop;
+  onFinish?: (r: MatchResult) => void;
+}
+
+const START_X = 1.55;
+const _v = new Vector3();
+const _w = new Vector3();
+
+/**
+ * The fight scene: composes the arena, two fighters, the combat world, AI, controls, HUD, camera, particles and the
+ * victory / stretcher stages, and runs the match flow of DESIGN 7.6 (intro, 3-2-1-FIGHT, fight, KO slow-mo, victory,
+ * stretcher, result). It is a normal GameScene so the router (or startMatch) can drive it.
+ */
+export class FightScene implements GameScene {
+  readonly id = 'fight';
+  readonly arena: ArenaScene;
+  readonly scene: Scene;
+  readonly camera: PerspectiveCamera;
+  readonly grade;
+  readonly tone: 'agx' | 'aces';
+  readonly world: World;
+  readonly fighters: [Fighter, Fighter];
+  readonly ai: [AIController | null, AIController | null] = [null, null];
+  readonly particles: Particles;
+  readonly cam: FightCamera;
+  readonly hud: FightHud;
+  readonly controls: PlayerControls;
+  readonly victory: VictoryStage;
+  readonly stretcher: StretcherStage;
+  readonly debris: DebrisField;
+  readonly names: [string, string];
+  phase: Phase = 'intro';
+  phaseT = 0;
+  simT = 0;
+  loop: GameLoop | null;
+  userTimeScale = 1;
+  onFinish: ((r: MatchResult) => void) | null;
+  result: MatchResult | null = null;
+  autoplay: boolean;
+  difficulty: number;
+  seed: number;
+  readonly root: HTMLElement;
+  private ownsRoot: boolean;
+  private rng: Rng;
+  private fxRng: Rng;
+  private gl: GameRenderer;
+  private slowT = 0;
+  private slowScale = 1;
+  private koTarget = 1;
+  private jitterT = 0;
+  private jitterAmp = 0;
+  private jitterIdx = 1;
+  private countN = 4;
+  private excite = 0;
+  private stumps: Array<{ f: Fighter; part: PartKey; t: number }> = [];
+  private lostParts: Array<{ f: Fighter; part: PartKey; holder: Group }> = [];
+  private detachedByPlayer = 0;
+  private finished = false;
+  private reactorFlicker = 0;
+  private playerIdx = 0;
+  private disposed = false;
+
+  constructor(ctx: SceneContext, init: FightInit = {}) {
+    const mo = init.match;
+    const o = { ...ctx.opts };
+    if (mo) {
+      o.a = JSON.stringify(mo.player);
+      o.b = JSON.stringify(mo.enemy);
+      o.theme = mo.theme;
+    }
+    this.seed = mo?.seed ?? Number(o.seed ?? 1);
+    this.difficulty = clamp(Math.round(mo?.difficulty ?? Number(o.difficulty ?? 3)), 1, 5);
+    this.autoplay = mo?.autoplay ?? (o.autoplay === '1' || o.autoplay === 'true');
+    this.names = [mo?.playerName ?? 'PLAYER', mo?.enemyName ?? 'CHALLENGER'];
+    this.gl = ctx.gl;
+    this.loop = init.loop ?? ctx.loop ?? null;
+    this.onFinish = init.onFinish ?? null;
+    this.arena = new ArenaScene({ ...ctx, opts: o });
+    this.scene = this.arena.scene;
+    this.camera = this.arena.camera;
+    this.grade = this.arena.grade;
+    this.tone = this.arena.tone;
+    this.rng = new Rng(this.seed * 7919 + 13);
+    this.fxRng = this.rng.fork('fx');
+    this.debris = this.arena.debris;
+    this.debris.apothem = TUNE.ringApothem;
+    this.debris.onImpact = (x, y, z, s) => this.onDebrisImpact(x, y, z, s);
+
+    // ---- fighters ----------------------------------------------------------------------------
+    const [ba, bb] = this.arena.bots;
+    const fa = new Fighter(0, ba, this.arena.builds[0], this.names[0], 'R', this.rng.fork('a'));
+    const fb = new Fighter(1, bb, this.arena.builds[1], this.names[1], 'L', this.rng.fork('b'));
+    this.fighters = [fa, fb];
+    this.world = new World(fa, fb, this.rng.fork('w'));
+    this.world.parent = this.scene;
+    fa.reset(-START_X * 2.3, 0, Math.PI / 2);
+    fb.reset(START_X * 2.3, 0, -Math.PI / 2);
+    for (const f of this.fighters) {
+      f.locked = true;
+      f.fightLive = false;
+      f.walkTo = null;
+    }
+    fb.dmgMul = DIFFICULTY.dmgMul[this.difficulty - 1];
+    this.ai[1] = new AIController(fb, this.difficulty, this.rng.fork('ai1'));
+    if (this.autoplay) this.ai[0] = new AIController(fa, clamp(this.difficulty + 0, 1, 5), this.rng.fork('ai0'));
+    this.world.sink = {
+      hit: (e, a, d) => this.onHit(e, a, d),
+      detach: (d, p, h, vx, vy, vz, force) => this.onDetach(d, p, h, vx, vy, vz, force),
+      fall: (f, force) => this.onFall(f, force),
+      ko: (l, w, m) => this.onKO(l, w, m),
+      reactor: (f) => this.onReactor(f),
+      beep: (f, rate) => sfx('sfx:beep', { rate, fighter: f.idx }),
+      explosion: (f, x, y, z) => this.onExplosion(f, x, y, z),
+      cue: (f, c) => this.onCue(f, c),
+      evade: (f, a) => this.onEvade(f, a),
+      wall: (f, s, x, z) => this.onWall(f, s, x, z),
+      callout: (t, k, f) => this.hud.callout(t, k, f.idx === this.playerIdx),
+      step: (f, foot, heavy) => this.onStep(f, foot, heavy),
+      parry: (d) => {
+        sfx('sfx:block', { fighter: d.idx, force: 1, parry: true });
+        this.particles.arcs(d.anim.look.x, 1.3, d.z, 6, 2);
+      },
+      zap: (d) => this.particles.arcs(d.x, 1.3, d.z, 10, 3.5),
+    };
+
+    // ---- presentation -------------------------------------------------------------------------
+    this.particles = new Particles(this.arena.theme.id === 'neon' ? 1100 : 1000, 0.02);
+    this.scene.add(this.particles.mesh);
+    this.cam = new FightCamera(this.camera);
+    const host = init.container ?? ctx.canvas.parentElement ?? document.body;
+    this.ownsRoot = true;
+    this.root = document.createElement('div');
+    this.root.className = 'bb-fight';
+    this.root.dataset.bb = 'fight-root';
+    host.appendChild(this.root);
+    this.hud = new FightHud(this.root, this.fighters, this.names, this.playerIdx, this.camera);
+    this.controls = new PlayerControls(this.root, fa.input, this.hud);
+    this.controls.bind(fa);
+    this.controls.enabled = !this.autoplay;
+    this.victory = new VictoryStage(this);
+    this.stretcher = new StretcherStage(this);
+    this.cam.a.set(fa.x, 0, fa.z);
+    this.cam.b.set(fb.x, 0, fb.z);
+    this.cam.setMode('intro', true);
+    this.cam.aspect = ctx.gl.size.width / Math.max(1, ctx.gl.size.height);
+    this.cam.snap();
+    this.hud.setPhaseVisible(false);
+    this.hud.showVS(this.names, this.fighters.map((f) => f.dominantMaker()) as [never, never]);
+    sfx('sfx:crowd', { kind: 'chant', intensity: 0.6 });
+    this.arena.fitCamera();
+  }
+
+  // ---- GameScene -------------------------------------------------------------------------------------
+
+  setUserTimeScale(x: number): void {
+    this.userTimeScale = x;
+    if (this.loop) this.loop.timeScale = x;
+  }
+
+  update(dt: number): void {
+    if (this.disposed) return;
+    this.simT += dt;
+    this.phaseT += dt;
+    this.controls.poll();
+    this.stepPhase(dt);
+    if (this.phase === 'fight' || this.phase === 'ko') {
+      if (this.ai[0]) this.ai[0].update(dt);
+      if (this.ai[1]) this.ai[1].update(dt);
+    }
+    this.world.update(dt);
+    this.debris.update(dt);
+    if (this.phase === 'victory') this.victory.update(dt);
+    if (this.phase === 'stretcher') this.stretcher.update(dt);
+    this.excite = Math.max(0, this.excite - dt * 0.35);
+  }
+
+  render(alpha: number, frameDt: number): void {
+    if (this.disposed) return;
+    this.arena.fitCamera();
+    this.cam.aspect = this.camera.aspect;
+    for (const f of this.fighters) if (!f.anim.manualRoot) f.anim.applyRender(alpha);
+    else f.anim.applyRender(alpha);
+    // victim jitter while the sim is frozen on an impact
+    if (this.jitterT > 0) {
+      this.jitterT -= frameDt;
+      const v = this.fighters[this.jitterIdx];
+      const k = this.jitterAmp * clamp(this.jitterT * 10, 0, 1);
+      v.bot.root.position.x += (this.fxRng.next() - 0.5) * 2 * k;
+      v.bot.root.position.z += (this.fxRng.next() - 0.5) * 2 * k;
+    }
+    this.arena.tickEnv(frameDt, 0.25 + 0.55 * clamp(this.excite, 0, 1) + (this.phase === 'victory' ? 0.5 : 0));
+    this.particles.setTime(this.simT + alpha / 60);
+    this.damageFx(frameDt);
+    // camera
+    const [fa, fb] = this.fighters;
+    this.cam.a.set(fa.bot.root.position.x, 0, fa.bot.root.position.z);
+    this.cam.b.set(fb.bot.root.position.x, 0, fb.bot.root.position.z);
+    if (this.phase === 'ko') {
+      const l = this.fighters[this.koTarget];
+      this.cam.focus.set(l.bot.root.position.x, 1, l.bot.root.position.z);
+    }
+    if (this.phase === 'victory') this.victory.render(frameDt);
+    if (this.phase === 'stretcher') this.stretcher.render(frameDt);
+    this.controls.camAz = this.cam.azimuth;
+    const pf = this.fighters[this.playerIdx];
+    this.controls.sync(pf.energy / pf.energyMax, pf.energy >= 50 && pf.specialCd <= 0 && pf.specialId() !== null);
+    this.cam.update(frameDt);
+    this.particles.flush();
+    this.hud.update(frameDt, this.world, this.phase);
+    this.applyTimeScale(frameDt);
+  }
+
+  // ---- match flow ------------------------------------------------------------------------------------
+
+  private setPhase(p: Phase): void {
+    this.phase = p;
+    this.phaseT = 0;
+  }
+
+  private stepPhase(dt: number): void {
+    const [fa, fb] = this.fighters;
+    switch (this.phase) {
+      case 'intro': {
+        if (this.phaseT < dt * 1.5) {
+          fa.walkTo = { x: -START_X, z: 0, speed: 0.78 };
+          fb.walkTo = { x: START_X, z: 0, speed: 0.78 };
+          sfx('sfx:bell', { kind: 'start' });
+          sfx('sfx:ui', { kind: 'whoosh' });
+        }
+        if (this.phaseT > 3.1) {
+          this.hud.hideVS();
+          this.setPhase('countdown');
+          this.cam.setMode('fight');
+          this.hud.setPhaseVisible(true);
+          this.countN = 4;
+        }
+        break;
+      }
+      case 'countdown': {
+        const n = 3 - Math.floor(this.phaseT / 0.75);
+        if (n !== this.countN && n >= 1) {
+          this.countN = n;
+          this.hud.countdown(String(n));
+          sfx('sfx:countdown', { n });
+          haptics.play('light', 0.6);
+        }
+        if (this.phaseT >= 2.25 && this.countN !== 0) {
+          this.countN = 0;
+          this.hud.countdown('FIGHT!');
+          sfx('sfx:countdown', { n: 0 });
+          sfx('sfx:crowd', { kind: 'roar', intensity: 0.9 });
+          haptics.play('heavy', 1);
+          this.beginFight();
+        }
+        if (this.phaseT > 3.0) this.setPhase('fight');
+        break;
+      }
+      case 'fight':
+        break;
+      case 'ko': {
+        // slow-mo handled in applyTimeScale; go to the victory scene once the fall has played out
+        const need = this.world.outcome?.method === 'DECISION' ? 1.2 : 1.35;
+        if (this.phaseT > need) this.beginVictory();
+        break;
+      }
+      case 'victory':
+        if (this.phaseT > 5.2) this.beginStretcher();
+        break;
+      case 'stretcher':
+        if (this.stretcher.done) this.finish();
+        break;
+      default:
+        break;
+    }
+  }
+
+  private beginFight(): void {
+    for (const f of this.fighters) {
+      f.locked = false;
+      f.walkTo = null;
+      f.faceYaw = NaN;
+    }
+    this.world.setLive(true);
+    this.world.time = 0;
+    this.ai[1]?.setDifficulty(this.difficulty);
+  }
+
+  skipIntro(): void {
+    if (this.phase === 'intro' || this.phase === 'countdown') {
+      this.hud.hideVS();
+      this.hud.setPhaseVisible(true);
+      for (const [i, f] of this.fighters.entries()) f.reset(i === 0 ? -START_X : START_X, 0, i === 0 ? Math.PI / 2 : -Math.PI / 2);
+      this.cam.setMode('fight', true);
+      this.beginFight();
+      this.setPhase('fight');
+    }
+  }
+
+  private beginVictory(): void {
+    const o = this.world.outcome!;
+    this.setPhase('victory');
+    this.victory.begin(this.fighters[o.winner], this.fighters[o.loser], o.winner === this.playerIdx);
+    this.cam.setMode('victory');
+    sfx('sfx:confetti', {});
+    sfx('sfx:crowd', { kind: o.winner === this.playerIdx ? 'cheer' : 'boo', intensity: 1 });
+    this.hud.setPhaseVisible(false);
+  }
+
+  private beginStretcher(): void {
+    const o = this.world.outcome!;
+    this.victory.end();
+    this.setPhase('stretcher');
+    this.hud.hideResultCard();
+    this.stretcher.begin(this.fighters[o.loser], this.fighters[o.winner], this.lostParts.filter((p) => p.f.idx === o.loser));
+    this.cam.setMode('stretcher');
+  }
+
+  /** dev: jump straight to a stage */
+  skipTo(stage: 'victory' | 'stretcher'): void {
+    if (this.phase === 'intro' || this.phase === 'countdown') this.skipIntro();
+    if (!this.world.over) {
+      // end the match with the opponent knocked out (core collapse) so the stage has something to show
+      this.world.f[1].hp.core = 0;
+      this.world.forceKO(1, 'CORE_COLLAPSE');
+    }
+    if (this.phase === 'fight' || this.phase === 'ko') {
+      this.fighters.forEach((f) => f.runner.holdInput = true);
+      // fast-forward the fall animation
+      for (let i = 0; i < 90; i++) this.world.update(1 / 60);
+      this.beginVictory();
+    }
+    if (stage === 'stretcher' && this.phase === 'victory') {
+      this.victory.update(0.5);
+      this.beginStretcher();
+    }
+  }
+
+  private finish(): void {
+    if (this.finished) return;
+    this.finished = true;
+    this.setPhase('done');
+    const o = this.world.outcome!;
+    const p = this.fighters[this.playerIdx];
+    const e = this.fighters[1 - this.playerIdx];
+    this.result = {
+      winner: o.winner === this.playerIdx ? 'player' : 'enemy',
+      method: o.method,
+      time: +o.time.toFixed(2),
+      detachedByPlayer: this.detachedByPlayer,
+      damageDealt: Math.round(p.damageDealt),
+      damageTaken: Math.round(e.damageDealt),
+    };
+    this.onFinish?.(this.result);
+  }
+
+  // ---- time scale (slow-mo) --------------------------------------------------------------------------
+
+  /** request slow motion: `scale` for `t` real seconds (does not stack: strongest wins) */
+  slowmo(scale: number, t: number): void {
+    if (scale < this.slowScale || this.slowT <= 0) this.slowScale = scale;
+    this.slowT = Math.max(this.slowT, t);
+  }
+
+  private applyTimeScale(frameDt: number): void {
+    const loop = this.loop;
+    if (!loop) return;
+    let f = 1;
+    if (this.slowT > 0) {
+      this.slowT -= frameDt;
+      // ease back out over the last 0.35 s
+      const r = clamp(this.slowT / 0.35, 0, 1);
+      f = lerp(1, this.slowScale, smoothstep(0, 1, r));
+      if (this.slowT <= 0) this.slowScale = 1;
+    }
+    if (this.phase === 'ko') {
+      const u = clamp((this.phaseT - 0.2) / 1.1, 0, 1);
+      f = Math.min(f, lerp(0.2, 1, smoothstep(0, 1, u)));
+    }
+    loop.timeScale = this.userTimeScale * f;
+  }
+
+  // ---- combat presentation ---------------------------------------------------------------------------
+
+  private onHit(e: HitEvent, a: Fighter, d: Fighter): void {
+    const P = this.particles;
+    const force = e.force;
+    const mine = a.idx === this.playerIdx || d.idx === this.playerIdx;
+    this.excite = Math.min(1.2, this.excite + 0.25 + force * 0.3);
+    if (e.parried) {
+      P.impactFlash(e.x, e.y, e.z, 0.9, 0.7, 1.3, 2.0);
+      P.sparks(e.x, e.y, e.z, -e.dx, 0.3, -e.dz, 14, 4.5, 0.6, 1.2, 2.2);
+      this.cam.addTrauma(0.35);
+      this.requestHitStop(120);
+      haptics.play('heavy', 1);
+      return;
+    }
+    if (e.blocked) {
+      P.impactFlash(e.x, e.y, e.z, 0.35 + force * 0.25, 0.9, 1.1, 1.6);
+      P.sparks(e.x, e.y, e.z, -e.dx, 0.2, -e.dz, 6 + ((force * 8) | 0), 3.2, 0.9, 1.0, 1.4);
+      this.cam.addTrauma(0.1 + force * 0.12);
+      this.requestHitStop(30 + force * 30);
+      sfx('sfx:block', { fighter: d.idx, force, parry: false });
+      sfx('sfx:impact', { force: force * 0.6, material: 'block', part: e.part, x: e.x, y: e.y, z: e.z, crit: false, fighter: d.idx });
+      if (mine) haptics.play('light', force);
+      return;
+    }
+    // clean hit: flash, sparks, chips, shake, hit-stop, haptics
+    const big = force >= 0.85;
+    P.impactFlash(e.x, e.y, e.z, 0.5 + force * 0.55 + (e.crit ? 0.35 : 0), e.crit ? 1.8 : 1.5, e.crit ? 1.3 : 1.15, e.crit ? 0.4 : 0.7);
+    P.sparks(e.x, e.y, e.z, e.dx, 0.35 + e.dy, e.dz, 8 + ((force * 14) | 0), 3.4 + force * 3.2);
+    if (force > 0.55) P.chips(e.x, e.y, e.z, 2 + ((force * 4) | 0), 2.2 + force * 2);
+    if (e.part === 'chest' || e.part === 'core') P.smoke(e.x, e.y, e.z, 1 + (force > 0.8 ? 2 : 0), 0.25, 0.8, 0.5, 0.25);
+    this.cam.addTrauma(0.14 + force * 0.34 + (e.crit ? 0.15 : 0));
+    if (big) this.cam.hitPunch(force, e.dx);
+    this.requestHitStop(TUNE.hitStopBase + TUNE.hitStopForce * force + (e.crit ? 25 : 0));
+    this.jitterT = (TUNE.hitStopBase + TUNE.hitStopForce * force) / 1000;
+    this.jitterAmp = 0.012 + 0.016 * force;
+    this.jitterIdx = d.idx;
+    this.gl.post.pulseChroma(0.3 + force * 0.5);
+    if (e.damage > 0) this.hud.damageNumber(e.x, e.y, e.z, e.damage, e.crit, d.idx === this.playerIdx);
+    const mat = e.part === 'head' ? 'head' : e.part === 'core' ? 'core' : e.part.startsWith('arm') || e.part.startsWith('leg') ? 'limb' : 'armor';
+    sfx('sfx:impact', { force, material: mat, part: e.part, x: e.x, y: e.y, z: e.z, crit: e.crit, fighter: d.idx });
+    sfx('sfx:crowd', { kind: big ? 'roar' : 'cheer', intensity: clamp(force, 0.2, 1) });
+    if (mine) haptics.play(big ? 'heavy' : force > 0.5 ? 'medium' : 'light', force);
+    if (e.knockdown) {
+      this.slowmo(0.5, 0.35);
+      this.cam.addTrauma(0.3);
+    }
+    if (a.comboCount >= 3) this.hud.combo(a.comboCount, a.idx === this.playerIdx);
+  }
+
+  private requestHitStop(ms: number): void {
+    if (this.world.over && this.phase === 'fight') ms += 80;
+    this.loop?.hitStop(ms);
+  }
+
+  private onDetach(d: Fighter, part: PartKey, holder: Group, vx: number, vy: number, vz: number, force: number): void {
+    this.debris.add(holder, { vel: _v.set(vx, vy, vz), spin: _w.set(this.fxRng.range(-9, 9), this.fxRng.range(-6, 6), this.fxRng.range(-9, 9)) });
+    this.lostParts.push({ f: d, part, holder });
+    if (d.opp.idx === this.playerIdx) this.detachedByPlayer++;
+    // sparks + oil fountain from the stump, camera punch-in and a slice of slow motion
+    const { slot, side } = slotOf(part);
+    const J = d.bot.joints;
+    const joint = slot === 'head' ? J.neck : slot === 'arms' ? J.upperArm[side === 'L' ? 'L' : 'R'] : J.thigh[side === 'L' ? 'L' : 'R'];
+    joint.getWorldPosition(_v);
+    this.particles.sparks(_v.x, _v.y, _v.z, 0, 1, 0, 26, 5.5);
+    this.particles.oil(_v.x, _v.y, _v.z, 0, 0.6, 0, 18);
+    this.particles.impactFlash(_v.x, _v.y, _v.z, 1.1);
+    this.particles.smoke(_v.x, _v.y, _v.z, 3, 0.3, 1.4, 0.8, 0.2);
+    this.stumps.push({ f: d, part, t: 6 });
+    this.cam.addTrauma(0.6);
+    this.cam.hitPunch(1.2, 0);
+    this.requestHitStop(180);
+    this.slowmo(0.28, 0.75);
+    this.excite = 1.2;
+    sfx('sfx:detach', { part, fighter: d.idx, force });
+    sfx('sfx:crowd', { kind: 'gasp', intensity: 1 });
+    if (d.idx === this.playerIdx || d.opp.idx === this.playerIdx) haptics.play('warning', 1);
+    this.gl.post.pulseChroma(1);
+  }
+
+  private onFall(f: Fighter, force: number): void {
+    this.particles.dust(f.x, f.z, 8, 0.5, 1.2);
+    this.cam.addTrauma(0.25 + force * 0.15);
+    sfx('sfx:fall', { fighter: f.idx, force });
+  }
+
+  private onKO(l: Fighter, w: Fighter, m: LossMethod): void {
+    this.koTarget = l.idx;
+    this.cam.koSide = this.fxRng.sign();
+    sfx('sfx:ko', { fighter: l.idx, method: m });
+    sfx('sfx:bell', { kind: 'end' });
+    haptics.play(w.idx === this.playerIdx ? 'success' : 'warning', 1);
+    this.excite = 1.2;
+    this.hud.setPhaseVisible(true);
+    this.setPhase('ko');
+    this.cam.setMode('ko');
+    this.cam.addTrauma(0.5);
+    if (m !== 'DECISION') {
+      this.requestHitStop(240);
+      this.particles.dust(l.x, l.z, 12, 0.6, 1.4);
+    }
+    this.slowmo(0.2, 0.6);
+    if (m === 'DECISION') l.enterKO(true);
+  }
+
+  private onReactor(f: Fighter): void {
+    this.reactorFlicker = 1.6;
+    this.slowmo(0.55, 0.5);
+    this.cam.addTrauma(0.35);
+    sfx('sfx:spark', { intensity: 1, x: f.x, y: 1.3, z: f.z });
+    f.input.block = false;
+  }
+
+  private onExplosion(f: Fighter, x: number, y: number, z: number): void {
+    this.particles.explosion(x, y, z, 1.25);
+    this.cam.addTrauma(1);
+    this.cam.hitPunch(1.5, 1);
+    this.requestHitStop(260);
+    this.slowmo(0.2, 0.9);
+    this.gl.post.pulseChroma(1);
+    this.excite = 1.3;
+    sfx('sfx:explosion', { size: 1.4, x, y, z });
+    sfx('sfx:crowd', { kind: 'gasp', intensity: 1 });
+    haptics.play('heavy', 1.5);
+    f.bot.hitPart('chest', 'C', 1, _v.set(x, y, z));
+    f.bot.setPartDamage('chest', 'C', 1);
+  }
+
+  private onEvade(f: Fighter, a: Fighter): void {
+    void a;
+    this.slowmo(0.5, 0.22);
+    this.hud.callout('DODGE!', 'info', f.idx === this.playerIdx);
+    f.energy = Math.min(f.energyMax, f.energy + 8);
+    sfx('sfx:whoosh', { speed: 1.2, fighter: f.idx, x: f.x, y: 1.2, z: f.z });
+    this.particles.dust(f.x, f.z, 3, 0.3, 0.7);
+  }
+
+  private onWall(f: Fighter, speed: number, x: number, z: number): void {
+    this.particles.sparks(x, 1.0, z, -x * 0.1, 0.4, -z * 0.1, 10, 3);
+    this.cam.addTrauma(clamp(speed * 0.06, 0.1, 0.4));
+    sfx('sfx:impact', { force: clamp(speed / 6, 0.2, 1), material: 'metal', part: 'wall', x, y: 1, z, crit: false, fighter: f.idx });
+    this.excite = Math.min(1.2, this.excite + 0.2);
+  }
+
+  private onStep(f: Fighter, foot: number, heavy: number): void {
+    void foot;
+    sfx('sfx:step', { mass: f.massN, fighter: f.idx, x: f.x, z: f.z });
+    if (heavy > 0.6 && this.phase !== 'stretcher') {
+      const s = f.anim.signOf(foot);
+      const sy = Math.sin(f.yaw);
+      const cy = Math.cos(f.yaw);
+      this.particles.dust(f.x + s * cy * 0.2, f.z - s * sy * 0.2, 1, 0.22, 0.5);
+    }
+    if (f.massN > 0.55) this.cam.addTrauma(0.03 * f.massN);
+  }
+
+  private onCue(f: Fighter, c: { type: string; arg?: number; name?: string }): void {
+    switch (c.type) {
+      case 'whoosh':
+        sfx('sfx:whoosh', { speed: c.arg ?? 1, fighter: f.idx, x: f.x, y: 1.3, z: f.z });
+        break;
+      case 'servo':
+        sfx('sfx:servo', { intensity: c.arg ?? 0.5, fighter: f.idx });
+        break;
+      case 'stomp':
+        sfx('sfx:step', { mass: Math.min(1, f.massN + 0.4), fighter: f.idx, x: f.x, z: f.z });
+        this.particles.dust(f.x, f.z, 5, 0.4, 1);
+        this.cam.addTrauma(0.1);
+        break;
+      case 'spark':
+        sfx('sfx:spark', { intensity: c.arg ?? 0.5, x: f.x, y: 1.3, z: f.z });
+        break;
+      case 'fx':
+        this.specialFx(f, c.name ?? '');
+        break;
+      default:
+        break;
+    }
+  }
+
+  /** muzzle / thruster / charge effects for the six fist specials */
+  private specialFx(f: Fighter, name: string): void {
+    const fx = Math.sin(f.yaw);
+    const fz = Math.cos(f.yaw);
+    f.bot.joints.chest.getWorldPosition(_v);
+    sfx('sfx:special', { id: name, fighter: f.idx, stage: 'fire' });
+    switch (name) {
+      case 'jet':
+        this.particles.jet(_v.x + fx * 0.3, _v.y - 0.1, _v.z + fz * 0.3, -fx, 0.1, -fz, 14, 5);
+        break;
+      case 'tesla':
+        this.particles.arcs(_v.x + fx * 0.5, _v.y, _v.z + fz * 0.5, 14, 3.5);
+        break;
+      case 'buzz':
+      case 'buzzsaw':
+        this.particles.sparks(_v.x + fx * 0.6, _v.y, _v.z + fz * 0.6, fx, 0.3, fz, 10, 4);
+        break;
+      case 'piston':
+        this.particles.smoke(_v.x + fx * 0.3, _v.y, _v.z + fz * 0.3, 3, 0.3, 0.9, 0.2, 0.5);
+        break;
+      case 'shield':
+        this.particles.arcs(_v.x + fx * 0.6, _v.y, _v.z + fz * 0.6, 6, 2);
+        break;
+      default:
+        break;
+    }
+    this.cam.addTrauma(0.12);
+  }
+
+  private onDebrisImpact(x: number, y: number, z: number, speed: number): void {
+    this.particles.sparks(x, y, z, 0, 1, 0, 6, 2 + speed * 0.3);
+    if (speed > 3) {
+      this.particles.dust(x, z, 3, 0.25, 0.8);
+      sfx('sfx:impact', { force: clamp(speed / 8, 0.2, 1), material: 'metal', part: 'debris', x, y, z, crit: false, fighter: -1 });
+    }
+  }
+
+  /** damage thresholds: smoke wisps (40%), sparks (65%), heavy smoke + fire (85%), stump sparks, reactor flicker */
+  private damageFx(frameDt: number): void {
+    if (this.phase === 'intro' || frameDt <= 0) return;
+    const P = this.particles;
+    const dt = Math.min(frameDt, 0.05);
+    for (const f of this.fighters) {
+      if (f.state === 'ko' && this.phase === 'stretcher') continue;
+      for (let i = 0; i < f.hurt.length; i++) {
+        const w = f.hurt[i];
+        if (!w.alive) continue;
+        const frac = f.partFrac(w.part);
+        if (frac < 0.4) continue;
+        const r = this.fxRng.next();
+        const cx = (w.ax + w.bx) * 0.5;
+        const cy = (w.ay + w.by) * 0.5;
+        const cz = (w.az + w.bz) * 0.5;
+        if (frac >= 0.85) {
+          if (r < dt * 9) P.smoke(cx, cy + 0.05, cz, 1, 0.3, 1.5, 1.1, 0.12);
+          if (r < dt * 2.2) P.sparks(cx, cy, cz, 0, 0.8, 0, 3, 2.4);
+        } else if (frac >= 0.65) {
+          if (r < dt * 2.2) P.sparks(cx, cy, cz, 0, 0.6, 0, 3, 2.1);
+          if (r < dt * 3) P.smoke(cx, cy, cz, 1, 0.22, 1.0, 0.7, 0.2);
+        } else if (r < dt * 2.4) P.smoke(cx, cy + 0.04, cz, 1, 0.18, 0.9, 0.55, 0.28);
+      }
+    }
+    for (let i = this.stumps.length - 1; i >= 0; i--) {
+      const s = this.stumps[i];
+      s.t -= dt;
+      if (s.t <= 0 || this.phase === 'stretcher') {
+        this.stumps.splice(i, 1);
+        continue;
+      }
+      const { slot, side } = slotOf(s.part);
+      const J = s.f.bot.joints;
+      const j = slot === 'head' ? J.neck : slot === 'arms' ? J.upperArm[side === 'L' ? 'L' : 'R'] : J.thigh[side === 'L' ? 'L' : 'R'];
+      j.getWorldPosition(_v);
+      const r = this.fxRng.next();
+      if (r < dt * 7) this.particles.sparks(_v.x, _v.y, _v.z, 0, 0.8, 0, 3, 2.6);
+      if (r > 1 - dt * 5) this.particles.smoke(_v.x, _v.y, _v.z, 1, 0.2, 1.0, 0.9, 0.14);
+    }
+    // reactor critical: chest flickers between damaged and blown, sparks and white light
+    for (const f of this.fighters) {
+      if (f.reactorT > 0) {
+        const on = Math.sin(this.simT * 38) > 0;
+        f.bot.setPartDamage('chest', 'C', on ? 1 : 0.55);
+        f.bot.joints.chest.getWorldPosition(_v);
+        if (this.fxRng.next() < dt * 28) this.particles.sparks(_v.x, _v.y + 0.1, _v.z, 0, 0.4, 0, 3, 3.4, 1.8, 1.8, 2.2);
+        this.cam.addTrauma(0.012);
+      }
+    }
+    void this.reactorFlicker;
+  }
+
+  // ---- misc --------------------------------------------------------------------------------------------
+
+  /** the fighters' build objects (debug) */
+  get builds(): [BotBuild, BotBuild] {
+    return this.arena.builds;
+  }
+
+  setPlayerAuto(v: boolean): void {
+    this.autoplay = v;
+    if (v) {
+      this.ai[0] = this.ai[0] ?? new AIController(this.fighters[0], this.difficulty, this.rng.fork('ai0'));
+    } else this.ai[0] = null;
+    this.controls.enabled = !v;
+  }
+
+  debugDamage(i: number, part: PartKey, dmg: number): void {
+    this.world.debugDamage(i, part, dmg);
+  }
+
+  forceDetach(i: number, part: PartKey): void {
+    this.world.forceDetach(i, part);
+  }
+
+  getState(): Record<string, unknown> {
+    const parts = (f: Fighter): Record<string, unknown> => {
+      const hp: Record<string, number> = {};
+      for (const k of Object.keys(f.hp) as PartKey[]) if (f.maxHp[k] > 0) hp[k] = Math.round(f.hp[k]);
+      return {
+        name: f.name,
+        state: f.state,
+        move: f.moveId,
+        hp,
+        hpPct: +(f.hpPct() * 100).toFixed(1),
+        detached: (Object.keys(f.detached) as PartKey[]).filter((k) => f.detached[k]),
+        energy: Math.round(f.energy),
+        poise: Math.round(f.poise),
+        pos: [+f.x.toFixed(2), +f.z.toFixed(2)],
+        combo: f.comboCount,
+        maxCombo: f.maxCombo,
+      };
+    };
+    return {
+      phase: this.phase,
+      phaseT: +this.phaseT.toFixed(2),
+      timer: +Math.max(0, TUNE.matchSeconds - this.world.time).toFixed(1),
+      time: +this.world.time.toFixed(2),
+      autoplay: this.autoplay,
+      difficulty: this.difficulty,
+      seed: this.seed,
+      outcome: this.world.outcome,
+      result: this.result,
+      fighters: [parts(this.fighters[0]), parts(this.fighters[1])],
+      particles: this.particles.alive,
+      debris: this.debris.count,
+      hits: this.world.hitCount,
+    };
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.controls.dispose();
+    this.hud.dispose();
+    this.root.remove();
+    this.victory.dispose();
+    this.stretcher.dispose();
+    this.particles.dispose();
+    this.arena.dispose();
+    if (this.loop) this.loop.timeScale = 1;
+    void MOVES;
+    void this.ownsRoot;
+  }
+}
