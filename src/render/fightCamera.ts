@@ -158,8 +158,9 @@ export class FightCamera {
         // side-on three-quarter, ahead of the stretcher, tracking it
         // stays inside the ring on the camera side, panning along with the stretcher
         const fx = this.focus.x;
-        P.set(clamp(fx * 0.62, -3.2, 3.2), 1.55 + 0.25 * smoothstep(3, 7, Math.abs(fx)), 3.9);
-        L.set(fx * 0.92, 0.85 + 1.15 * smoothstep(4, 8, Math.abs(fx)), this.focus.z * 0.9);
+        const fy = Math.max(0.9, this.focus.y);
+        P.set(clamp(fx * 0.6, -4.4, 4.4), fy + 0.5, 4.4);
+        L.set(fx * 0.97, fy - 0.3, this.focus.z * 0.9);
         fovT = narrow ? 54 : 40;
         posRate = 2.6;
         lookRate = 5;
@@ -169,8 +170,8 @@ export class FightCamera {
         P.copy(this.closeP);
         L.copy(this.closeL);
         fovT = this.closeFov;
-        posRate = 12;
-        lookRate = 14;
+        posRate = 40;
+        lookRate = 40;
         break;
       }
       case 'free':
