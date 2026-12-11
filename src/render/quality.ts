@@ -120,6 +120,9 @@ export class PerfGovernor {
   /** smoothed frame time (ms) */
   avgMs = 16.7;
   private cool = 0;
+  /** after a scale increase is immediately followed by a decrease, refuse to go up again for a while (no flip-flopping render targets) */
+  private upBlock = 0;
+  private sinceUp = 99;
   private slowSeconds = 0;
   private readonly steps = [1, 0.9, 0.8, 0.7, 0.6];
   private stepIdx = 0;
@@ -137,6 +140,8 @@ export class PerfGovernor {
     this.avgMs += (frameMs - this.avgMs) * 0.06;
     if (!this.enabled) return false;
     this.cool -= realDt;
+    this.upBlock -= realDt;
+    this.sinceUp += realDt;
     if (this.cool > 0) return false;
     const t = this.q.targetMs;
     let changed = false;
@@ -144,10 +149,12 @@ export class PerfGovernor {
       this.stepIdx++;
       changed = true;
       this.cool = 1.2;
-    } else if (this.avgMs < t * 0.72 && this.stepIdx > 0) {
+      if (this.sinceUp < 8) this.upBlock = 30;
+    } else if (this.avgMs < t * 0.65 && this.stepIdx > 0 && this.upBlock <= 0) {
       this.stepIdx--;
       changed = true;
-      this.cool = 3;
+      this.cool = 4;
+      this.sinceUp = 0;
     }
     if (this.avgMs > t * 1.35 && this.scale <= this.q.minScale + 0.001) this.slowSeconds += realDt;
     else this.slowSeconds = Math.max(0, this.slowSeconds - realDt);

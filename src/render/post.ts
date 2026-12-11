@@ -81,6 +81,9 @@ export class GradeEffect extends Effect {
   }
 }
 
+/** the largest chromatic-aberration offset in UV units (a 1.0 pulse) */
+const CHROMA_MAX_UV = 0.0055;
+
 export interface PostStack {
   composer: EffectComposer;
   renderPass: RenderPass;
@@ -96,7 +99,7 @@ export interface PostStack {
   setScene(scene: Scene, camera: Camera): void;
   setGrade(cfg: GradeConfig): void;
   setToneMode(mode: 'agx' | 'aces'): void;
-  /** brief chromatic-aberration kick, decays automatically via update() */
+  /** brief chromatic-aberration kick, amount 0..1 (1 = the visible maximum, ~0.5 % of the frame at the edges); decays automatically via update() */
   pulseChroma(amount: number): void;
   update(dt: number): void;
 }
@@ -166,13 +169,15 @@ export function createPostStack(renderer: WebGLRenderer, scene: Scene, camera: C
       tone.mode = mode === 'agx' ? ToneMappingMode.AGX : ToneMappingMode.ACES_FILMIC;
     },
     pulseChroma(amount: number): void {
-      chromaAmt = Math.max(chromaAmt, amount);
+      chromaAmt = Math.max(chromaAmt, Math.min(1, Math.max(0, amount)));
     },
     update(dt: number): void {
       if (!chroma) return;
-      chromaAmt *= Math.exp(-dt * 9);
-      if (chromaAmt < 0.00005) chromaAmt = 0;
-      chroma.offset.set(chromaAmt, chromaAmt * 0.6);
+      // UV-space offsets: ~0.004 at the screen edge is a clear but subtle fringe; decays in ~0.15 s
+      chromaAmt *= Math.exp(-dt * 22);
+      if (chromaAmt < 0.01) chromaAmt = 0;
+      const o = chromaAmt * CHROMA_MAX_UV;
+      chroma.offset.set(o, o * 0.6);
     },
   };
   return post;

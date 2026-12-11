@@ -63,6 +63,8 @@ export class GameRenderer {
   private shadowTrisAcc = 0;
   private overlay: HTMLElement | null = null;
   private overlayT = 0;
+  /** the governor changed the render scale: apply it at the START of the next frame (resizing after composer.render clears the canvas = one black frame) */
+  private pendingResize = false;
 
   constructor(parent: HTMLElement, scene: Scene, camera: Camera) {
     this.scene = scene;
@@ -207,6 +209,10 @@ export class GameRenderer {
     const frameMs = this.lastT ? now - this.lastT : 16.7;
     this.lastT = now;
 
+    if (this.pendingResize) {
+      this.pendingResize = false;
+      this.resize();
+    }
     this.renderer.info.reset();
     this.post.update(dt);
     this.post.composer.render(dt);
@@ -227,7 +233,7 @@ export class GameRenderer {
       this.fpsN = 0;
     }
 
-    if (this.governor.update(frameMs, dt)) this.resize();
+    if (this.governor.update(frameMs, dt)) this.pendingResize = true;
     if (this.governor.wantsLowerTier && this.quality.tier !== 'low' && !param('quality')) {
       this.setTier(this.quality.tier === 'high' ? 'med' : 'low');
     }
