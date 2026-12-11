@@ -91,6 +91,8 @@ export class Fighter {
   locked = false;
   /** script: walk toward this world point (intro) */
   walkTo: { x: number; z: number; speed: number } | null = null;
+  /** scale of the playing move's root-motion z (dash moves end at contact range instead of running through the opponent) */
+  private rootScale = 1;
   /** facing override (world yaw) when locked; NaN = face the opponent */
   faceYaw = NaN;
   /** damage multiplier on everything this fighter deals (difficulty assist / bite) */
@@ -261,13 +263,14 @@ export class Fighter {
 
   /** how much of a lying body this fighter currently is (1 down / KO, fading out while it gets back up) */
   lyingAmt(): number {
-    if (this.state === 'ko') return 1;
-    if (this.state !== 'down') return 0;
+    if (this.state !== 'down' && this.state !== 'ko') return 0;
     const cm = this.runner.cm;
-    if (!cm || cm.segEnd.length < 6) return 1;
-    const lieEnd = cm.segEnd[4];
+    // the floor capsule grows as the body topples (0.1 .. 0.5 s into the fall): a standing attacker is never shoved out of a body that has not fallen yet
     const t = this.runner.t;
-    if (t <= lieEnd) return 1;
+    const grow = clamp((t - 0.1) / 0.4, 0, 1);
+    if (this.state === 'ko' || !cm || cm.segEnd.length < 6) return grow;
+    const lieEnd = cm.segEnd[4];
+    if (t <= lieEnd) return grow;
     return clamp(1 - (t - lieEnd) / (0.75 * (cm.total - lieEnd)), 0, 1);
   }
 
@@ -481,7 +484,7 @@ export class Fighter {
       const t0 = r.t;
       const fin = r.advance(dt, this.cueSink);
       const t1 = r.t;
-      rootDz = rootAt(cm.def.root, t1, 'z') - rootAt(cm.def.root, t0, 'z');
+      rootDz = (rootAt(cm.def.root, t1, 'z') - rootAt(cm.def.root, t0, 'z')) * this.rootScale;
       if (cm.def.freeBody && cm.def.kind === 'react') rootDz *= this.fallSign;
       rootDx = rootAt(cm.def.root, t1, 'x') - rootAt(cm.def.root, t0, 'x');
       if (fin) this.onMoveDone(cm.def.kind);
@@ -503,6 +506,17 @@ export class Fighter {
     wz += this.kbz;
     this.x += wx * dt + rootDx * c + rootDz * s;
     this.z += wz * dt - rootDx * s + rootDz * c;
+    // a lunge stops at the opponent's body instead of running through it (the torso push in World handles the lean on top of this)
+    if (rootDz > 0.0004 && this.state === 'move' && opp.lyingAmt() < 0.3) {
+      const ox = opp.x - this.x;
+      const oz = opp.z - this.z;
+      const od = hyp2(ox, oz) || 1e-4;
+      const min = this.radius + opp.radius + 0.03;
+      if (od < min) {
+        this.x -= (ox / od) * (min - od);
+        this.z -= (oz / od) * (min - od);
+      }
+    }
     const kbk = Math.exp(-dt * (3.2 + 2.2 * this.massN));
     this.kbx *= kbk;
     this.kbz *= kbk;
@@ -642,6 +656,12 @@ export class Fighter {
     else if (d.kind === 'dodge') speed = 1 / clamp(this.stats.dodgeRecovery, 0.7, 1.2);
     else if (d.kind === 'defense') speed = clamp(this.attackSpeed(), 0.9, 1.4);
     this.runner.start(cm, speed);
+    this.rootScale = 1;
+    if (d.lunge) {
+      // the dash ends where the fist reaches the target: gap to stand at (never closer than the bodies' radii) is subtracted from the distance
+      const gap = Math.max(this.radius + this.opp.radius + 0.12, 1.15);
+      this.rootScale = clamp((this.opponentDist - gap) / d.lunge, 0.2, 1);
+    }
     this.state = 'move';
     if (d.id === 'dodgeBack' || d.id === 'dodgeL' || d.id === 'dodgeR' || d.id === 'dodgeSlip') this.energy = Math.max(0, this.energy - TUNE.dodgeCost);
     if (d.energy !== undefined) this.energy = Math.max(0, this.energy - d.energy);
@@ -732,17 +752,19 @@ export class Fighter {
     this.lastHitAge = 0;
   }
 
-  enterStun(t: number): void {
+  enterStun(t: number, id = 'flinch'): void {
     if (this.state === 'ko' || this.state === 'down' || this.state === 'zapped') return;
     if (this.state === 'stagger') return;
     this.stunT = Math.max(this.stunT * (this.state === 'stun' ? 0.7 : 0), t);
     this.state = 'stun';
-    this.runner.start(MOVES.flinch, 1);
+    this.rootScale = 1;
+    this.runner.start(MOVES[id] ?? MOVES.flinch, 1);
   }
 
   enterStagger(): void {
     if (this.state === 'ko' || this.state === 'down') return;
     this.state = 'stagger';
+    this.rootScale = 1;
     this.runner.start(MOVES.stagger, 1);
   }
 
@@ -835,15 +857,30 @@ export class Fighter {
     const a = this.anim;
     a.aimValid[0] = a.aimValid[1] = false;
     a.kickValid[0] = a.kickValid[1] = false;
+    a.aimHold[0] = a.aimHold[1] = false;
+    a.kickHold[0] = a.kickHold[1] = false;
     const r = this.runner;
     const cm = r.cm;
     if (!cm || r.done || !cm.def.hit || this.state !== 'move') return;
-    if (r.t > cm.actEnd + 0.01) return;
     const h = cm.def.hit;
     const idx = SRC[h.src];
     if (idx >= 4) return;
     const limbIsFoot = idx >= 2;
     const lim = limbIsFoot ? idx - 2 : idx;
+    // after contact (or once the active window is over) the limb stops chasing the recoiling victim: it keeps the last aim point
+    // and the pose's own aim channel fades it out smoothly through the recovery (no sudden hand of the IK target)
+    if ((r.hitConnected && !h.multi) || r.t > cm.actEnd + 0.01) {
+      if (this.aimSerial[idx] === r.serial) {
+        if (limbIsFoot) {
+          a.kickValid[lim] = true;
+          a.kickHold[lim] = true;
+        } else {
+          a.aimValid[lim] = true;
+          a.aimHold[lim] = true;
+        }
+      }
+      return;
+    }
     const aim = h.aim;
     const J = this.bot.joints;
     const rig = this.bot.rig;
@@ -872,7 +909,11 @@ export class Fighter {
     tgt.set(_v.x - dx * back, _v.y - dy * back, _v.z - dz * back);
     if (limbIsFoot) a.kickValid[lim] = true;
     else a.aimValid[lim] = true;
+    this.aimSerial[idx] = r.serial;
   }
+
+  /** runner serial of the move whose aim point each hit source last set */
+  private readonly aimSerial = [-1, -1, -1, -1, -1, -1];
 
   /** index into srcPos for a hit source */
   srcIndex(s: HitSrc): number {

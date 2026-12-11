@@ -7,7 +7,7 @@ const _d = new Vector3();
 /** half-width (rad) of the victory camera's sway across the winner's front: never swings behind the robot (+-57 deg) */
 const VICTORY_ARC = 1.0;
 /** the VICTORY / DEFEAT card owns the top of the frame: the winner's head must sit below this screen fraction (NDC y) */
-const TITLE_SAFE_NDC = 0.1;
+const TITLE_SAFE_NDC = 0.5;
 
 /**
  * Dynamic fight camera (DESIGN 6.5): frames both fighters from the ring's +Z side (the player's bot on the left), low and
@@ -75,8 +75,9 @@ export class FightCamera {
     this.modeT = 0;
     if (m === 'victory') {
       // start the front-arc sway where the camera already is (clamped to the winner's front, which faces +Z)
+      // (always from the camera's side of the winner: the sweep passes straight in front of it, then on to the other flank)
       const az0 = Math.atan2(this.pos.x - this.focus.x, this.pos.z - this.focus.z);
-      this.orbit = Math.asin(clamp(clamp(az0, -0.9, 0.9) / VICTORY_ARC, -1, 1));
+      this.orbit = Math.asin(clamp(clamp(az0, -0.9, 0.9) / VICTORY_ARC, -1, 1)) - 0.35;
     }
     if (snap) this.snapNext = true;
   }
@@ -139,7 +140,7 @@ export class FightCamera {
         // slow sway across the winner's FRONT (it faces +Z), low and heroic. The robot's stature H is fitted to the screen span
         // [head at +T, feet at -F] (NDC), so the whole machine sits under the VICTORY title card: the distance is chosen first,
         // and when the arena clamps it the lens narrows/widens to compensate.
-        this.orbit += dt * 0.3;
+        this.orbit += dt * 0.5;
         const az = VICTORY_ARC * Math.sin(this.orbit);
         const H = this.focusH;
         const span = TITLE_SAFE_NDC + 0.86;

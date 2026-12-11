@@ -25,10 +25,12 @@ export interface TwoBoneResult {
   normal: Vector3;
   /** true when the target was out of reach and got clamped */
   clamped: boolean;
+  /** unit vector (perpendicular to the root->target line) the mid joint was pushed toward: the elbow/knee plane direction */
+  perp: Vector3;
 }
 
 export function makeTwoBoneResult(): TwoBoneResult {
-  return { dir1: new Vector3(), dir2: new Vector3(), flex: 0, normal: new Vector3(), clamped: false };
+  return { dir1: new Vector3(), dir2: new Vector3(), flex: 0, normal: new Vector3(), clamped: false, perp: new Vector3() };
 }
 
 /**
@@ -39,7 +41,8 @@ export function solveTwoBone(root: Vector3, target: Vector3, l1: number, l2: num
   _dirT.subVectors(target, root);
   const rawD = _dirT.length() || 1e-6;
   _dirT.multiplyScalar(1 / rawD);
-  const maxD = (l1 + l2) * 0.9995;
+  // never reach the locked-out singularity: flexion there changes ~sqrt(distance), which turns a gentle retraction into a 40+ deg/frame elbow/knee snap
+  const maxD = (l1 + l2) * 0.982;
   const minD = Math.abs(l1 - l2) + 1e-3;
   const d = Math.min(maxD, Math.max(minD, rawD));
   out.clamped = rawD > maxD;
@@ -50,6 +53,7 @@ export function solveTwoBone(root: Vector3, target: Vector3, l1: number, l2: num
   _perp.copy(pole).addScaledVector(_dirT, -pole.dot(_dirT));
   if (_perp.lengthSq() < 1e-8) _perp.set(0, 0, 1).addScaledVector(_dirT, -_dirT.z);
   _perp.normalize();
+  out.perp.copy(_perp);
   out.dir1.copy(_dirT).multiplyScalar(Math.cos(A)).addScaledVector(_perp, Math.sin(A));
   // mid joint position, then direction to the (clamped) end point
   _n.copy(root).addScaledVector(out.dir1, l1);
@@ -89,4 +93,37 @@ export function applyLimbPole(res: TwoBoneResult, hingeSign: 1 | -1, upperOut: Q
   _m.makeBasis(_x, _y, _z);
   upperOut.setFromRotationMatrix(_m);
   lowerOut.set(Math.sin((hingeSign * res.flex) / 2), 0, 0, Math.cos((hingeSign * res.flex) / 2));
+}
+
+const _tq = new Vector3();
+const _tp = new Vector3();
+const _tc = new Vector3();
+
+/**
+ * Keeps the elbow plane continuous: the mid joint's direction (rotation about the root->target axis) may not turn more than
+ * `maxTwist` rad since last step. Where the authored pole becomes (anti)parallel to the arm the solution flips by up to 180
+ * degrees in a single frame; this turns that flip into a quick but bounded swing. Modifies `pole` in place.
+ */
+export function limitPoleTwist(root: Vector3, target: Vector3, pole: Vector3, prevPerp: Vector3, maxTwist: number): void {
+  _dirT.subVectors(target, root);
+  const dl = _dirT.length();
+  if (dl < 1e-6) return;
+  _dirT.multiplyScalar(1 / dl);
+  _tq.copy(prevPerp).addScaledVector(_dirT, -prevPerp.dot(_dirT));
+  const ql = _tq.length();
+  if (ql < 1e-4) return;
+  _tq.multiplyScalar(1 / ql);
+  _tp.copy(pole).addScaledVector(_dirT, -pole.dot(_dirT));
+  const pl = _tp.length();
+  if (pl < 1e-5) {
+    pole.copy(_tq);
+    return;
+  }
+  _tp.multiplyScalar(1 / pl);
+  _tc.crossVectors(_tq, _tp);
+  const phi = Math.atan2(_dirT.dot(_tc), _tq.dot(_tp));
+  if (Math.abs(phi) <= maxTwist) return;
+  const m = phi > 0 ? maxTwist : -maxTwist;
+  _tc.crossVectors(_dirT, _tq);
+  pole.copy(_tq).multiplyScalar(Math.cos(m)).addScaledVector(_tc, Math.sin(m));
 }

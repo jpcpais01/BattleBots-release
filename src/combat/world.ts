@@ -103,6 +103,7 @@ export class World {
     this.separate(dt);
     a.animate(dt);
     b.animate(dt);
+    this.torsoPush(a, b);
     if (this.live && !this.over) {
       this.detect(a, b);
       this.detect(b, a);
@@ -144,6 +145,52 @@ export class World {
     }
     this.ring(this.f[0]);
     this.ring(this.f[1]);
+  }
+
+  /**
+   * After the pose is solved: the torso (head, chest, core capsules) is what must never visibly merge with the other bot. Bodies lean
+   * and twist well off the root circle, so the worst capsule overlap pushes both roots apart along the line between the closest points
+   * (mass weighted, at most 4 cm per step so it never reads as a jolt).
+   */
+  private torsoPush(a: Fighter, b: Fighter): void {
+    if (a.lyingAmt() > 0.3 || b.lyingAmt() > 0.3) return;
+    let worst = 0;
+    let wx = 0;
+    let wz = 0;
+    for (let i = 0; i < a.hurt.length; i++) {
+      const ha = a.hurt[i];
+      if (!ha.alive || (ha.part !== 'chest' && ha.part !== 'core' && ha.part !== 'head')) continue;
+      for (let j = 0; j < b.hurt.length; j++) {
+        const hb = b.hurt[j];
+        if (!hb.alive || (hb.part !== 'chest' && hb.part !== 'core' && hb.part !== 'head')) continue;
+        const dsq = segSegDistSq(ha.ax, ha.ay, ha.az, ha.bx, ha.by, ha.bz, hb.ax, hb.ay, hb.az, hb.bx, hb.by, hb.bz, seg);
+        const reach = (ha.r + hb.r) * 1.12 + 0.03;
+        if (dsq >= reach * reach) continue;
+        const pen = reach - Math.sqrt(dsq);
+        if (pen <= worst) continue;
+        // horizontal direction a -> b between the closest points
+        const px = ha.ax + (ha.bx - ha.ax) * seg.s, pz = ha.az + (ha.bz - ha.az) * seg.s;
+        const qx = hb.ax + (hb.bx - hb.ax) * seg.t, qz = hb.az + (hb.bz - hb.az) * seg.t;
+        worst = pen;
+        wx = qx - px;
+        wz = qz - pz;
+      }
+    }
+    if (worst <= 0.002) return;
+    let l = hyp2(wx, wz);
+    if (l < 1e-4) {
+      wx = b.x - a.x;
+      wz = b.z - a.z;
+      l = hyp2(wx, wz) || 1;
+    }
+    wx /= l;
+    wz /= l;
+    const push = Math.min(worst, 0.04);
+    const wa = b.mass / (a.mass + b.mass);
+    a.x -= wx * push * wa;
+    a.z -= wz * push * wa;
+    b.x += wx * push * (1 - wa);
+    b.z += wz * push * (1 - wa);
   }
 
   /** push `o` out of the lying capsule of `l` (head and feet lie along l's facing axis) */
@@ -418,7 +465,9 @@ export class World {
     // physical reaction springs
     const hp = part === 'head' ? 'head' : part === 'chest' ? 'chest' : part === 'core' ? 'core' : part === 'armL' || part === 'armR' ? 'arm' : 'leg';
     const armIdx = part === 'armL' ? d.anim.idxOf('L') : d.anim.idxOf('R');
-    d.anim.react.hit(hp, lx, dy, lz, h.force * (crit ? 1.25 : 1), armIdx, rng.range(-0.7, 0.7));
+    // which way the torso whips: the attacker's lead hand and rear hand knock it opposite ways (random for kicks)
+    const twist = h.src === 'fist0' ? 0.6 : h.src === 'fist1' ? -0.6 : rng.range(-0.7, 0.7);
+    d.anim.react.hit(hp, lx, dy, lz, h.force * (crit ? 1.25 : 1), armIdx, twist * a.anim.m + rng.range(-0.15, 0.15));
     d.setLastHit(dx, dz);
     d.bot.hitPart(slotOf(w.part).slot, slotOf(w.part).side, clamp(0.35 + h.force * 0.6 + (crit ? 0.25 : 0), 0.3, 1), tmpPoint(ev));
 
@@ -437,7 +486,11 @@ export class World {
       this.sink.fall?.(d, h.force);
       this.sink.callout?.('KNOCKDOWN', 'info', d);
     } else if (stagger) d.enterStagger();
-    else if (!heavyArmor) d.enterStun(h.stun * rng.range(0.9, 1.1));
+    else if (!heavyArmor) {
+      const bigHit = h.force >= 0.85 || (crit && h.force >= 0.5);
+      if (bigHit) d.enterStun(Math.max(0.4, h.stun * rng.range(0.9, 1.1)), twist * a.anim.m * d.anim.m >= 0 ? 'hitHeavyA' : 'hitHeavyB');
+      else d.enterStun(h.stun * rng.range(0.9, 1.1));
+    }
     if (h.dot) this.addBleed(d, part, h.dot * pw * TUNE.dmgScale);
 
     if (crit && h.force >= 0.55) this.sink.callout?.('CRITICAL!', 'crit', a);

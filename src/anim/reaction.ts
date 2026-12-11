@@ -12,7 +12,8 @@ export const RS = {
   pvX: 9, pvZ: 10, drop: 11,
   a0X: 12, a0Y: 13, a0Z: 14,
   a1X: 15, a1Y: 16, a1Z: 17,
-  N: 18,
+  pvY: 18,
+  N: 19,
 } as const;
 
 const K = new Float32Array(RS.N);
@@ -27,6 +28,7 @@ for (const i of [RS.spP, RS.spY, RS.spR]) set(i, 85, 0.5);
 set(RS.pvX, 120, 0.7);
 set(RS.pvZ, 120, 0.7);
 set(RS.drop, 190, 0.5);
+set(RS.pvY, 105, 0.42);
 for (const i of [RS.a0X, RS.a0Y, RS.a0Z, RS.a1X, RS.a1Y, RS.a1Z]) set(i, 150, 0.32);
 
 export type HitPart = 'head' | 'chest' | 'core' | 'arm' | 'leg';
@@ -58,6 +60,15 @@ export class ReactionSprings {
   hit(part: HitPart, dx: number, dy: number, dz: number, force: number, armIdx = 0, lat = 0): void {
     const f = force * this.gain * 1.3;
     const v = this.v;
+    // big hits (force >= ~0.9, crits) also twist the torso against the pelvis and make the knees give: the extra terms grow with force^2 so jabs stay light
+    const big = Math.max(0, force - 0.55);
+    const tw = (dx !== 0 ? dx : lat) * 0.7 + lat * 0.5;
+    if (part !== 'arm') {
+      v[RS.chY] += 9 * big * big * 4 * Math.sign(tw || 1) * Math.min(1, Math.abs(tw) + 0.45);
+      v[RS.spY] += 5 * big * big * 4 * Math.sign(tw || 1) * Math.min(1, Math.abs(tw) + 0.45);
+      v[RS.pvY] += 3.4 * big * big * 4 * Math.sign(tw || 1) * Math.min(1, Math.abs(tw) + 0.45);
+      v[RS.drop] += 3.6 * big * this.gain;
+    }
     switch (part) {
       case 'head':
         v[RS.hdP] += 7.5 * f * dz - 6.5 * f * Math.max(0, dy);

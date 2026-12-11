@@ -2,7 +2,7 @@ import { Euler, Quaternion, Vector3, type Object3D } from 'three';
 import type { Bot } from '../bots/assemble';
 import { poseHand, type HandPoseName, type SideKey } from '../bots/rig';
 import { angleDiff, clamp, damp, E, ease, noise1, hyp2 } from './curves';
-import { applyLimbPole, makeTwoBoneResult, solveTwoBone } from './ik';
+import { applyLimbPole, limitPoleTwist, makeTwoBoneResult, solveTwoBone } from './ik';
 import { Locomotion, type RootState } from './locomotion';
 import type { MoveRunner } from './moves';
 import { blendPose, CH, CHI, GUARD, makePose, NCH, type Pose } from './pose';
@@ -70,6 +70,13 @@ export class Animator {
   readonly aim: [Vector3, Vector3] = [new Vector3(), new Vector3()];
   readonly kickAim: [Vector3, Vector3] = [new Vector3(), new Vector3()];
   aimValid: [boolean, boolean] = [false, false];
+  /** the aim point is frozen in chest (arms) / root (kicks) space from the contact frame on: the limb rides with the torso instead of chasing the recoiling victim */
+  readonly aimHold: [boolean, boolean] = [false, false];
+  readonly kickHold: [boolean, boolean] = [false, false];
+  private aimHeld = [false, false];
+  private kickHeld = [false, false];
+  private readonly aimLocal = [new Vector3(), new Vector3()];
+  private readonly kickLocal = [new Vector3(), new Vector3()];
   /** smoothed 0..1 weight of the aim / kick-aim targets (they switch on and off without popping the limb) */
   private aimK = [0, 0];
   private kickK = [0, 0];
@@ -347,7 +354,7 @@ export class Animator {
     this.loco.update(dt, root, free, Math.max(2, bot.stats.speed));
 
     // ---- pelvis orientation
-    const pYaw = out[CH.pYaw] * m;
+    const pYaw = out[CH.pYaw] * m + sp[RS.pvY];
     const pitchP = out[CH.pPitch];
     const rollP = out[CH.pRoll] * m;
     eul(_qp, pitchP, pYaw, rollP);
@@ -376,8 +383,16 @@ export class Animator {
         const faimW = faim * this.kickK[i];
         if (faimW > 0.001) {
           // world target -> root space
-          _v1.copy(this.kickAim[i]);
-          bot.root.worldToLocal(_v1);
+          if (this.kickHold[i] && this.kickHeld[i]) _v1.copy(this.kickLocal[i]);
+          else {
+            _v1.copy(this.kickAim[i]);
+            bot.root.worldToLocal(_v1);
+            if (this.kickHold[i]) {
+              this.kickLocal[i].copy(_v1);
+              this.kickHeld[i] = true;
+            }
+          }
+          if (!this.kickHold[i]) this.kickHeld[i] = false;
           px += (_v1.x - px) * faimW;
           py += (_v1.y - py) * faimW;
           pz += (_v1.z - pz) * faimW;
@@ -512,13 +527,21 @@ export class Animator {
       let tz = out[CHI.az[i]] * A + sp[o + 2] * A;
       _v2.set(side * r.shoulderX, r.shoulderY, 0);
       this.aimK[i] = instant ? (this.aimValid[i] ? 1 : 0) : damp(this.aimK[i], this.aimValid[i] ? 1 : 0, 24, dt);
+      if (!this.aimHold[i]) this.aimHeld[i] = false;
       const aimW = out[CHI.aim[i]] * this.aimK[i];
       if (aimW > 0.001) {
-        _v1.copy(this.aim[i]);
-        J.chest.worldToLocal(_v1);
+        if (this.aimHold[i] && this.aimHeld[i]) _v1.copy(this.aimLocal[i]);
+        else {
+          _v1.copy(this.aim[i]);
+          J.chest.worldToLocal(_v1);
+          if (this.aimHold[i]) {
+            this.aimLocal[i].copy(_v1);
+            this.aimHeld[i] = true;
+          }
+        }
         _v3.subVectors(_v1, _v2);
         const d = _v3.length();
-        const reach = A * 0.99;
+        const reach = A * 0.982;
         if (d > reach) _v3.multiplyScalar(reach / d);
         _v1.addVectors(_v2, _v3);
         const w = aimW * 0.9;
@@ -528,7 +551,12 @@ export class Animator {
       }
       _v1.set(tx, ty, tz);
       _pole.set(side * out[CHI.aex[i]], out[CHI.aey[i]], -0.15);
+      if (this.armPerpOk[i] && !instant) limitPoleTwist(_v2, _v1, _pole, this.armPerp[i], 0.42);
       solveTwoBone(_v2, _v1, r.upper, r.fore, _pole, _res);
+      this.armPerp[i].copy(_res.perp);
+      this.armPerpOk[i] = true;
+      const dg = this.dbgArm[i];
+      dg[0] = tx; dg[1] = ty; dg[2] = tz; dg[3] = _v1.distanceTo(_v2) / A; dg[4] = _res.flex; dg[5] = aimW; dg[6] = _res.dir1.x; dg[7] = _res.dir1.y; dg[8] = _res.dir1.z;
       applyLimbPole(_res, -1, _qa, _qb);
       const ao = k === 'L' ? 0 : 1;
       this.lim(_qa, JI.upperArm + ao);
@@ -541,6 +569,11 @@ export class Animator {
     this.updateHands();
   }
 
+  /** last step's elbow-plane direction per arm (limitPoleTwist keeps the plane continuous) */
+  private readonly armPerp = [new Vector3(0, -1, 0), new Vector3(0, -1, 0)];
+  private readonly armPerpOk = [false, false];
+  /** per-arm IK diagnostics (target in chest space, distance / arm length, elbow flex, aim weight, upper-arm direction): read by tools/jointprobe */
+  readonly dbgArm = [new Float32Array(9), new Float32Array(9)];
   private readonly ankle = [new Vector3(), new Vector3()];
   private readonly footYaw = [0, 0];
   private readonly footPitch = [0, 0];

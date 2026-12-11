@@ -87,10 +87,11 @@ export const EASE_FNS: Array<(t: number) => number> = [
   follow, // 21 follow-through glide
   outBack(0.9), // 22 gentle overshoot (follow-through settle)
   (t) => 0.5 - 0.5 * Math.cos(Math.PI * t), // 23 sine in-out (peak slope 1.57: big rotations)
+  (t) => t, // 24 spline: not an easing, the segment is a monotone cubic (PCHIP) through the neighbouring keys (see sampleMove)
 ];
 
 export const E = {
-  lin: 0, in2: 1, out2: 2, io2: 3, in3: 4, out3: 5, io3: 6, back: 7, inBack: 8, elastic: 9, snap: 10, whip: 11, hold: 12, back2: 13, punch: 14, soft: 15, sinOut: 16, sinIn: 17, ext: 18, launch: 19, swing: 20, follow: 21, back1: 22, sinIO: 23,
+  lin: 0, in2: 1, out2: 2, io2: 3, in3: 4, out3: 5, io3: 6, back: 7, inBack: 8, elastic: 9, snap: 10, whip: 11, hold: 12, back2: 13, punch: 14, soft: 15, sinOut: 16, sinIn: 17, ext: 18, launch: 19, swing: 20, follow: 21, back1: 22, sinIO: 23, spline: 24,
 } as const;
 export type EaseName = keyof typeof E;
 

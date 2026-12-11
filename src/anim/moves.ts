@@ -112,6 +112,8 @@ export interface MoveDef {
   parry?: [number, number];
   /** locomotion speed multiplier while playing */
   moveMul?: number;
+  /** root-motion z of this dash move is scaled at start so it ends at fist range of the opponent (value = the authored full travel in metres) */
+  lunge?: number;
   /** facing does not follow the opponent while playing */
   noTurn?: boolean;
   /** free body (falls, lying): legs and pelvis are driven by the pose */
@@ -137,6 +139,8 @@ export interface CompiledMove {
   keyT: Float32Array;
   keyV: Float32Array;
   keyE: Uint8Array;
+  /** per-key tangent (value per second) for E.spline segments: monotone cubic (PCHIP), so multi-key arcs have continuous velocity through every key */
+  keyM: Float32Array;
   startSparse: CompiledSparse | null;
   holdT: number;
   hasHand: boolean;
@@ -188,9 +192,34 @@ export function compileMove(def: MoveDef): CompiledMove {
     });
     trackN[ti] = segs.length + 1;
   });
+  const keyMa = new Float32Array(keyT.length);
+  chans.forEach((_c, ti) => {
+    const o = trackOff[ti];
+    const n = trackN[ti];
+    const d = (j: number): number => {
+      const h = keyT[o + j + 1] - keyT[o + j];
+      return h > 1e-6 ? (keyV[o + j + 1] - keyV[o + j]) / h : 0;
+    };
+    for (let j = 1; j < n - 1; j++) {
+      const h0 = keyT[o + j] - keyT[o + j - 1];
+      const h1 = keyT[o + j + 1] - keyT[o + j];
+      const d0 = d(j - 1);
+      const d1 = d(j);
+      if (h0 < 1e-6 || h1 < 1e-6 || d0 * d1 <= 0) keyMa[o + j] = 0;
+      else {
+        const w1 = 2 * h1 + h0;
+        const w2 = h1 + 2 * h0;
+        keyMa[o + j] = (w1 + w2) / (w1 / d0 + w2 / d1);
+      }
+    }
+    // ends: zero velocity (the move starts from / settles into a rest pose; the animator crossfades the entry)
+    keyMa[o] = 0;
+    keyMa[o + n - 1] = 0;
+  });
   return {
     def,
     id: def.id,
+    keyM: keyMa,
     total: t,
     segEnd,
     actStart,
@@ -209,7 +238,7 @@ export function compileMove(def: MoveDef): CompiledMove {
 
 /** Write the move's pose at base time `t` into `out` (only the channels the move touches). */
 export function sampleMove(cm: CompiledMove, t: number, out: Pose, weight = 1): void {
-  const { trackCh, trackOff, trackN, keyT, keyV, keyE } = cm;
+  const { trackCh, trackOff, trackN, keyT, keyV, keyE, keyM } = cm;
   for (let i = 0; i < trackCh.length; i++) {
     const o = trackOff[i];
     const n = trackN[i];
@@ -222,7 +251,12 @@ export function sampleMove(cm: CompiledMove, t: number, out: Pose, weight = 1): 
       const t1 = keyT[o + j + 1];
       const u = t1 > t0 ? (t - t0) / (t1 - t0) : 1;
       const a = keyV[o + j];
-      v = a + (keyV[o + j + 1] - a) * ease(keyE[o + j + 1], u);
+      if (keyE[o + j + 1] === E.spline) {
+        const hh = t1 - t0;
+        const u2 = u * u;
+        const u3 = u2 * u;
+        v = (2 * u3 - 3 * u2 + 1) * a + (u3 - 2 * u2 + u) * hh * keyM[o + j] + (-2 * u3 + 3 * u2) * keyV[o + j + 1] + (u3 - u2) * hh * keyM[o + j + 1];
+      } else v = a + (keyV[o + j + 1] - a) * ease(keyE[o + j + 1], u);
     }
     const c = trackCh[i];
     out[c] = weight >= 1 ? v : out[c] + (v - out[c]) * weight;

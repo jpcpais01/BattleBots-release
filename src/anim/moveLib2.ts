@@ -4,11 +4,13 @@
  */
 import { E } from './curves';
 import { _add as add, ACT, ANT, MOVES, REC, S as seg, registerMove } from './moveLib';
-import type { MoveDef, SegDef } from './moves';
+import type { MoveDef, Phase, SegDef } from './moves';
 import type { SparsePose } from './pose';
 
 void MOVES;
 void registerMove;
+
+const sp = (ph: Phase, dur: number, pose: SparsePose = {}): SegDef => seg(ph, dur, E.spline, pose);
 
 const cues = (act: number, heavy = true): MoveDef['cues'] => [
   { t: 0, type: 'servo', arg: heavy ? 1 : 0.5 },
@@ -27,6 +29,23 @@ add({
   ],
 });
 
+// Heavy-hit reactions (force >= 0.85 or a crit): the torso whips around against the planted hips, the knees buckle, the arms flare and the
+// body gives a step back. A = twist one way, B = the other (chosen from which of the attacker's hands landed).
+for (const [id, sg] of [['hitHeavyA', 1], ['hitHeavyB', -1]] as const) {
+  const arms = (o: number): SparsePose => ({ ax0: 0.46 + o, ay0: 0.02, az0: 0.16, aex0: 0.9, aey0: -0.4, ax1: 0.5 + o, ay1: 0.04, az1: 0.1, aex1: 0.9, aey1: -0.4 });
+  add({
+    id, kind: 'react', blendIn: 0.03, turnMul: 0.35,
+    segs: [
+      sp(REC, 0.07, { ...arms(0), pDrop: 0.2, pYaw: -0.22 + 0.3 * sg, sYaw: -0.2 + 0.5 * sg, cYaw: 0.2 * sg, sPitch: -0.12, sRoll: 0.1 * sg, nPitch: -0.2, look: 0.6 }),
+      sp(REC, 0.14, { ...arms(0.08), pDrop: 0.25, pYaw: -0.22 + 0.48 * sg, sYaw: -0.2 + 0.7 * sg, cYaw: 0.32 * sg, sPitch: 0.12, sRoll: -0.16 * sg, nPitch: 0.1, nYaw: -0.25 * sg, look: 0.45 }),
+      sp(REC, 0.15, { ...arms(0.04), pDrop: 0.17, pYaw: -0.22 + 0.2 * sg, sYaw: -0.2 + 0.32 * sg, cYaw: 0.12 * sg, sPitch: 0.18, sRoll: 0.06 * sg, nPitch: 0.12, look: 0.7 }),
+      sp(REC, 0.18, { pDrop: 0.1, sYaw: -0.22, sPitch: 0.14 }),
+      sp(REC, 0.14),
+    ],
+    root: [{ t0: 0.02, t1: 0.36, z: -0.26, ease: E.out2 }],
+  });
+}
+
 add({
   id: 'stagger', kind: 'react', blendIn: 0.05, noTurn: false, turnMul: 0.3,
   segs: [
@@ -44,9 +63,11 @@ add({
  * dropped, head lolled. PRONE: face down, arms folded under the chest, knees splayed.
  */
 const SUPINE: SparsePose = {
-  free: 1, look: 0, pPitch: -1.5, pY: -0.1, pZ: -0.45, pYaw: 0, pRoll: 0, sYaw: 0, sPitch: 0, pDrop: 0, nPitch: -0.12, nRoll: 0.22,
-  fw0: 1, fw1: 1, fx0: 0.2, fx1: 0.3, fy0: 0.08, fy1: 0.07, fz0: 0.84, fz1: 0.66, fp0: -0.1, fp1: -0.25, fk0: 0.2, fk1: 0.55,
-  ax0: 0.55, ay0: -0.5, az0: -0.15, aex0: 0.4, aey0: -0.6, ax1: 0.5, ay1: -0.5, az1: -0.2, aex1: 0.4, aey1: -0.6, hand0: 5, hand1: 5,
+  // a body that was knocked flat, not laid out: pelvis rolled a little, one leg flopped out straight, the other knee drawn up, one arm flung
+  // wide and the other across the chest plate, shoulders twisted, head lolled away
+  free: 1, look: 0, pPitch: -1.5, pY: -0.1, pZ: -0.45, pYaw: 0, pRoll: 0.16, sYaw: 0.28, sPitch: 0, sRoll: -0.1, pDrop: 0, nPitch: -0.18, nRoll: 0.35, nYaw: 0.4,
+  fw0: 1, fw1: 1, fx0: 0.42, fx1: 0.3, fy0: 0.08, fy1: 0.1, fz0: 0.8, fz1: 0.3, fp0: -0.25, fp1: 0.1, fk0: 0.3, fk1: 0.75,
+  ax0: 0.95, ay0: -0.4, az0: 0.0, aex0: 0.4, aey0: -0.6, ax1: 0.12, ay1: -0.38, az1: 0.24, aex1: 0.8, aey1: -0.3, hand0: 1, hand1: 5,
 };
 const PRONE: SparsePose = {
   free: 1, look: 0, pPitch: 1.38, pY: 0.06, pZ: 0.4, pYaw: 0, pRoll: 0, sYaw: 0, sPitch: 0, pDrop: 0, nPitch: -0.35,
@@ -61,37 +82,40 @@ function fall(id: string, dir: 1 | -1, lie: number, getup: boolean, ko: boolean)
   const segs: SegDef[] = dir === 1
     ? [
       // 0 recoil: the chest takes the hit, knees give
-      seg(REC, 0.12, E.out2, { free: 1, pPitch: -0.34, pDrop: 0.1, sPitch: -0.1, nPitch: -0.4, look: 0.4, fw0: 1, fw1: 1, fx0: 0.2, fx1: 0.24, fy0: 0.0, fy1: 0.0, fz0: 0.1, fz1: -0.12, fp0: 0, fp1: 0, ax0: 0.55, ay0: 0.05, az0: 0.05, aex0: 0.9, ax1: 0.55, ay1: 0.05, az1: 0.05, aex1: 0.9 }),
+      sp(REC, 0.12, { free: 1, pPitch: -0.34, pDrop: 0.1, sPitch: -0.1, nPitch: -0.4, look: 0.4, fw0: 1, fw1: 1, fx0: 0.2, fx1: 0.24, fy0: 0.0, fy1: 0.0, fz0: 0.1, fz1: -0.12, fp0: 0, fp1: 0, ax0: 0.55, ay0: 0.05, az0: 0.05, aex0: 0.9, ax1: 0.55, ay1: 0.05, az1: 0.05, aex1: 0.9 }),
       // 1 topple: tips over the heels, legs kick up and forward, arms fling out
-      seg(REC, 0.3, E.in2, { free: 1, look: 0.3, pPitch: -0.95, pY: 0.42, pZ: -0.3, nPitch: -0.3, sPitch: -0.05, fw0: 1, fw1: 1, fx0: 0.22, fx1: 0.26, fy0: 0.42, fy1: 0.3, fz0: 0.5, fz1: 0.36, fp0: 0.2, fp1: 0.2, fk0: 0.2, fk1: 0.2, ax0: 0.75, ay0: 0.25, az0: -0.1, aex0: 0.9, ax1: 0.7, ay1: 0.2, az1: -0.1, aex1: 0.9, hand0: 1, hand1: 1 }),
+      sp(REC, 0.3, { free: 1, look: 0.3, pPitch: -0.95, pY: 0.42, pZ: -0.3, nPitch: -0.3, sPitch: -0.05, fw0: 1, fw1: 1, fx0: 0.22, fx1: 0.26, fy0: 0.42, fy1: 0.3, fz0: 0.5, fz1: 0.36, fp0: 0.2, fp1: 0.2, fk0: 0.2, fk1: 0.2, ax0: 0.75, ay0: 0.25, az0: -0.1, aex0: 0.9, ax1: 0.7, ay1: 0.2, az1: -0.1, aex1: 0.9, hand0: 1, hand1: 1 }),
       // 2 land: back plate slams the floor, legs follow down
-      seg(REC, 0.2, E.out2, { ...base, pPitch: -1.56, pY: -0.06, nPitch: -0.45 }),
+      sp(REC, 0.2, { ...base, pPitch: -1.56, pY: -0.06, nPitch: -0.45 }),
       // 3 rebound settle
-      seg(REC, 0.16, E.back1, { ...base, pPitch: -1.47, pY: -0.04 }),
-      seg(REC, lie, E.sinIO, { ...base, nPitch: base.nPitch! - 0.04 }),
+      sp(REC, 0.16, { ...base, pPitch: -1.47, pY: -0.04 }),
+      sp(REC, lie, { ...base, nPitch: base.nPitch! - 0.04 }),
     ]
     : [
-      seg(REC, 0.12, E.out2, { free: 1, pPitch: 0.3, pDrop: 0.1, sPitch: 0.1, nPitch: 0.1, look: 0.4, fw0: 1, fw1: 1, fx0: 0.2, fx1: 0.24, fy0: 0.0, fy1: 0.0, fz0: 0.1, fz1: -0.1, fp0: 0, fp1: 0, ax0: 0.55, ay0: 0.05, az0: 0.05, aex0: 0.9, ax1: 0.55, ay1: 0.05, az1: 0.05, aex1: 0.9 }),
-      seg(REC, 0.3, E.in2, { free: 1, look: 0.3, pPitch: 0.9, pY: 0.45, pZ: 0.25, nPitch: -0.2, fw0: 1, fw1: 1, fx0: 0.22, fx1: 0.24, fy0: 0.3, fy1: 0.25, fz0: -0.4, fz1: -0.45, fp0: 0.5, fp1: 0.5, ax0: 0.45, ay0: 0.0, az0: 0.5, aex0: 0.6, aex1: 0.6, ax1: 0.5, ay1: 0.0, az1: 0.4, hand0: 1, hand1: 1 }),
-      seg(REC, 0.2, E.out2, { ...base, pPitch: 1.4, pY: 0.1 }),
-      seg(REC, 0.16, E.back1, { ...base, pPitch: 1.34, pY: 0.07 }),
-      seg(REC, lie, E.sinIO, { ...base, nPitch: base.nPitch! + 0.05 }),
+      sp(REC, 0.12, { free: 1, pPitch: 0.3, pDrop: 0.1, sPitch: 0.1, nPitch: 0.1, look: 0.4, fw0: 1, fw1: 1, fx0: 0.2, fx1: 0.24, fy0: 0.0, fy1: 0.0, fz0: 0.1, fz1: -0.1, fp0: 0, fp1: 0, ax0: 0.55, ay0: 0.05, az0: 0.05, aex0: 0.9, ax1: 0.55, ay1: 0.05, az1: 0.05, aex1: 0.9 }),
+      sp(REC, 0.3, { free: 1, look: 0.3, pPitch: 0.9, pY: 0.45, pZ: 0.25, nPitch: -0.2, fw0: 1, fw1: 1, fx0: 0.22, fx1: 0.24, fy0: 0.3, fy1: 0.25, fz0: -0.4, fz1: -0.45, fp0: 0.5, fp1: 0.5, ax0: 0.45, ay0: 0.0, az0: 0.5, aex0: 0.6, aex1: 0.6, ax1: 0.5, ay1: 0.0, az1: 0.4, hand0: 1, hand1: 1 }),
+      sp(REC, 0.2, { ...base, pPitch: 1.4, pY: 0.1 }),
+      sp(REC, 0.16, { ...base, pPitch: 1.34, pY: 0.07 }),
+      sp(REC, lie, { ...base, nPitch: base.nPitch! + 0.05 }),
     ];
   if (getup) {
     if (dir === 1) {
-      // supine get-up: tuck the knees and brace the hands, sit up, plant hands and feet in a crouch, stand
-      segs.push(seg(REC, 0.3, E.sinIO, { ...base, fz0: 0.46, fy0: 0.2, fz1: 0.34, fy1: 0.18, fx0: 0.24, fx1: 0.3, fp0: 0.25, fp1: 0.25, fk0: 0.3, fk1: 0.5, ax0: 0.5, ay0: -0.9, az0: -0.2, ax1: 0.5, ay1: -0.9, az1: -0.2, pPitch: -1.45, nPitch: 0.15, nRoll: 0 }));
-      segs.push(seg(REC, 0.32, E.sinIO, { free: 1, look: 0.2, pPitch: -0.5, pY: 0.04, pZ: -0.3, sPitch: 0.15, nPitch: 0.2, fw0: 1, fw1: 1, fx0: 0.26, fx1: 0.3, fy0: 0.1, fy1: 0.08, fz0: 0.4, fz1: 0.3, fp0: 0.2, fp1: 0.2, fk0: 0.3, fk1: 0.5, ax0: 0.45, ay0: -0.9, az0: -0.25, ax1: 0.45, ay1: -0.9, az1: -0.25, aex0: 0.3, aex1: 0.3, hand0: 1, hand1: 1 }));
-      segs.push(seg(REC, 0.32, E.sinIO, { free: 1, look: 0.4, pPitch: 0.45, pY: 0.22, pZ: -0.05, sPitch: 0.3, nPitch: 0.1, fw0: 1, fw1: 1, fx0: 0.27, fx1: 0.27, fy0: 0.0, fy1: 0.0, fz0: 0.2, fz1: 0.0, fp0: 0, fp1: 0, fk0: 0.3, fk1: 0.3, ax0: 0.3, ay0: -0.85, az0: 0.5, ax1: 0.32, ay1: -0.85, az1: 0.45, aex0: 0.3, aex1: 0.3, hand0: 1, hand1: 1 }));
-      segs.push(seg(REC, 0.3, E.sinIO, { free: 1, look: 0.8, pPitch: 0.12, pY: 0.7, pZ: 0.0, sPitch: 0.15, nPitch: 0.1, fw0: 1, fw1: 1, fx0: 0.2, fx1: 0.2, fy0: 0.0, fy1: 0.0, fz0: 0.16, fz1: -0.12, fp0: 0, fp1: 0, fk0: 0.15, fk1: 0.15, ax0: 0.3, ay0: 0.05, az0: 0.4, ax1: 0.16, ay1: 0.12, az1: 0.3, hand0: 0, hand1: 0 }));
-      segs.push(seg(REC, 0.26, E.sinIO));
+      // supine get-up: draw both knees in (feet flat beside the hips), brace the hands, sit up over the feet, rock the hips up over the heels
+      // into a squat with the hands on the floor, then stand. The centre of mass stays over the feet from the sit onward.
+      const feet = (z: number, y: number): SparsePose => ({ fw0: 1, fw1: 1, fx0: 0.27, fx1: 0.31, fy0: y, fy1: y, fz0: z, fz1: z - 0.04, fp0: 0.1, fp1: 0.1, fk0: 0.4, fk1: 0.5 });
+      segs.push(sp(REC, 0.3, { ...base, ...feet(0.28, 0.1), pPitch: -1.46, pY: -0.04, ax0: 0.5, ay0: -0.8, az0: -0.1, aex0: 0.4, ax1: 0.5, ay1: -0.8, az1: -0.1, aex1: 0.4, nPitch: 0.12, nRoll: 0, nYaw: 0, sYaw: 0, sRoll: 0, pRoll: 0, hand0: 1, hand1: 1 }));
+      segs.push(sp(REC, 0.34, { free: 1, look: 0.2, ...feet(0.22, 0.0), pPitch: -0.8, pY: 0.03, pZ: -0.34, sPitch: 0.12, nPitch: 0.2, ax0: 0.48, ay0: -0.9, az0: -0.3, ax1: 0.48, ay1: -0.9, az1: -0.3, aex0: 0.3, aex1: 0.3, hand0: 1, hand1: 1 }));
+      segs.push(sp(REC, 0.3, { free: 1, look: 0.35, ...feet(0.12, 0.0), pPitch: -0.2, pY: 0.1, pZ: -0.16, sPitch: 0.22, nPitch: 0.12, ax0: 0.4, ay0: -0.88, az0: 0.25, ax1: 0.42, ay1: -0.88, az1: 0.2, aex0: 0.3, aex1: 0.3, hand0: 1, hand1: 1 }));
+      segs.push(sp(REC, 0.32, { free: 1, look: 0.5, ...feet(0.14, 0.0), fx0: 0.27, fx1: 0.27, pPitch: 0.42, pY: 0.36, pZ: -0.02, sPitch: 0.28, nPitch: 0.1, ax0: 0.32, ay0: -0.86, az0: 0.5, ax1: 0.34, ay1: -0.86, az1: 0.45, aex0: 0.3, aex1: 0.3, hand0: 1, hand1: 1, fk0: 0.25, fk1: 0.25 }));
+      segs.push(sp(REC, 0.3, { free: 1, look: 0.8, pPitch: 0.14, pY: 0.7, pZ: 0.0, sPitch: 0.15, nPitch: 0.1, fw0: 1, fw1: 1, fx0: 0.2, fx1: 0.2, fy0: 0.0, fy1: 0.0, fz0: 0.16, fz1: -0.12, fp0: 0, fp1: 0, fk0: 0.15, fk1: 0.15, ax0: 0.3, ay0: 0.05, az0: 0.4, ax1: 0.16, ay1: 0.12, az1: 0.3, hand0: 0, hand1: 0 }));
+      segs.push(sp(REC, 0.26));
     } else {
       // prone get-up: hands under the shoulders, push up, drag the knees under, stand
-      segs.push(seg(REC, 0.3, E.sinIO, { ...base, pPitch: 1.3, ax0: 0.45, ay0: -0.8, az0: 0.3, ax1: 0.45, ay1: -0.8, az1: 0.25, aex0: 0.4, aex1: 0.4, fz0: -0.5, fz1: -0.55, nPitch: 0.1 }));
-      segs.push(seg(REC, 0.32, E.sinIO, { free: 1, look: 0.2, pPitch: 1.0, pY: 0.28, pZ: 0.25, sPitch: 0.1, nPitch: 0.1, fw0: 1, fw1: 1, fx0: 0.22, fx1: 0.22, fy0: 0.0, fy1: 0.0, fz0: -0.35, fz1: -0.4, fp0: 0.6, fp1: 0.6, ax0: 0.42, ay0: -0.9, az0: 0.3, ax1: 0.42, ay1: -0.9, az1: 0.25, aex0: 0.3, aex1: 0.3, hand0: 1, hand1: 1 }));
-      segs.push(seg(REC, 0.32, E.sinIO, { free: 1, look: 0.4, pPitch: 0.6, pY: 0.3, pZ: 0.1, sPitch: 0.2, nPitch: 0.1, fw0: 1, fw1: 1, fx0: 0.27, fx1: 0.27, fy0: 0.0, fy1: 0.0, fz0: 0.1, fz1: -0.05, fp0: 0, fp1: 0, ax0: 0.3, ay0: -0.8, az0: 0.45, ax1: 0.32, ay1: -0.8, az1: 0.4, aex0: 0.3, aex1: 0.3, hand0: 1, hand1: 1 }));
-      segs.push(seg(REC, 0.3, E.sinIO, { free: 1, look: 0.8, pPitch: 0.12, pY: 0.7, pZ: 0.0, sPitch: 0.15, nPitch: 0.1, fw0: 1, fw1: 1, fx0: 0.2, fx1: 0.2, fy0: 0.0, fy1: 0.0, fz0: 0.16, fz1: -0.12, fp0: 0, fp1: 0, fk0: 0.15, fk1: 0.15, ax0: 0.3, ay0: 0.05, az0: 0.4, ax1: 0.16, ay1: 0.12, az1: 0.3, hand0: 0, hand1: 0 }));
-      segs.push(seg(REC, 0.26, E.sinIO));
+      segs.push(sp(REC, 0.3, { ...base, pPitch: 1.3, ax0: 0.45, ay0: -0.8, az0: 0.3, ax1: 0.45, ay1: -0.8, az1: 0.25, aex0: 0.4, aex1: 0.4, fz0: -0.5, fz1: -0.55, nPitch: 0.1 }));
+      segs.push(sp(REC, 0.32, { free: 1, look: 0.2, pPitch: 1.0, pY: 0.28, pZ: 0.25, sPitch: 0.1, nPitch: 0.1, fw0: 1, fw1: 1, fx0: 0.22, fx1: 0.22, fy0: 0.0, fy1: 0.0, fz0: -0.35, fz1: -0.4, fp0: 0.6, fp1: 0.6, ax0: 0.42, ay0: -0.9, az0: 0.3, ax1: 0.42, ay1: -0.9, az1: 0.25, aex0: 0.3, aex1: 0.3, hand0: 1, hand1: 1 }));
+      segs.push(sp(REC, 0.32, { free: 1, look: 0.4, pPitch: 0.6, pY: 0.3, pZ: 0.1, sPitch: 0.2, nPitch: 0.1, fw0: 1, fw1: 1, fx0: 0.27, fx1: 0.27, fy0: 0.0, fy1: 0.0, fz0: 0.1, fz1: -0.05, fp0: 0, fp1: 0, ax0: 0.3, ay0: -0.8, az0: 0.45, ax1: 0.32, ay1: -0.8, az1: 0.4, aex0: 0.3, aex1: 0.3, hand0: 1, hand1: 1 }));
+      segs.push(sp(REC, 0.3, { free: 1, look: 0.8, pPitch: 0.12, pY: 0.7, pZ: 0.0, sPitch: 0.15, nPitch: 0.1, fw0: 1, fw1: 1, fx0: 0.2, fx1: 0.2, fy0: 0.0, fy1: 0.0, fz0: 0.16, fz1: -0.12, fp0: 0, fp1: 0, fk0: 0.15, fk1: 0.15, ax0: 0.3, ay0: 0.05, az0: 0.4, ax1: 0.16, ay1: 0.12, az1: 0.3, hand0: 0, hand1: 0 }));
+      segs.push(sp(REC, 0.26));
     }
   }
   const landT = 0.12 + 0.3 + 0.2;
@@ -114,81 +138,98 @@ add(fall('koFront', -1, 1.0, false, true));
 // SPECIALS (DESIGN 4.3)
 // ==================================================================================================
 
+// Specials are authored as multi-key arcs (wind-up -> peak -> swing through an intermediate key -> contact -> follow-through ->
+// recovery) on monotone cubic splines (E.spline): velocity is continuous through every key, so no joint is asked to jump and the
+// animator's rate limiter never has to step in (tools/jointprobe.mjs RAW=1 reports <= 40 deg/frame for every special).
+// Haymaker (Scrapyard, rear arm): gather, haul the fist up and back over the shoulder, throw it over the top in an arc, smash.
 add({
   id: 'haymaker', kind: 'special', input: 'special', arm: 1, blendIn: 0.06, energy: 45, cooldown: 7,
   segs: [
-    seg(ANT, 0.22, E.sinIO, { ax1: 0.34, ay1: 0.5, az1: 0.08, aex1: 0.5, aey1: -0.3, pYaw: -0.45, sYaw: -0.2, pDrop: 0.1, sPitch: 0.0 }),
-    seg(ANT, 0.3, E.sinIO, { ax1: 0.42, ay1: 0.9, az1: -0.2, aex1: 0.6, aey1: 0.7, pYaw: -0.75, sYaw: -0.34, pDrop: 0.22, sPitch: -0.14, sRoll: 0.18, awr1: 0.4, ay0: 0.25, az0: 0.34, nPitch: 0.12, fv1: 1 }),
-    seg(ACT, 0.2, E.ext, { ax1: 0.1, ay1: 0.1, az1: 0.97, aex1: 0.3, aey1: -0.2, aim1: 1, pYaw: 0.55, sYaw: -0.1, pDrop: 0.26, pZ: 0.2, sPitch: 0.42, sRoll: -0.1, awr1: 1.2, fv1: 1, nPitch: 0.15 }),
-    seg(ACT, 0.06, E.out2, { ax1: 0.1, ay1: 0.08, az1: 1.0, aex1: 0.3, aey1: -0.2, aim1: 1, pYaw: 0.66, sYaw: -0.06, pDrop: 0.28, pZ: 0.26, sPitch: 0.46, sRoll: -0.12, awr1: 1.25, fv1: 1, nPitch: 0.15 }),
-    seg(REC, 0.3, E.sinIO, { ax1: 0.12, ay1: -0.15, az1: 0.7, pYaw: 0.3, sYaw: -0.15, pDrop: 0.25, sPitch: 0.4, pZ: 0.15, fv1: 1 }),
-    seg(REC, 0.4, E.sinIO),
+    sp(ANT, 0.16, { ax1: 0.32, ay1: 0.3, az1: 0.12, aex1: 1.0, aey1: -0.1, pYaw: -0.4, sYaw: -0.18, pDrop: 0.14, sPitch: 0.02, ay0: 0.2, az0: 0.38, fv1: 1 }),
+    sp(ANT, 0.18, { ax1: 0.4, ay1: 0.68, az1: -0.02, aex1: 1.1, aey1: 0.0, pYaw: -0.68, sYaw: -0.3, pDrop: 0.2, sPitch: -0.05, sRoll: 0.14, awr1: 0.4, ay0: 0.25, az0: 0.34, nPitch: 0.1, fv1: 1 }),
+    sp(ANT, 0.14, { ax1: 0.44, ay1: 0.86, az1: -0.2, aex1: 1.1, aey1: 0.1, pYaw: -0.8, sYaw: -0.36, pDrop: 0.24, sPitch: -0.15, sRoll: 0.2, awr1: 0.5, ay0: 0.25, az0: 0.34, nPitch: 0.12, fv1: 1 }),
+    sp(ACT, 0.1, { ax1: 0.3, ay1: 0.7, az1: 0.32, aex1: 1.0, aey1: 0.0, pYaw: -0.25, sYaw: -0.26, pDrop: 0.25, pZ: 0.08, sPitch: 0.08, sRoll: 0.05, awr1: 0.8, ay0: 0.22, az0: 0.36, nPitch: 0.14, fv1: 1 }),
+    sp(ACT, 0.09, { ax1: 0.16, ay1: 0.34, az1: 0.78, aex1: 0.7, aey1: -0.2, aim1: 0.6, pYaw: 0.3, sYaw: -0.16, pDrop: 0.27, pZ: 0.16, sPitch: 0.32, sRoll: -0.05, awr1: 1.1, nPitch: 0.15, fv1: 1 }),
+    sp(ACT, 0.07, { ax1: 0.1, ay1: 0.1, az1: 0.97, aex1: 0.3, aey1: -0.2, aim1: 1, pYaw: 0.56, sYaw: -0.08, pDrop: 0.28, pZ: 0.24, sPitch: 0.44, sRoll: -0.1, awr1: 1.25, nPitch: 0.15, fv1: 1 }),
+    sp(REC, 0.22, { ax1: 0.12, ay1: -0.12, az1: 0.78, aex1: 0.3, aey1: -0.4, pYaw: 0.36, sYaw: -0.12, pDrop: 0.26, sPitch: 0.38, pZ: 0.18, fv1: 1 }),
+    sp(REC, 0.34, { ax1: 0.14, ay1: 0.08, az1: 0.45, pYaw: 0.1, sYaw: -0.15, pDrop: 0.12, sPitch: 0.2, pZ: 0.05, fv1: 1 }),
+    sp(REC, 0.3),
   ],
   hit: { src: 'fist1', dmg: 64, force: 1.35, kb: 6.4, poise: 48, stun: 0.6, height: 'high', aim: ['head', 'chest'], knock: 0.9, special: 'haymaker', radius: 1.5 },
-  root: [{ t0: 0.4, t1: 0.74, z: 0.7, ease: E.out2 }],
+  root: [{ t0: 0.4, t1: 0.74, z: 0.7, ease: E.sinIO }],
   cues: [{ t: 0, type: 'servo', arg: 1 }, { t: 0.5, type: 'whoosh', arg: 1.6 }],
 });
 
+// Piston Punch (Kodiak, rear arm): twist the whole body back and down, drive the hips through, the hydraulic ram fires on contact.
 add({
   id: 'piston', kind: 'special', input: 'special', arm: 1, blendIn: 0.06, energy: 50, cooldown: 7,
   segs: [
-    seg(ANT, 0.32, E.sinIO, { ax1: 0.16, ay1: 0.14, az1: 0.05, pYaw: -0.62, sYaw: -0.24, pDrop: 0.2, pZ: -0.07, sPitch: 0.15, fv1: 1, ay0: 0.2, az0: 0.38 }),
-    seg(ACT, 0.14, E.ext, { ax1: 0.12, ay1: 0.12, az1: 1.03, aim1: 1, pYaw: 0.45, sYaw: -0.12, pDrop: 0.14, pZ: 0.18, sPitch: 0.3, fv1: 1, awr1: 1.3, nPitch: 0.15 }),
-    seg(ACT, 0.05, E.out2, { ax1: 0.12, ay1: 0.12, az1: 1.06, aim1: 1, pYaw: 0.52, sYaw: -0.1, pDrop: 0.14, pZ: 0.24, sPitch: 0.32, fv1: 1, awr1: 1.35, nPitch: 0.15 }),
-    seg(REC, 0.28, E.out2, { ax1: 0.14, ay1: 0.12, az1: 0.8, pYaw: 0.35, pDrop: 0.12, sPitch: 0.26, pZ: 0.1, fv1: 1 }),
-    seg(REC, 0.34, E.io2),
+    sp(ANT, 0.14, { ax1: 0.16, ay1: 0.14, az1: 0.12, pYaw: -0.34, sYaw: -0.14, pDrop: 0.12, sPitch: 0.1, fv1: 1, ay0: 0.2, az0: 0.38 }),
+    sp(ANT, 0.2, { ax1: 0.16, ay1: 0.14, az1: 0.05, pYaw: -0.62, sYaw: -0.24, pDrop: 0.2, pZ: -0.07, sPitch: 0.15, fv1: 1, ay0: 0.2, az0: 0.38 }),
+    sp(ACT, 0.09, { ax1: 0.13, ay1: 0.13, az1: 0.56, aim1: 0.5, pYaw: -0.02, sYaw: -0.1, pDrop: 0.18, pZ: 0.07, sPitch: 0.24, fv1: 1, awr1: 0.8, ay0: 0.2, az0: 0.38 }),
+    sp(ACT, 0.08, { ax1: 0.12, ay1: 0.12, az1: 1.03, aim1: 1, pYaw: 0.45, sYaw: -0.12, pDrop: 0.14, pZ: 0.18, sPitch: 0.3, fv1: 1, awr1: 1.3, nPitch: 0.15 }),
+    sp(ACT, 0.06, { ax1: 0.12, ay1: 0.12, az1: 1.06, aim1: 1, pYaw: 0.52, sYaw: -0.1, pDrop: 0.14, pZ: 0.24, sPitch: 0.32, fv1: 1, awr1: 1.35, nPitch: 0.15 }),
+    sp(REC, 0.26, { ax1: 0.14, ay1: 0.12, az1: 0.8, pYaw: 0.35, pDrop: 0.12, sPitch: 0.26, pZ: 0.1, fv1: 1 }),
+    sp(REC, 0.34),
   ],
   hit: { src: 'fist1', dmg: 54, force: 1.45, kb: 9.5, poise: 60, stun: 0.5, height: 'high', aim: ['chest', 'head'], knock: 1.0, special: 'piston', radius: 1.5, slam: true },
-  root: [{ t0: 0.26, t1: 0.5, z: 0.6, ease: E.out2 }],
-  cues: [{ t: 0.04, type: 'fx', name: 'charge', arg: 1 }, { t: 0.32, type: 'fx', name: 'piston' }, { t: 0.3, type: 'whoosh', arg: 1.5 }],
+  root: [{ t0: 0.3, t1: 0.56, z: 0.6, ease: E.sinIO }],
+  cues: [{ t: 0.04, type: 'fx', name: 'charge', arg: 1 }, { t: 0.43, type: 'fx', name: 'piston' }, { t: 0.4, type: 'whoosh', arg: 1.5 }],
 });
 
-// Jet Fist: wrist thrusters carry the whole body forward ~3 m; the legs trail behind off the floor (pose-owned feet) so nothing skates.
-const JETLEGS: SparsePose = { fw0: 1, fw1: 1, fx0: 0.2, fx1: 0.22, fy0: 0.35, fy1: 0.28, fz0: -0.3, fz1: -0.5, fp0: 0.7, fp1: 0.8, fk0: 0.1, fk1: 0.1 };
+// Jet Fist (Zephyr, lead arm): crouch, wrist thrusters ignite, the whole body skims ~3 m forward with the legs trailing off the floor, punch at the end.
+const jetLegs = (k: number): SparsePose => ({ fw0: k, fw1: k, fx0: 0.2, fx1: 0.22, fy0: 0.35 * k, fy1: 0.28 * k, fz0: -0.3 * k, fz1: -0.5 * k, fp0: 0.7 * k, fp1: 0.8 * k, fk0: 0.1, fk1: 0.1 });
 add({
-  id: 'jet', kind: 'special', input: 'special', arm: 0, blendIn: 0.05, energy: 40, cooldown: 6,
+  id: 'jet', kind: 'special', input: 'special', arm: 0, lunge: 3.0, blendIn: 0.05, energy: 40, cooldown: 6,
   segs: [
-    seg(ANT, 0.22, E.sinIO, { pDrop: 0.32, sPitch: 0.3, pYaw: -0.3, sYaw: -0.2, ax0: 0.2, ay0: -0.1, az0: 0.2, ax1: 0.2, ay1: 0.1, az1: 0.15, nPitch: 0.1 }),
-    seg(ACT, 0.3, E.ext, { ...JETLEGS, pDrop: 0.2, sPitch: 0.5, pPitch: 0.1, pYaw: -0.08, sYaw: -0.1, ax0: 0.12, ay0: 0.08, az0: 0.98, aim0: 1, awr0: 1.3, ax1: 0.3, ay1: -0.1, az1: 0.05, aex1: 0.9, pZ: 0.12 }),
-    seg(ACT, 0.06, E.out2, { ...JETLEGS, pDrop: 0.2, sPitch: 0.5, pPitch: 0.1, pYaw: -0.05, sYaw: -0.08, ax0: 0.12, ay0: 0.08, az0: 1.0, aim0: 1, awr0: 1.35, ax1: 0.3, ay1: -0.1, az1: 0.05, aex1: 0.9, pZ: 0.14 }),
-    seg(REC, 0.28, E.sinIO, { fw0: 0.6, fw1: 0.6, fx0: 0.2, fx1: 0.22, fy0: 0.1, fy1: 0.08, fz0: 0.1, fz1: -0.2, pDrop: 0.15, sPitch: 0.3, ax0: 0.2, ay0: 0.1, az0: 0.6 }),
-    seg(REC, 0.3, E.sinIO),
+    sp(ANT, 0.12, { pDrop: 0.2, sPitch: 0.2, pYaw: -0.2, sYaw: -0.12, ax0: 0.2, ay0: -0.05, az0: 0.2, ax1: 0.2, ay1: 0.1, az1: 0.15, nPitch: 0.05 }),
+    sp(ANT, 0.14, { pDrop: 0.32, sPitch: 0.3, pYaw: -0.3, sYaw: -0.2, ax0: 0.2, ay0: -0.1, az0: 0.2, ax1: 0.2, ay1: 0.1, az1: 0.15, nPitch: 0.1 }),
+    sp(ACT, 0.1, { ...jetLegs(0.55), pDrop: 0.26, sPitch: 0.4, pPitch: 0.06, pYaw: -0.16, sYaw: -0.12, ax0: 0.15, ay0: 0.0, az0: 0.6, aim0: 0.6, awr0: 0.8, ax1: 0.28, ay1: -0.05, az1: 0.08, aex1: 0.9, pZ: 0.06 }),
+    sp(ACT, 0.14, { ...jetLegs(1), pDrop: 0.2, sPitch: 0.5, pPitch: 0.1, pYaw: -0.08, sYaw: -0.1, ax0: 0.12, ay0: 0.08, az0: 0.98, aim0: 1, awr0: 1.3, ax1: 0.3, ay1: -0.1, az1: 0.05, aex1: 0.9, pZ: 0.12 }),
+    sp(ACT, 0.06, { ...jetLegs(1), pDrop: 0.2, sPitch: 0.5, pPitch: 0.1, pYaw: -0.05, sYaw: -0.08, ax0: 0.12, ay0: 0.08, az0: 1.0, aim0: 1, awr0: 1.35, ax1: 0.3, ay1: -0.1, az1: 0.05, aex1: 0.9, pZ: 0.14 }),
+    sp(REC, 0.16, { ...jetLegs(0.7), pDrop: 0.18, sPitch: 0.36, ax0: 0.18, ay0: 0.1, az0: 0.74, pZ: 0.08 }),
+    sp(REC, 0.2, { fw0: 0.3, fw1: 0.3, fx0: 0.2, fx1: 0.22, fy0: 0.06, fy1: 0.05, fz0: 0.1, fz1: -0.15, pDrop: 0.15, sPitch: 0.24, ax0: 0.2, ay0: 0.1, az0: 0.5 }),
+    sp(REC, 0.3),
   ],
   hit: { src: 'fist0', dmg: 44, force: 1.1, kb: 5.5, poise: 36, stun: 0.4, height: 'high', aim: ['head', 'chest'], knock: 0.6, special: 'jet', radius: 1.3 },
-  root: [{ t0: 0.2, t1: 0.56, z: 3.0, ease: E.sinIO }],
-  cues: [{ t: 0.05, type: 'fx', name: 'charge' }, { t: 0.22, type: 'fx', name: 'thrust' }, { t: 0.22, type: 'whoosh', arg: 1.8 }],
+  root: [{ t0: 0.26, t1: 0.58, z: 3.0, ease: E.sinIO }],
+  cues: [{ t: 0.05, type: 'fx', name: 'charge' }, { t: 0.26, type: 'fx', name: 'thrust' }, { t: 0.26, type: 'whoosh', arg: 1.8 }],
 });
 
+// Buzzsaw (Talon, lead arm): coil, then a stuttering drive of the spinning knuckles into the target.
 add({
   id: 'buzzsaw', kind: 'special', input: 'special', arm: 0, blendIn: 0.05, energy: 50, cooldown: 7,
   segs: [
-    seg(ANT, 0.24, E.sinIO, { pDrop: 0.2, pYaw: -0.4, sYaw: -0.2, ax0: 0.3, ay0: 0.1, az0: 0.3, sPitch: 0.2 }),
-    seg(ACT, 0.14, E.ext, { ax0: 0.17, ay0: 0.08, az0: 0.96, aim0: 1, awr0: 0.2, pDrop: 0.16, sPitch: 0.3, pZ: 0.1, pYaw: -0.1, sYaw: -0.1 }),
-    seg(ACT, 0.11, E.sinIO, { ax0: 0.17, ay0: 0.1, az0: 1.0, aim0: 1, awr0: 1.5, pDrop: 0.16, sPitch: 0.3, pZ: 0.12, pYaw: -0.1, sYaw: -0.1 }),
-    seg(ACT, 0.11, E.sinIO, { ax0: 0.17, ay0: 0.06, az0: 0.98, aim0: 1, awr0: 0.2, pDrop: 0.16, sPitch: 0.3, pZ: 0.14, pYaw: -0.1, sYaw: -0.1 }),
-    seg(ACT, 0.11, E.sinIO, { ax0: 0.17, ay0: 0.1, az0: 1.0, aim0: 1, awr0: 1.5, pDrop: 0.16, sPitch: 0.3, pZ: 0.16, pYaw: -0.1, sYaw: -0.1 }),
-    seg(ACT, 0.11, E.sinIO, { ax0: 0.17, ay0: 0.08, az0: 0.98, aim0: 1, awr0: 0.2, pDrop: 0.16, sPitch: 0.3, pZ: 0.18, pYaw: -0.1, sYaw: -0.1 }),
-    seg(REC, 0.26, E.sinIO, { ax0: 0.2, ay0: 0.1, az0: 0.6, pDrop: 0.14, sPitch: 0.25 }),
-    seg(REC, 0.3, E.sinIO),
+    sp(ANT, 0.12, { pDrop: 0.12, pYaw: -0.22, sYaw: -0.12, ax0: 0.28, ay0: 0.08, az0: 0.3, sPitch: 0.12 }),
+    sp(ANT, 0.14, { pDrop: 0.2, pYaw: -0.4, sYaw: -0.2, ax0: 0.3, ay0: 0.1, az0: 0.3, sPitch: 0.2 }),
+    sp(ACT, 0.14, { ax0: 0.17, ay0: 0.08, az0: 0.96, aim0: 1, awr0: 0.2, pDrop: 0.16, sPitch: 0.3, pZ: 0.1, pYaw: -0.1, sYaw: -0.1 }),
+    sp(ACT, 0.11, { ax0: 0.17, ay0: 0.1, az0: 1.0, aim0: 1, awr0: 1.5, pDrop: 0.16, sPitch: 0.3, pZ: 0.12, pYaw: -0.1, sYaw: -0.1 }),
+    sp(ACT, 0.11, { ax0: 0.17, ay0: 0.06, az0: 0.98, aim0: 1, awr0: 0.2, pDrop: 0.16, sPitch: 0.3, pZ: 0.14, pYaw: -0.1, sYaw: -0.1 }),
+    sp(ACT, 0.11, { ax0: 0.17, ay0: 0.1, az0: 1.0, aim0: 1, awr0: 1.5, pDrop: 0.16, sPitch: 0.3, pZ: 0.16, pYaw: -0.1, sYaw: -0.1 }),
+    sp(ACT, 0.11, { ax0: 0.17, ay0: 0.08, az0: 0.98, aim0: 1, awr0: 0.2, pDrop: 0.16, sPitch: 0.3, pZ: 0.18, pYaw: -0.1, sYaw: -0.1 }),
+    sp(REC, 0.26, { ax0: 0.2, ay0: 0.1, az0: 0.6, pDrop: 0.14, sPitch: 0.25 }),
+    sp(REC, 0.3),
   ],
   hit: { src: 'fist0', dmg: 10, force: 0.4, kb: 1.8, poise: 8, stun: 0.14, height: 'high', aim: ['head', 'chest'], multi: 0.11, dot: 7, special: 'buzzsaw', radius: 1.3 },
-  root: [{ t0: 0.24, t1: 0.8, z: 1.1, ease: E.io2 }],
+  root: [{ t0: 0.26, t1: 0.82, z: 1.1, ease: E.io2 }],
   cues: [{ t: 0.1, type: 'fx', name: 'saw', arg: 1 }, { t: 0.26, type: 'whoosh', arg: 1.0 }],
 });
 
+// Tesla Knuckle (Volta, rear arm): both fists charge up at the chest, the rear arm is hauled back and fires an arc into the target.
 add({
   id: 'tesla', kind: 'special', input: 'special', arm: 1, blendIn: 0.06, energy: 50, cooldown: 7,
   segs: [
-    seg(ANT, 0.2, E.sinIO, { ax0: 0.2, ay0: 0.22, az0: 0.2, ax1: 0.2, ay1: 0.22, az1: 0.2, aex0: 0.6, aex1: 0.6, pDrop: 0.14, sPitch: 0.04, nPitch: 0.15 }),
-    seg(ANT, 0.22, E.sinIO, { ax1: 0.14, ay1: 0.14, az1: 0.05, pYaw: -0.6, sYaw: -0.22, pDrop: 0.18, pZ: -0.05, sPitch: 0.14, fv1: 1, ay0: 0.2, az0: 0.38 }),
-    seg(ACT, 0.14, E.ext, { ax1: 0.12, ay1: 0.12, az1: 1.0, aim1: 1, pYaw: 0.42, sYaw: -0.12, pDrop: 0.12, pZ: 0.16, sPitch: 0.28, fv1: 1, awr1: 1.3, nPitch: 0.15 }),
-    seg(ACT, 0.05, E.out2, { ax1: 0.12, ay1: 0.12, az1: 1.04, aim1: 1, pYaw: 0.48, sYaw: -0.1, pDrop: 0.12, pZ: 0.2, sPitch: 0.3, fv1: 1, awr1: 1.35, nPitch: 0.15 }),
-    seg(REC, 0.26, E.out2, { ax1: 0.14, ay1: 0.12, az1: 0.7, pYaw: 0.25, pDrop: 0.1, sPitch: 0.2, fv1: 1 }),
-    seg(REC, 0.3, E.io2),
+    sp(ANT, 0.2, { ax0: 0.2, ay0: 0.22, az0: 0.2, ax1: 0.2, ay1: 0.22, az1: 0.2, aex0: 0.6, aex1: 0.6, pDrop: 0.14, sPitch: 0.04, nPitch: 0.15 }),
+    sp(ANT, 0.22, { ax1: 0.14, ay1: 0.14, az1: 0.05, pYaw: -0.6, sYaw: -0.22, pDrop: 0.18, pZ: -0.05, sPitch: 0.14, fv1: 1, ay0: 0.2, az0: 0.38 }),
+    sp(ACT, 0.09, { ax1: 0.13, ay1: 0.13, az1: 0.55, aim1: 0.5, pYaw: -0.02, sYaw: -0.1, pDrop: 0.15, pZ: 0.06, sPitch: 0.22, fv1: 1, awr1: 0.8, ay0: 0.2, az0: 0.38 }),
+    sp(ACT, 0.08, { ax1: 0.12, ay1: 0.12, az1: 1.0, aim1: 1, pYaw: 0.42, sYaw: -0.12, pDrop: 0.12, pZ: 0.16, sPitch: 0.28, fv1: 1, awr1: 1.3, nPitch: 0.15 }),
+    sp(ACT, 0.06, { ax1: 0.12, ay1: 0.12, az1: 1.04, aim1: 1, pYaw: 0.48, sYaw: -0.1, pDrop: 0.12, pZ: 0.2, sPitch: 0.3, fv1: 1, awr1: 1.35, nPitch: 0.15 }),
+    sp(REC, 0.26, { ax1: 0.14, ay1: 0.12, az1: 0.7, pYaw: 0.25, pDrop: 0.1, sPitch: 0.2, fv1: 1 }),
+    sp(REC, 0.3),
   ],
   hit: { src: 'fist1', dmg: 36, force: 0.95, kb: 3.0, poise: 30, stun: 0.3, height: 'high', aim: ['head', 'chest'], zap: 1.2, headBonus: 1.7, special: 'tesla', radius: 1.5 },
-  root: [{ t0: 0.34, t1: 0.58, z: 0.5, ease: E.out2 }],
-  cues: [{ t: 0.02, type: 'fx', name: 'charge', arg: 2 }, { t: 0.46, type: 'fx', name: 'arc' }, { t: 0.46, type: 'whoosh', arg: 1.3 }],
+  root: [{ t0: 0.4, t1: 0.62, z: 0.5, ease: E.sinIO }],
+  cues: [{ t: 0.02, type: 'fx', name: 'charge', arg: 2 }, { t: 0.51, type: 'fx', name: 'arc' }, { t: 0.5, type: 'whoosh', arg: 1.3 }],
 });
 
 add({
@@ -338,6 +379,7 @@ add({
 // the stretcher scene then raises one hand
 const LYING: SparsePose = {
   ...SUPINE,
+  pRoll: 0, sYaw: 0, sRoll: 0, nYaw: 0,
   nRoll: 0.1, nPitch: -0.1,
   fx0: 0.13, fx1: 0.13, fy0: 0.07, fy1: 0.07, fz0: 0.84, fz1: 0.82, fp0: -0.1, fp1: -0.1, fk0: 0.05, fk1: 0.05,
   ax0: 0.1, ay0: -0.3, az0: 0.22, aex0: 0.9, aey0: -0.4, awp0: 0.1, hand0: 5,

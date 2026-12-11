@@ -78,6 +78,9 @@ export class Locomotion {
   private thr: number;
   private p: LocoParams;
   private lastMoveSpeed = 0;
+  /** low-passed local velocity used for the step lead: a one-frame root jolt (collision shove, hit shunt) must not teleport the landing spots */
+  private svx = 0;
+  private svz = 0;
 
   constructor(p: LocoParams, public mirror: 1 | -1) {
     this.p = p;
@@ -94,6 +97,7 @@ export class Locomotion {
 
   /** plant both feet at their homes under the given root */
   reset(r: RootState): void {
+    this.svx = this.svz = 0;
     for (let i = 0; i < 2; i++) this.reseat(i, r);
   }
 
@@ -125,8 +129,12 @@ export class Locomotion {
     this.speedN = clamp(speed / Math.max(0.5, moveSpeedMax), 0, 1.3);
     this.lastMoveSpeed = speed;
     // local velocity
-    const vlx = r.vx * c - r.vz * s;
-    const vlz = r.vx * s + r.vz * c;
+    const rvx = r.vx * c - r.vz * s;
+    const rvz = r.vx * s + r.vz * c;
+    this.svx = damp(this.svx, rvx, dt > 0 ? 11 : 0, dt);
+    this.svz = damp(this.svz, rvz, dt > 0 ? 11 : 0, dt);
+    const vlx = this.svx;
+    const vlz = this.svz;
     const L = this.p.L;
     const stepT = (this.baseT * (1 - 0.32 * clamp(this.speedN, 0, 1))) * (this.hop ? 1.5 : 1);
     const stepH = (this.stepH * (0.55 + 0.7 * clamp(this.speedN, 0, 1))) * (this.hop ? 1.7 : 1);
@@ -161,8 +169,9 @@ export class Locomotion {
         swingingCount++;
         f.t += dt;
         // re-aim at the predicted landing spot while in flight
-        f.tx = ix;
-        f.tz = iz;
+        const maxD = 7 * dt;
+        f.tx += clamp(ix - f.tx, -maxD, maxD);
+        f.tz += clamp(iz - f.tz, -maxD, maxD);
         f.tyaw = iyaw;
         const u = clamp(f.t / f.T, 0, 1);
         this.stepPhase = u;
