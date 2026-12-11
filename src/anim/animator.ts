@@ -463,7 +463,11 @@ export class Animator {
       _v1.set(side * r.hipX, -r.hipDrop, 0);
       const rel = this.footYaw[i] - pYaw;
       _pole.set(Math.sin(rel) + side * out[CHI.fk[i]], 0.05, Math.cos(rel));
+      // keep the knee plane continuous: a leg at full stretch (high kicks) would otherwise flip it in one step
+      if (this.legPerpOk[i] && !instant) limitPoleTwist(_v1, _v2, _pole, this.legPerp[i], 0.16);
       solveTwoBone(_v1, _v2, r.thigh, r.shin, _pole, _res);
+      this.legPerp[i].copy(_res.perp);
+      this.legPerpOk[i] = true;
       applyLimbPole(_res, 1, _qa, _qb);
       const lo = k === 'L' ? 0 : 1;
       this.lim(_qa, JI.thigh + lo);
@@ -572,6 +576,8 @@ export class Animator {
   /** last step's elbow-plane direction per arm (limitPoleTwist keeps the plane continuous) */
   private readonly armPerp = [new Vector3(0, -1, 0), new Vector3(0, -1, 0)];
   private readonly armPerpOk = [false, false];
+  private readonly legPerp = [new Vector3(0, 0, 1), new Vector3(0, 0, 1)];
+  private readonly legPerpOk = [false, false];
   /** per-arm IK diagnostics (target in chest space, distance / arm length, elbow flex, aim weight, upper-arm direction): read by tools/jointprobe */
   readonly dbgArm = [new Float32Array(9), new Float32Array(9)];
   private readonly ankle = [new Vector3(), new Vector3()];

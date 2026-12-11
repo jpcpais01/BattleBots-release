@@ -86,7 +86,8 @@ function fall(id: string, dir: 1 | -1, lie: number, getup: boolean, ko: boolean)
       // 1 topple: tips over the heels, legs kick up and forward, arms fling out
       sp(REC, 0.3, { free: 1, look: 0.3, pPitch: -0.95, pY: 0.42, pZ: -0.3, nPitch: -0.3, sPitch: -0.05, fw0: 1, fw1: 1, fx0: 0.22, fx1: 0.26, fy0: 0.42, fy1: 0.3, fz0: 0.5, fz1: 0.36, fp0: 0.2, fp1: 0.2, fk0: 0.2, fk1: 0.2, ax0: 0.75, ay0: 0.25, az0: -0.1, aex0: 0.9, ax1: 0.7, ay1: 0.2, az1: -0.1, aex1: 0.9, hand0: 1, hand1: 1 }),
       // 2 land: back plate slams the floor, legs follow down
-      sp(REC, 0.2, { ...base, pPitch: -1.56, pY: -0.06, nPitch: -0.45 }),
+      // (the arms only open to their rest pose in the rebound: swinging the second arm across the chest while the torso flips made the elbow plane snap)
+      sp(REC, 0.2, { ...base, pPitch: -1.56, pY: -0.06, nPitch: -0.45, ax0: 0.85, ay0: -0.1, az0: 0.0, ax1: 0.5, ay1: -0.05, az1: 0.05, aex1: 0.9, aey1: -0.2 }),
       // 3 rebound settle
       sp(REC, 0.16, { ...base, pPitch: -1.47, pY: -0.04 }),
       sp(REC, lie, { ...base, nPitch: base.nPitch! - 0.04 }),
