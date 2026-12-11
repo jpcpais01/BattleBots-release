@@ -455,7 +455,7 @@ export class FightScene implements GameScene {
     const o = this.world.outcome!;
     this.setPhase('victory');
     this.victory.begin(this.fighters[o.winner], this.fighters[o.loser], o.winner === this.playerIdx);
-    this.cam.setMode('victory');
+    this.cam.setMode('victory', true);
     sfx('sfx:confetti', {});
     sfx('sfx:crowd', { kind: o.winner === this.playerIdx ? 'cheer' : 'boo', intensity: 1 });
     this.hud.setPhaseVisible(false);
