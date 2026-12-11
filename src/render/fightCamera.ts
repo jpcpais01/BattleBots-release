@@ -39,6 +39,8 @@ export class FightCamera {
   readonly travel = new Vector3(0, 0, -1);
   /** which side the KO replay favours (+1/-1) */
   koSide = 1;
+  /** horizontal radius of the subject in the KO shot (m) */
+  focusR = 1;
   aspect = 16 / 9;
 
   private pos = new Vector3(0, 1.4, 8);
@@ -124,16 +126,18 @@ export class FightCamera {
         break;
       }
       case 'ko': {
-        // low three-quarter replay angle on the loser, slow push-in
+        // the viewer's side of the ring, a little off-axis, backed off until the whole body fits the frame width, slow push-in
         const u = clamp(this.modeT / 2.6, 0, 1);
-        const base = Math.atan2(this.focus.x, this.focus.z) + this.koSide * 0.95;
-        const dist = lerp(5.2, 3.5, smoothstep(0, 1, u));
-        P.set(this.focus.x + Math.sin(base) * dist, 0.75 + u * 0.2, this.focus.z + Math.cos(base) * dist);
-        this.inside(P, 4.5);
-        L.set(this.focus.x, 1.05, this.focus.z);
-        fovT = narrow ? 44 : 30;
-        posRate = 3.2;
-        lookRate = 5;
+        const base = this.koSide * 0.45;
+        const tanH = Math.tan((((narrow ? 44 : 32) * Math.PI) / 360)) * Math.min(this.aspect, 2.4);
+        const fit = clamp((this.focusR * 1.1) / tanH, 3.4, 8);
+        const dist = lerp(fit * 1.12, fit, smoothstep(0, 1, u));
+        P.set(this.focus.x + Math.sin(base) * dist, 0.9 + u * 0.25, this.focus.z + Math.cos(base) * dist);
+        this.inside(P, 4.3);
+        L.set(this.focus.x, Math.max(0.35, this.focus.y * 0.9 + 0.15), this.focus.z);
+        fovT = narrow ? 44 : 32;
+        posRate = 9;
+        lookRate = 12;
         break;
       }
       case 'victory': {

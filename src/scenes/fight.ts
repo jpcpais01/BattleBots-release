@@ -25,6 +25,7 @@ import { StretcherStage } from './stretcher';
 import type { GameScene, SceneContext } from './types';
 import { VictoryStage } from './victory';
 
+const _koV = new Vector3();
 export type Phase = 'intro' | 'countdown' | 'fight' | 'ko' | 'victory' | 'stretcher' | 'done';
 
 export interface FightInit {
@@ -282,7 +283,22 @@ export class FightScene implements GameScene {
     this.cam.b.set(fb.bot.root.position.x, 0, fb.bot.root.position.z);
     if (this.phase === 'ko') {
       const l = this.fighters[this.koTarget];
-      this.cam.focus.set(l.bot.root.position.x, 1, l.bot.root.position.z);
+      // frame the whole fallen body (head, hands, feet), not the root: a body lying along the arena can be 2.5 m long
+      const J = l.bot.joints;
+      const pts = [J.head, J.chest, J.pelvis, J.hand.L, J.hand.R, J.foot.L, J.foot.R];
+      let cx = 0, cy = 0, cz = 0;
+      for (const o of pts) {
+        o.getWorldPosition(_koV);
+        cx += _koV.x; cy += _koV.y; cz += _koV.z;
+      }
+      cx /= pts.length; cy /= pts.length; cz /= pts.length;
+      let r = 0.6;
+      for (const o of pts) {
+        o.getWorldPosition(_koV);
+        r = Math.max(r, Math.hypot(_koV.x - cx, _koV.z - cz) + 0.35);
+      }
+      this.cam.focus.set(cx, Math.max(0.4, cy), cz);
+      this.cam.focusR = r;
     }
     if (this.phase === 'victory') this.victory.render(frameDt);
     if (this.phase === 'stretcher') this.stretcher.render(frameDt);
@@ -613,7 +629,7 @@ export class FightScene implements GameScene {
     this.excite = 1.2;
     this.hud.setPhaseVisible(true);
     this.setPhase('ko');
-    this.cam.setMode('ko');
+    this.cam.setMode('ko', true);
     this.cam.addTrauma(0.5);
     if (m !== 'DECISION') {
       this.requestHitStop(240);
