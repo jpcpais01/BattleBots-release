@@ -235,7 +235,10 @@ export class FightDirector {
     const st = this.brains[atk.idx].style;
     if (!atk.armUsable(0) && !atk.armUsable(1)) return null;
     if (!atk.legUsable(0) || !atk.legUsable(1)) return null;
-    if (!this.rng.chance(clamp(0.25 + st.grapple, 0.1, 0.95))) return null;
+    // a throw needs the victim's balance to be beaten: a fresh, planted bot stuffs it (the clinch just ends in a shove), a rocked or tired one goes over
+    const balance = clamp(vic.poise / vic.poiseMax, 0, 1);
+    const beaten = 0.2 + 0.55 * (1 - balance) + (vic.rockedUntil > this.world.matchTime ? 0.3 : 0) + 0.2 * clamp(atk.mass / vic.mass - 1, -0.5, 0.5);
+    if (!this.rng.chance(clamp((0.25 + st.grapple) * beaten, 0.05, 0.95))) return null;
     const both = atk.armUsable(0) && atk.armUsable(1);
     const ratio = clamp(atk.mass / vic.mass, 0.5, 1.8);
     const ws: Array<[string, number]> = [['plumKnee', 1.0]];

@@ -474,6 +474,14 @@ export class Brain {
 
   // ---- guard ----------------------------------------------------------------------------------------------------------------------
 
+  /** after a defended strike the bot stays braced for the rest of the string (the next shot comes faster than a reaction) */
+  private brace(secs: number): void {
+    if (!this.rng.chance(0.45 + 0.5 * this.skill)) return;
+    this.guardOn = true;
+    this.guardToggleAt = this.t + secs;
+    this.guardLapseUntil = 0;
+  }
+
   /**
    * The guard is the default of a bot that is inside striking range and not punching: hands up while it circles, with the lapses of a real
    * fighter (a skilled, cautious bot rarely drops them; it always drops them while it throws and for a moment after). A strike meets whatever
@@ -492,12 +500,15 @@ export class Brain {
       return false;
     }
     // walking in or out fast (or a lateral burst) takes the hands off the guard: the block move slows the feet
-    if (Math.abs(fwd) > 0.75 || this.t < this.burstUntil) return false;
+    // the foe is winding up / stepping in for a shot: a bot that reads the shoulders gets the hands up first
+    const winding = !!this.foe && this.foe.planActive && this.rng.chance(0.35 + 0.6 * this.skill);
+    const immediate = dist < this.reachOfFoe('jab') + 0.1;
+    if (!immediate && !winding && (Math.abs(fwd) > 0.75 || this.t < this.burstUntil)) return false;
     void side;
-    if (this.t < this.guardLapseUntil) return false;
-    if (this.t >= this.guardToggleAt) {
+    if (this.t < this.guardLapseUntil && !winding) return false;
+    if (this.t >= this.guardToggleAt || (winding && !this.guardOn)) {
       const st = this.style;
-      const disc = clamp(0.4 + 0.3 * this.skill + 0.5 * st.guardUp + (this.takenRun > 0 ? 0.18 : 0) + (o.attacking ? 0.2 : 0), 0.25, 0.95);
+      const disc = clamp(0.7 + 0.3 * this.skill + 0.5 * st.guardUp + (this.takenRun > 0 ? 0.18 : 0) + (o.attacking ? 0.2 : 0) + (winding ? 0.35 : 0), 0.25, 0.97);
       this.guardOn = this.rng.chance(disc);
       this.guardToggleAt = this.t + this.rng.range(0.3, 0.8);
     }
@@ -797,7 +808,7 @@ export class Brain {
           out.push('clinchIn');
           return out;
         }
-        if (legs && r < 0.55) {
+        if (legs && r < 0.4) {
           out.push('lowKick');
           tg.push('legs');
           if (len > 1) {
@@ -1009,6 +1020,9 @@ export class Brain {
     if (this.t < this.resetUntil) rate *= 0.12;
     if (dist > reachMax + 0.2) rate *= 0.4;
     if (clk < this.urgeUntil) rate += this.urge;
+    // impatience: when neither bot has thrown for a while (a guard-against-guard standoff) the appetite grows until somebody goes
+    const lull = Math.min(this.stalled, this.foe ? this.foe.stalled : 9);
+    if (lull > 1.1) rate += clamp((lull - 1.1) * 1.1, 0, 3) * (0.5 + 0.5 * st.aggression);
     // the openings are read with the reaction of the bot: a skilled bot punishes almost every one, a poor one misses many
     const seen = rng.chance(0.5 + 0.45 * skill);
     const gain = 5.2 * (0.35 + 0.65 * skill) * (0.7 + 0.5 * st.counter) * (feel ? 0.6 : 1);
@@ -1063,7 +1077,7 @@ export class Brain {
           intent = 'measure';
           len = rng.int(1, 2);
         } else if (r < 0.62) {
-          intent = r < 0.2 ? 'feint' : r < 0.36 ? 'bodyHead' : r < 0.5 ? 'lowSlow' : 'exchange';
+          intent = r < 0.2 ? 'feint' : r < 0.38 ? 'bodyHead' : r < 0.46 ? 'lowSlow' : 'exchange';
           len = rng.int(2, 3);
         } else {
           const [lo, hi] = st.exchange;
@@ -1094,7 +1108,7 @@ export class Brain {
       return;
     }
     const hot = clamp((this.heat - 1) * 1.2, 0, 0.7);
-    this.resetUntil = this.t + this.rng.range(0.5, 1.5) * (1 - hot);
+    this.resetUntil = this.t + this.rng.range(0.4, 1.25) * (1 - hot);
   }
 
   private tta(id: string): number {
@@ -1297,6 +1311,13 @@ export class Brain {
     const dm = (0.45 + skill * 0.95) * surprise;
     for (const k of keys) if (k !== 'eat') w[k] *= dm;
     w.eat *= (1.2 - skill * 1.0) * (surprise < 1 ? 1.35 : 1) * 0.7;
+    // a dodge leaves the bot open for the next shot of the string (its recovery outlasts the gap between strikes): prefer the guard unless
+    // the strike is a slow special or a swing that will be a single shot anyway
+    if (!dev && !swing) {
+      w.back *= 0.6;
+      w.side *= 0.6;
+      w.block *= 1.25;
+    }
     // anything near the wall prefers to cover or block over stepping back
     if (hyp2(f.x, f.z) > 3.9) {
       w.back *= 0.3;
@@ -1340,9 +1361,10 @@ export class Brain {
     // the threat ended before the answer was due (the opponent cancelled it)
     if (this.t > th.activeAt + 0.3) return;
     const inp = f.input;
+    this.brace(0.9);
     switch (th.outcome) {
       case 'block':
-        this.blockUntil = th.activeAt + 0.2 + this.rng.next() * 0.22;
+        this.blockUntil = th.activeAt + 0.2 + this.rng.next() * 0.22 + (this.rng.chance(0.3 + 0.5 * this.skill) ? 0.35 : 0);
         inp.move = 'block';
         break;
       case 'cover':

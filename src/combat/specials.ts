@@ -287,6 +287,13 @@ export class SpecialsSystem {
     return d.state !== 'ko' && d.state !== 'down';
   }
 
+  /** a stagger from a special rocks the bot (see World.resolveHit: the next heavy shot may drop it); a bot that is already rocked is ripe */
+  private rock(d: Fighter): boolean {
+    const was = d.rockedUntil > this.world.matchTime;
+    d.rockedUntil = Math.max(d.rockedUntil, this.world.matchTime + 2.8);
+    return was;
+  }
+
   private applyEffect(p: Pending): void {
     const { atk: a, def: d } = p;
     const w = this.world;
@@ -295,6 +302,7 @@ export class SpecialsSystem {
       // a guard that takes a Piston / Wrecking blow is knocked open
       if ((p.id === 'piston' || p.id === 'wreck' || p.id === 'ram') && this.canAffect(d) && d.state !== 'stagger') {
         d.poise = Math.min(d.poise, d.poiseMax * 0.12);
+        this.rock(d);
         d.enterStagger();
         w.sink.callout?.('GUARD BROKEN', 'warn', d);
         d.kbx += p.dx * 1.6;
@@ -305,6 +313,7 @@ export class SpecialsSystem {
     switch (p.id) {
       case 'piston':
         if (this.canAffect(d)) {
+          this.rock(d);
           if (d.state !== 'stagger') d.enterStagger();
           d.kbx += p.dx * 2.6;
           d.kbz += p.dz * 2.6;
@@ -323,17 +332,26 @@ export class SpecialsSystem {
         break;
       }
       case 'wreck':
-        if (this.canAffect(d) && d.state !== 'stagger') d.enterStagger();
+        if (this.canAffect(d) && d.state !== 'stagger') {
+          this.rock(d);
+          d.enterStagger();
+        }
         break;
       case 'knee':
-        if (this.canAffect(d) && d.state !== 'stagger' && d.state !== 'zapped') d.enterStagger();
+        if (this.canAffect(d) && d.state !== 'stagger' && d.state !== 'zapped') {
+          this.rock(d);
+          d.enterStagger();
+        }
         break;
       case 'sweep':
         if (this.canAffect(d)) {
           // a clean sweep takes the legs; a planted, heavy or braced bot only stumbles
+          // (only a bot that is already rocked or off balance is swept off its feet for sure; a fresh one usually stumbles)
           const stand = 0.3 + 0.4 * d.massN * (d.blocking ? 1.4 : 1);
-          if (this.rng.chance(1 - stand)) this.trip(a, d, p);
+          const ripe = d.rockedUntil > this.world.matchTime || d.poise < d.poiseMax * 0.25;
+          if (this.rng.chance((1 - stand) * (ripe ? 1 : 0.4))) this.trip(a, d, p);
           else if (d.state !== 'stagger') {
+            this.rock(d);
             d.enterStagger();
             d.kbx += p.dx * 1.2;
             d.kbz += p.dz * 1.2;
@@ -483,7 +501,9 @@ export class SpecialsSystem {
     const k = 1 - clamp(dist / QUAKE_R, 0, 1);
     const dmg = 14 + 26 * k;
     // only a bot right at the foot goes down: the rest staggers (the rng keeps it from being a coin flip every time)
-    const slam = (dist < 1.35 && this.rng.chance(0.55)) || (o.state === 'stagger' && dist < 2.0);
+    // (a rocked or off-balance bot goes down; a fresh one only staggers)
+    const ripe = o.rockedUntil > w.matchTime || o.poise < o.poiseMax * 0.25;
+    const slam = (dist < 1.35 && this.rng.chance(ripe ? 0.85 : 0.22)) || (o.state === 'stagger' && dist < 2.0 && ripe);
     const dx = (o.x - f.x) / (hyp2(o.x - f.x, o.z - f.z) || 1);
     const dz = (o.z - f.z) / (hyp2(o.x - f.x, o.z - f.z) || 1);
     this.stat('quake').hits++;
@@ -496,6 +516,7 @@ export class SpecialsSystem {
       w.sink.callout?.('KNOCKDOWN', 'info', o);
     } else {
       o.poise = Math.min(o.poise, o.poiseMax * 0.12);
+      this.rock(o);
       o.enterStagger();
       o.kbx += dx * 2.4;
       o.kbz += dz * 2.4;

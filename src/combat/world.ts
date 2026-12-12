@@ -743,7 +743,7 @@ export class World {
       const hurtBad = d.hpPct() < 0.4 || d.partFrac(part) > 0.7;
       d.poise = d.poiseMax * (rocked ? 0.55 : 0.7);
       let pk = 0;
-      if (rocked && heavy) pk = clamp(kn * 1.1 + (hurtBad ? 0.25 : 0) + (crit ? 0.15 : 0), 0.15, 0.95);
+      if (rocked && heavy) pk = clamp(kn * 0.9 + (hurtBad ? 0.25 : 0) + (crit ? 0.15 : 0), 0.1, 0.92);
       else if (hurtBad && heavy) pk = clamp(kn * 0.6, 0, 0.5);
       else if (rocked) pk = kn * 0.25;
       if (rng.chance(pk)) knock = true;
