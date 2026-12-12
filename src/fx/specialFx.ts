@@ -261,8 +261,8 @@ function sawTexture(): CanvasTexture {
   const cx = S / 2;
   // motion-blur ring: a soft orange-white halo plus swept arcs of different lengths
   const halo = g.createRadialGradient(cx, cx, cx * 0.7, cx, cx, cx);
-  halo.addColorStop(0, 'rgba(255,200,120,0.55)');
-  halo.addColorStop(0.45, 'rgba(255,170,80,0.32)');
+  halo.addColorStop(0, 'rgba(255,200,120,0.385)');
+  halo.addColorStop(0.45, 'rgba(255,170,80,0.224)');
   halo.addColorStop(1, 'rgba(255,140,50,0)');
   g.fillStyle = halo;
   g.fillRect(0, 0, S, S);
@@ -270,7 +270,7 @@ function sawTexture(): CanvasTexture {
   for (let i = 0; i < 26; i++) {
     const a0 = (i / 26) * Math.PI * 2 + ((i * 37) % 11) * 0.03;
     const len = 0.25 + ((i * 53) % 7) * 0.09;
-    g.strokeStyle = `rgba(255,${225 - ((i * 29) % 60)},${170 - ((i * 17) % 70)},${0.35 + ((i * 13) % 5) * 0.1})`;
+    g.strokeStyle = `rgba(255,${225 - ((i * 29) % 60)},${170 - ((i * 17) % 70)},${(0.35 + ((i * 13) % 5) * 0.1) * 0.75})`;
     g.lineWidth = cx * (0.025 + ((i * 7) % 4) * 0.012);
     g.beginPath();
     g.arc(cx, cx, cx * (0.8 + ((i * 19) % 9) * 0.02), a0, a0 + len);
@@ -428,10 +428,7 @@ export class SpecialFx {
     // the saw blade: a toothed disc cut out by its alpha, facing sideways so the teeth run into the target
     const dg = new CircleGeometry(SAW_R, 40);
     const dt = sawTexture();
-    const dm = new MeshBasicMaterial({ map: dt, transparent: true, depthWrite: false, depthTest: false, side: DoubleSide, fog: false, color: 0xffffff });
-    dm.color.setRGB(1.0, 0.95, 0.9);
-    dm.opacity = 0.82;
-    this.disposables.push(dg, dt, dm);
+    this.disposables.push(dg, dt);
     this.warmTex.push(dt);
     for (let i = 0; i < 2; i++) {
       const rod = new Mesh(rg, rm);
@@ -439,6 +436,15 @@ export class SpecialFx {
       rod.name = 'pistonRod';
       scene.add(rod);
       this.rods.push(rod);
+      // depth-tested against the attacker's forearm (pulled toward the camera by a polygon offset so it still wins against the fist it rides on);
+      // while buried in the target the update drops the depth test for a few frames so the disc stays readable. One material per fighter, same program.
+      const dm = new MeshBasicMaterial({ map: dt, transparent: true, depthWrite: false, depthTest: true, side: DoubleSide, fog: false, color: 0xffffff });
+      dm.color.setRGB(1.0, 0.95, 0.9);
+      dm.opacity = 0.82;
+      dm.polygonOffset = true;
+      dm.polygonOffsetFactor = -3;
+      dm.polygonOffsetUnits = -6;
+      this.disposables.push(dm);
       const disc = new Mesh(dg, dm);
       disc.position.set(0, PARK, 0);
       disc.name = 'sawDisc';
@@ -491,8 +497,8 @@ export class SpecialFx {
   private flare(x: number, y: number, z: number, size: number, r: number, g: number, b: number, life = 0.16): void {
     this.P.emit(x, y, z, 0, 0, 0, life, size, size * 1.5, r, g, b, 0.8, r * 0.7, g * 0.5, b * 0.4, 0, 0, 0, 0, 0, TILE.flare, 1);
   }
-  private ringBb(x: number, y: number, z: number, s0: number, s1: number, r: number, g: number, b: number, life = 0.3): void {
-    this.P.emit(x, y, z, 0, 0, 0, life, s0, s1, r, g, b, 0.9, r * 0.5, g * 0.5, b * 0.5, 0, 0, 0, 0, 0, TILE.ring, 1);
+  private ringBb(x: number, y: number, z: number, s0: number, s1: number, r: number, g: number, b: number, life = 0.3, a = 0.9): void {
+    this.P.emit(x, y, z, 0, 0, 0, life, s0, s1, r, g, b, a, r * 0.5, g * 0.5, b * 0.5, 0, 0, 0, 0, 0, TILE.ring, 1);
   }
   /** fast streaks along a direction (speed lines, thrust bursts) */
   private streaks(x: number, y: number, z: number, dx: number, dy: number, dz: number, n: number, speed: number, spread: number, r: number, g: number, b: number, life = 0.28, size = 0.12): void {
@@ -774,7 +780,9 @@ export class SpecialFx {
           for (const sd of ['L', 'R']) {
             if (!this.legSock(f, sd, 'booster', _a)) continue;
             this.flare(_a.x, _a.y, _a.z, 1.0, 2.8, 2.0, 1.0, 0.2);
-            this.ringBb(_a.x, _a.y, _a.z, 0.15, 1.2, 2.4, 1.3, 0.6, 0.26);
+            // ignition: a hot exhaust cone puff out of the nozzle (no hoop)
+            this.flames(_a.x, _a.y, _a.z, -fx * 0.6, -0.5, -fz * 0.6, this.n(10), 5.5, 0.3, 0.3, false, 0.3);
+            this.glow(_a.x - fx * 0.2, _a.y - 0.1, _a.z - fz * 0.2, 0.7, 2.6, 1.5, 0.5, 0.2, 0.7);
             this.smoke(_a.x - fx * 0.2, _a.y, _a.z - fz * 0.2, this.n(3), 0.3, 0.32, 0.25);
             this.embers(_a.x, _a.y, _a.z, this.n(5), 1.0, 1.0);
           }
@@ -943,7 +951,8 @@ export class SpecialFx {
       case 'knee':
         // rocket knee: a hot white-orange burst with a long blast of streaks
         this.flare(x, y, z, 1.1, 2.8, 2.0, 0.9, 0.14);
-        this.ringBb(x, y, z, 0.2, 2.2, 2.4, 1.3, 0.6, 0.4);
+        this.ringBb(x, y, z, 0.15, 1.05, 2.4, 1.3, 0.6, 0.28, 0.3);
+        this.glow(x, y, z, 0.9, 2.8, 1.6, 0.6, 0.2, 0.8);
         this.discBurst(x, y, z, dx, dz, this.n(20), 8, 2.6, 1.6, 0.6, 0.3, 0.14);
         this.P.sparks(x, y, z, dx, 0.35, dz, this.n(26), 6.4, 2.6, 1.3, 0.4);
         this.streaks(x, y, z, dx, 0.1, dz, this.n(12), 10, 0.7, 2.6, 1.5, 0.5, 0.28, 0.13);
@@ -1383,6 +1392,12 @@ export class SpecialFx {
           disc.quaternion.setFromUnitVectors(Z_AXIS, _b);
           disc.rotateZ(r.t * SAW_SPIN);
           disc.scale.setScalar(k);
+          // buried in the target (its chest within reach of the rim): draw through it for those frames, otherwise keep the arm/target occlusion
+          f.opp.bot.joints.chest.getWorldPosition(_c);
+          const buried = Math.hypot(_c.x - disc.position.x, _c.z - disc.position.z) < 0.55 && k > 0.9;
+          const dmat = disc.material as MeshBasicMaterial;
+          dmat.depthTest = !buried;
+          dmat.opacity = buried ? 0.7 : 0.82;
         }
       }
       if (!discOn) disc.position.y = PARK;
