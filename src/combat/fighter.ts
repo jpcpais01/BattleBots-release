@@ -849,9 +849,19 @@ export class Fighter {
       if (this.state === 'idle' && opp.state === 'down') {
         let ax = this.x - opp.x;
         let az = this.z - opp.z;
-        const al = hyp2(ax, az) || 1;
+        let al = hyp2(ax, az) || 1;
         ax /= al;
         az /= al;
+        // a body down by the ropes: the neutral spot is out toward the middle of the ring, not pinned against the wall behind me
+        const or = hyp2(opp.x, opp.z);
+        if (or > 1.2) {
+          const w = clamp((or - 1.2) / 1.5, 0, 0.75);
+          ax = ax * (1 - w) - (opp.x / or) * w;
+          az = az * (1 - w) - (opp.z / or) * w;
+          al = hyp2(ax, az) || 1;
+          ax /= al;
+          az /= al;
+        }
         const pace = Math.sin(this.t * 1.25 + this.idx * 1.7) * 1.3;
         // shake out the arms and roll the shoulders now and then while pacing
         if (Math.floor(this.t / 0.9) !== Math.floor((this.t - 1 / 60) / 0.9)) {

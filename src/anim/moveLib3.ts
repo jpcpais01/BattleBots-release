@@ -101,9 +101,9 @@ add({
 const holdPose = (d: number, tw: number, hs: number): SparsePose => ({
   ax0: 0.46, ay0: 0.24, az0: 0.8, aim0: 1, aex0: 0.9, aey0: 0.1, ax1: 0.46, ay1: 0.24, az1: 0.76, aim1: 1, aex1: 0.9, aey1: 0.1,
   hand0: 1, hand1: 1,
-  pDrop: 0.17 + 0.06 * d, pZ: -0.13 + 0.09 * d, pPitch: 0.04, pX: -0.03 * hs, sPitch: 0.3 + 0.18 * d, cPitch: 0.06 + 0.06 * d,
+  pDrop: 0.17 + 0.06 * d, pZ: -0.15 + 0.07 * d, pPitch: 0.04, pX: -0.03 * hs, sPitch: 0.18 + 0.14 * d, cPitch: 0.04 + 0.05 * d,
   sYaw: 0.18 * tw - 0.08 * hs, cYaw: 0.1 * tw, pYaw: -0.08 * tw, sRoll: 0.1 * hs + 0.04 * tw, cRoll: 0.06 * hs, pRoll: -0.04 * hs,
-  nPitch: 0.3 + 0.12 * d, nRoll: 0.2 * hs, nYaw: -0.35 * hs, look: 0,
+  nPitch: 0.22 + 0.1 * d, nRoll: 0.2 * hs, nYaw: -0.45 * hs, look: 0,
 });
 const holdSegs = (order: [number, number][], hs: number): SegDef[] => order.map(([d, tw]) => seg(REC, 0.3, E.sinIO, holdPose(d, tw, hs)));
 for (const [sfx, hs] of [['', 1], ['R', -1]] as const) {

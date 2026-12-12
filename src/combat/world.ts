@@ -246,7 +246,7 @@ export class World {
       const p = side === 0 ? a : b;
       const q = side === 0 ? b : a;
       for (const h of p.hurt) {
-        if (!h.alive || !(h.id.startsWith('upperArm') || h.part === 'chest')) continue;
+        if (!h.alive || !(h.id.startsWith('upperArm') || h.part === 'chest' || h.part === 'core' || h.part === 'head')) continue;
         for (const o of q.hurt) {
           if (!o.alive || !(o.part === 'chest' || o.part === 'head' || o.part === 'core')) continue;
           const reach = visR(h.part, h.r) + visR(o.part, o.r);
@@ -402,7 +402,7 @@ export class World {
         const hb = b.hurt[j];
         if (!hb.alive || (hb.part !== 'chest' && hb.part !== 'core' && hb.part !== 'head')) continue;
         const dsq = segSegDistSq(ha.ax, ha.ay, ha.az, ha.bx, ha.by, ha.bz, hb.ax, hb.ay, hb.az, hb.bx, hb.by, hb.bz, seg);
-        const reach = locked ? (ha.r + hb.r) * 0.9 : (ha.r + hb.r) * 1.12 + 0.03;
+        const reach = locked ? visR(ha.part, ha.r) + visR(hb.part, hb.r) : (ha.r + hb.r) * 1.12 + 0.03;
         if (dsq >= reach * reach) continue;
         const pen = reach - Math.sqrt(dsq);
         if (pen <= worst) continue;
