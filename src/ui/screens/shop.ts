@@ -38,7 +38,7 @@ export class ShopScreen extends BaseScreen {
     this.head = h('div', { class: 'g-head' });
     const right = h('div', { class: 'panel g-right st r', 'data-i': 2 }, this.head, this.list, this.footer);
     this.root.append(
-      this.topbar('PART SHOP', 'Manufacturers'),
+      this.topbar('PART SHOP'),
       h('div', { class: 'g-body fill pass' }, h('div', { class: 'g-left' }, this.tiles, this.info), h('div', { class: 'g-center pass' }), right),
     );
     stagger(this.root);

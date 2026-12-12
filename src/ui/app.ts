@@ -5,6 +5,7 @@ import { audio } from '../audio/engine';
 import { crowdBed, crowdTick, installSfx } from '../audio/sfx';
 import { music, type TrackName } from '../audio/music';
 import { CUP_BY_ID, CUPS, type Cup } from '../meta/cups';
+import { QUICK_CUP_ID, quickCup, randomOpponent } from '../meta/quick';
 import { Game, type Settlement } from '../meta/game';
 import type { ResolutionPref } from '../meta/save';
 import { pauseMatch, quitMatch, startMatch, type MatchResult } from '../combat/matchApi';
@@ -14,7 +15,6 @@ import { getPart } from '../bots/data/parts';
 import { SLOTS } from '../bots/data/types';
 import type { GameRenderer } from '../render/renderer';
 import type { SceneRouter } from '../scenes/router';
-import { LOGO_MARK } from './icons';
 import { h, hex, wait } from './dom';
 import { confirmDialog, installPressFeedback, setToastHost } from './kit';
 import { Stage } from './stage';
@@ -43,9 +43,6 @@ export class App {
   currentId: ScreenId | null = null;
   lastResult: { settlement: Settlement; match: MatchResult; cup: Cup; fight: number } | null = null;
   private wipeEl: HTMLElement;
-  private wipeA: HTMLElement;
-  private wipeB: HTMLElement;
-  private wipeM: HTMLElement;
   private busy = false;
   private fpsEl: HTMLElement;
   private fpsT = 0;
@@ -53,6 +50,8 @@ export class App {
   private pause: PauseOverlay | null = null;
   private inMatch = false;
   private history: Array<{ id: ScreenId; params: Params }> = [];
+  /** the Quick Battle in progress (a synthetic one-fight cup around a random opponent) */
+  quickBattle: Cup | null = null;
   /** the cup / fight the player is currently working through */
   session: { cupId: string; fight: number } = { cupId: CUPS[0].id, fight: 0 };
 
@@ -62,11 +61,7 @@ export class App {
     document.head.appendChild(style);
     this.host = h('div', { id: 'ui' });
     this.layer = h('div', { class: 'layer', style: 'position:absolute;inset:0' });
-    this.wipeA = h('i', { class: 'a' });
-    this.wipeB = h('i', { class: 'b' });
-    this.wipeM = h('div', { class: 'm' });
-    this.wipeM.innerHTML = LOGO_MARK;
-    this.wipeEl = h('div', { class: 'wipe' }, this.wipeA, this.wipeB, this.wipeM);
+    this.wipeEl = h('div', { class: 'wipe' });
     const toasts = h('div', { class: 'toasts' });
     this.fpsEl = h('div', { class: 'fps hidden' });
     this.host.append(this.layer, toasts, this.wipeEl, this.fpsEl);
@@ -186,9 +181,6 @@ export class App {
     this.busy = true;
     try {
       const next = await this.make(id);
-      const wc = hex(next.accent);
-      this.wipeEl.style.setProperty('--wc', wc);
-      this.wipeEl.style.setProperty('--wc2', hex(next.accent2 ?? next.accent));
       const from = this.current;
       const useWipe = o.wipe !== false && !!from;
       if (from) from.root.classList.add('out');
@@ -238,31 +230,32 @@ export class App {
     void this.go(prev.id, prev.params, { back: true });
   }
 
+  /** screen transition: a short, soft dark fade (no bars, no flash). `cover` fades to the dark veil, otherwise back out of it. */
   private async wipe(cover: boolean): Promise<void> {
     const el = this.wipeEl;
-    const D = 330;
-    const ease = 'cubic-bezier(.2,.8,.2,1)';
-    const T = (x: string): string => `translateX(${x}) skewX(-20deg)`;
+    const ease = 'cubic-bezier(.4,0,.2,1)';
     if (cover) {
       el.classList.add('on');
-      const a = this.wipeA.animate([{ transform: T('-130%') }, { transform: T('0%') }], { duration: D, easing: ease, fill: 'forwards' });
-      const b = this.wipeB.animate([{ transform: T('-130%') }, { transform: T('0%') }], { duration: D, delay: 70, easing: ease, fill: 'forwards' });
-      await Promise.all([a.finished, b.finished]);
-      // the emblem holds the screen while the next one loads
-      this.wipeM.animate([{ opacity: 0, transform: 'scale(.8)' }, { opacity: 1, transform: 'scale(1)' }], { duration: 220, easing: ease, fill: 'forwards' });
+      const veil = el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: ease, fill: 'forwards' });
+      this.layer.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.012)' }], { duration: 220, easing: ease, fill: 'forwards' });
+      await veil.finished;
     } else {
-      this.wipeM.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140, fill: 'forwards' });
-      const b = this.wipeB.animate([{ transform: T('0%') }, { transform: T('130%') }], { duration: D, easing: ease, fill: 'forwards' });
-      const a = this.wipeA.animate([{ transform: T('0%') }, { transform: T('130%') }], { duration: D, delay: 80, easing: ease, fill: 'forwards' });
-      await Promise.all([a.finished, b.finished]);
+      const veil = el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 280, easing: ease, fill: 'forwards' });
+      this.layer.animate([{ transform: 'scale(.992)' }, { transform: 'scale(1)' }], { duration: 280, easing: ease, fill: 'forwards' });
+      await veil.finished;
       el.classList.remove('on');
-      this.wipeA.getAnimations().forEach((x) => x.cancel());
-      this.wipeB.getAnimations().forEach((x) => x.cancel());
-      this.wipeM.getAnimations().forEach((x) => x.cancel());
+      el.getAnimations().forEach((x) => x.cancel());
+      this.layer.getAnimations().forEach((x) => x.cancel());
     }
   }
 
   // ---- flows -------------------------------------------------------------------------------------
+
+  /** a fresh random Quick Battle (`keep` reuses the current opponent for a rematch) */
+  prepareQuick(keep = false): Cup {
+    if (!keep || !this.quickBattle) this.quickBattle = quickCup(randomOpponent(this.game.build));
+    return this.quickBattle;
+  }
 
   /** first cup that still has fights to play (or the last unlocked one) */
   recommendedCup(): Cup {
@@ -281,8 +274,6 @@ export class App {
     const opp = cup.fights[fightIndex];
     this.session = { cupId: cup.id, fight: fightIndex };
     try {
-      this.wipeEl.style.setProperty('--wc', hex(cup.accent));
-      this.wipeEl.style.setProperty('--wc2', hex(cup.accent));
       this.current?.root.classList.add('out');
       sfx('sfx:ui', { kind: 'start' });
       await this.wipe(true);
@@ -306,7 +297,7 @@ export class App {
           playerStyle: isStyleId(this.game.d.playerStyle) ? this.game.d.playerStyle : 'balanced',
           enemyStyle: opp.styleId,
           skipVsCards: false,
-          label: `${cup.name} · Fight ${fightIndex + 1} of ${cup.fights.length}`,
+          label: cup.id === QUICK_CUP_ID ? 'Quick battle' : `${cup.name} · Fight ${fightIndex + 1} of ${cup.fights.length}`,
         },
       );
       await readyP;
@@ -328,7 +319,8 @@ export class App {
       this.stage.garage!.reset();
       this.stage.garage!.setBuild({ ...this.game.build });
       if (result.quit) {
-        await this.goNoWipeIn('cup', { cupId: cup.id });
+        if (cup.id === QUICK_CUP_ID) await this.goNoWipeIn('home', {});
+        else await this.goNoWipeIn('cup', { cupId: cup.id });
       } else await this.goNoWipeIn('results', {});
     } catch (e) {
       console.error('fight failed', e);
@@ -345,7 +337,6 @@ export class App {
     this.busy = true;
     try {
       const next = await this.make(id);
-      this.wipeEl.style.setProperty('--wc', hex(next.accent));
       this.current?.destroy();
       this.history.length = 0;
       this.history.push({ id: 'home', params: {} });
@@ -373,7 +364,7 @@ export class App {
     this.pause = new PauseOverlay(this, {
       resume: () => this.closePause(),
       quit: async () => {
-        const ok = await confirmDialog(this.host, 'LEAVE FIGHT?', 'You will go back to the cup screen. No penalty, no rewards.', 'LEAVE', 'STAY', true);
+        const ok = await confirmDialog(this.host, 'LEAVE FIGHT?', this.session.cupId === QUICK_CUP_ID ? 'You will go back home. No rewards.' : 'You will go back to the cup screen. No penalty, no rewards.', 'LEAVE', 'STAY', true);
         if (!ok) return;
         this.closePause(false);
         quitMatch();

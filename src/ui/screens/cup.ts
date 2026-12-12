@@ -60,7 +60,7 @@ export class CupScreen extends BaseScreen {
     this.panel = h('div', { class: 'panel cup-detail st r', 'data-i': 3 });
     const lead = h('div', { class: 'cup-lead st l', 'data-i': 1 }, h('b', { class: 'num' }, `${prog.fight}/${cup.fights.length}`), h('span', null, 'fights won'), prog.completed ? stars(prog.stars) : null);
     this.root.append(
-      this.topbar(cup.name, `${cup.city} · cup ${cup.index + 1}`, {}),
+      this.topbar(cup.name),
       h('div', { class: 'cup-body fill pass' }, h('div', { class: 'col cup-left' }, lead, list), h('div', { class: 'sp pass' }), this.panel),
     );
     stagger(this.root);
@@ -94,14 +94,13 @@ export class CupScreen extends BaseScreen {
     this.panel.style.setProperty('--ac', hex(mk.accent));
     this.panel.replaceChildren(
       h('div', { class: 'cd-top' }, h('div', { class: 'cd-name disp ellip' }, o.name), h('span', { class: 'tag ac' }, mk.name)),
-      h('div', { class: 'row' }, h('span', { class: 'kicker b ellip' }, o.title), h('span', { class: 'sp' }), pips(o.difficulty)),
+      h('div', { class: 'row' }, h('span', { class: 'kicker ellip' }, o.title), h('span', { class: 'sp' }), pips(o.difficulty)),
       h('div', { class: 'cd-quirk' }, `“${o.quirk}”`),
-      h('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap' }, ...o.style.map((s) => h('span', { class: 'tag' }, s))),
       h('div', { class: 'row cd-chips' }, ...chips),
       h('div', { class: 'row cd-foot' },
-        h('div', { class: 'col', style: 'gap:2px' }, h('span', { class: 'kicker' }, 'Reward'), h('span', { class: 'cd-rew' }, price(reward), h('b', { class: 'num' }, '+'))),
+        h('span', { class: 'cd-rew' }, price(reward), h('b', { class: 'num' }, '+')),
         h('div', { class: 'sp' }),
-        o.boss ? h('span', { class: 'tag bad' }, 'Boss · part drop') : h('span', { class: 'tag' }, 'Part drop 35%')),
+        o.boss ? h('span', { class: 'tag bad' }, 'Boss') : null),
       act,
     );
     void fmt;

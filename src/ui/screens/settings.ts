@@ -59,7 +59,7 @@ export class SettingsScreen extends BaseScreen {
       toast('Progress reset');
       void app.go('home');
     } });
-    this.root.append(this.topbar('SETTINGS', 'Options', { credits: false, extra: [reset] }), h('div', { class: 'set-body fill pass' }, h('div', { class: 'sp pass' }), left, right));
+    this.root.append(this.topbar('SETTINGS', '', { credits: false, extra: [reset] }), h('div', { class: 'set-body fill pass' }, h('div', { class: 'sp pass' }), left, right));
     stagger(this.root);
   }
 

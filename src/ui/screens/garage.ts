@@ -94,7 +94,7 @@ export class GarageUiScreen extends BaseScreen {
     this.list.addEventListener('scroll', () => this.updateMore(), { passive: true });
     const stats = h('div', { class: 'panel flat g-stats st l', 'data-i': 7 }, h('div', { class: 'sec-h' }, h('b', null, 'BUILD'), h('span', { class: 'sp' }), this.statsHead), this.statsEl);
     this.root.append(
-      this.topbar('GARAGE', 'Build your bot'),
+      this.topbar('GARAGE'),
       h('div', { class: 'g-body fill pass' }, h('div', { class: 'g-left' }, this.tiles, stats), h('div', { class: 'g-center pass' }, this.chips), this.listPanel),
     );
     this.buildTiles();
@@ -127,7 +127,7 @@ export class GarageUiScreen extends BaseScreen {
     if (!first) this.g.setBuild({ ...game.build }, true);
     this.app.stage.focusSlot(s);
     if (!first) this.g.bot.hitPart(s, 'both', 0.3);
-    this.head.replaceChildren(iconEl(SLOT_ICON[s]), h('b', { class: 'disp' }, SLOT_LABEL[s]), h('span', { class: 'sp' }), h('span', { class: 'tx3' }, `${partsForSlot(s).length} parts`));
+    this.head.replaceChildren(iconEl(SLOT_ICON[s]), h('b', { class: 'disp' }, SLOT_LABEL[s]), h('span', { class: 'sp' }), h('span', { class: 'tx3' }, `${partsForSlot(s).length}`));
     this.renderList();
     this.renderStats(false);
     this.renderFooter();
@@ -154,8 +154,8 @@ export class GarageUiScreen extends BaseScreen {
       const deltas = isEq ? [] : deltasFor(cur, next, sel ? 3 : 1);
       const req = p.requires && getPart(game.build[p.requires.slot]).maker !== p.requires.maker;
       const state = isEq
-        ? h('span', { class: 'tag brand' }, iconEl('check'), 'EQUIPPED')
-        : owned ? h('span', { class: 'tag' }, 'OWNED') : price(p.price);
+        ? h('span', { class: 'tag brand', 'aria-label': 'Equipped' }, iconEl('check'))
+        : owned ? null : price(p.price);
       const dl = deltas.map((d) => h('span', { class: `delta ${d.good ? 'up' : 'dn'}` }, `${d.text} ${d.label}`));
       const card = h('div', { class: `pcard pressable st r${sel ? ' sel' : ''}${isEq ? ' eq' : ''}${owned ? '' : ' unowned'}`, style: `--ac:${hex(m.accent)}`, data: { id: p.id, i: 4 + i, snd: 'tick' } },
         h('div', { class: 'pc-row' },
