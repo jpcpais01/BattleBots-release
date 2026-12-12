@@ -71,11 +71,11 @@ export function createConeMaterial(theme: ArenaTheme, u: ArenaUniforms): ShaderM
     depthWrite: false,
     blending: AdditiveBlending,
     side: DoubleSide,
-    uniforms: { uTime: u.uTime, uCol: new Uniform(new Color(theme.spot)), uGain: new Uniform(0.34) },
+    uniforms: { uTime: u.uTime, uCol: new Uniform(new Color(0xffffff)), uGain: new Uniform(0.34) },
     vertexShader: /* glsl */ `
-      attribute vec3 aApex; attribute vec3 aTarget; attribute float aPhase; attribute float aU;
+      attribute vec3 aApex; attribute vec3 aTarget; attribute float aPhase; attribute float aU; attribute vec3 aTint;
       uniform float uTime;
-      varying float vU; varying vec3 vN; varying vec3 vV; varying float vA;
+      varying float vU; varying vec3 vN; varying vec3 vV; varying float vA; varying vec3 vTint;
       vec3 sway(float t, float ph){ return vec3(sin(t * 0.55 + ph) * 1.5 + sin(t * 1.3 + ph * 2.0) * 0.35, 0.0, cos(t * 0.47 + ph * 1.7) * 1.2); }
       void main(){
         vec3 f = normalize(aTarget + sway(uTime, aPhase) - aApex);
@@ -87,18 +87,19 @@ export function createConeMaterial(theme: ArenaTheme, u: ArenaUniforms): ShaderM
         vV = normalize(-(mv.xyz));
         vN = normalize((viewMatrix * vec4(vN, 0.0)).xyz);
         vU = aU;
+        vTint = aTint;
         vA = atan(position.y, position.x);
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: /* glsl */ `
       uniform vec3 uCol; uniform float uGain; uniform float uTime;
-      varying float vU; varying vec3 vN; varying vec3 vV; varying float vA;
+      varying float vU; varying vec3 vN; varying vec3 vV; varying float vA; varying vec3 vTint;
       void main(){
         float fres = pow(abs(dot(normalize(vN), normalize(vV))), 1.7);
         float along = pow(1.0 - vU, 1.3) * smoothstep(1.0, 0.8, vU);
         float streak = 0.82 + 0.18 * sin(vA * 7.0 + uTime * 0.7 + vU * 3.0);
         float a = fres * along * streak;
-        gl_FragColor = vec4(uCol * a * uGain, a);
+        gl_FragColor = vec4(uCol * vTint * a * uGain, a);
       }`,
   });
 }
@@ -112,11 +113,11 @@ export function createPoolMaterial(theme: ArenaTheme, u: ArenaUniforms): ShaderM
     polygonOffset: true,
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
-    uniforms: { uTime: u.uTime, uCol: new Uniform(new Color(theme.spot)), uGain: new Uniform(0.3), uRadius: new Uniform(1.55) },
+    uniforms: { uTime: u.uTime, uCol: new Uniform(new Color(0xffffff)), uGain: new Uniform(0.3), uRadius: new Uniform(1.55) },
     vertexShader: /* glsl */ `
-      attribute vec3 aApex; attribute vec3 aTarget; attribute float aPhase;
+      attribute vec3 aApex; attribute vec3 aTarget; attribute float aPhase; attribute vec3 aTint;
       uniform float uTime; uniform float uRadius;
-      varying vec2 vQ;
+      varying vec2 vQ; varying vec3 vTint;
       vec3 sway(float t, float ph){ return vec3(sin(t * 0.55 + ph) * 1.5 + sin(t * 1.3 + ph * 2.0) * 0.35, 0.0, cos(t * 0.47 + ph * 1.7) * 1.2); }
       void main(){
         vec3 tgt = aTarget + sway(uTime, aPhase);
@@ -127,27 +128,28 @@ export function createPoolMaterial(theme: ArenaTheme, u: ArenaUniforms): ShaderM
         vec2 p = vec2(-d.y, d.x);
         float stretch = 1.0 / max(-f.y, 0.35);
         vec2 off = d * position.y * uRadius * stretch + p * position.x * uRadius;
-        vQ = position.xy;
+        vQ = position.xy; vTint = aTint;
         gl_Position = projectionMatrix * viewMatrix * vec4(c.x + off.x, 0.012, c.z + off.y, 1.0);
       }`,
     fragmentShader: /* glsl */ `
       uniform vec3 uCol; uniform float uGain;
-      varying vec2 vQ;
+      varying vec2 vQ; varying vec3 vTint;
       void main(){
         float r = length(vQ);
         float a = smoothstep(1.0, 0.15, r);
         a *= a;
-        gl_FragColor = vec4(uCol * a * uGain, a);
+        gl_FragColor = vec4(uCol * vTint * a * uGain, a);
       }`,
   });
 }
 
 /** Emissive screens (jumbotron faces + back screens): animated, scanlined, theme-coloured. */
-export function createScreenMaterial(theme: ArenaTheme, u: ArenaUniforms, atlas: Texture): ShaderMaterial {
+export function createScreenMaterial(theme: ArenaTheme, u: ArenaUniforms, atlas: Texture, card: Texture): ShaderMaterial {
   return new ShaderMaterial({
     uniforms: {
       uTime: u.uTime,
       tAtlas: new Uniform(atlas),
+      tCard: new Uniform(card),
       uColA: new Uniform(new Color(theme.screenA)),
       uColB: new Uniform(new Color(theme.screenB)),
       uGain: new Uniform(1.5),
@@ -157,9 +159,28 @@ export function createScreenMaterial(theme: ArenaTheme, u: ArenaUniforms, atlas:
       varying vec2 vUv; varying float vKind; varying float vPh;
       void main(){ vUv = uv; vKind = aKind; vPh = aPhase; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: /* glsl */ `
-      uniform float uTime; uniform sampler2D tAtlas; uniform vec3 uColA; uniform vec3 uColB; uniform float uGain;
+      uniform float uTime; uniform sampler2D tAtlas; uniform sampler2D tCard; uniform vec3 uColA; uniform vec3 uColB; uniform float uGain;
       varying vec2 vUv; varying float vKind; varying float vPh;
       float h11(float p){ return fract(sin(p * 127.1) * 43758.5453); }
+      vec3 eqPanel(vec2 uv, float t){
+        float n = 28.0;
+        float bx = floor(uv.x * n);
+        float hgt = 0.18 + 0.6 * abs(sin(t * (1.1 + h11(bx) * 1.6) + bx * 1.7)) * (0.5 + 0.5 * h11(bx + 3.0));
+        float on = step(uv.y, hgt) * step(0.12, fract(uv.x * n)) * step(fract(uv.y * 22.0), 0.7);
+        return mix(uColA, uColB, uv.y) * on * 1.1;
+      }
+      vec3 chevPanel(vec2 uv, float t){
+        float c = fract((uv.x * 3.0 + abs(uv.y - 0.5) * 2.0 - t * 0.35) * 2.0);
+        float on = smoothstep(0.55, 0.5, c) * smoothstep(0.1, 0.15, c);
+        return mix(uColA, uColB, uv.x) * on * 0.85 + 0.03;
+      }
+      vec3 slotPanel(float k, vec2 uv, float t){
+        if (k < 0.5 || (k > 2.5 && k < 3.5)) return texture2D(tCard, uv).rgb;
+        if (k < 1.5) return texture2D(tAtlas, vec2(uv.x, uv.y * 0.5 + 0.5)).rgb;
+        if (k < 2.5) return eqPanel(uv, t);
+        if (k < 4.5) return texture2D(tAtlas, vec2(uv.x, uv.y * 0.5)).rgb;
+        return chevPanel(uv, t);
+      }
       void main(){
         vec2 uv = vUv;
         float t = uTime + vPh;
@@ -169,28 +190,15 @@ export function createScreenMaterial(theme: ArenaTheme, u: ArenaUniforms, atlas:
         uv.x += gl;
         vec3 col = vec3(0.012, 0.016, 0.03);
         vec3 grad = mix(uColA, uColB, clamp(uv.x + 0.25 * sin(t * 0.5 + uv.y * 2.0), 0.0, 1.0));
-        col += grad * (0.10 + 0.07 * sin(t * 0.8 + uv.y * 4.0));
-        if (vKind < 0.5) {
-          float ph = step(0.5, fract(t * 0.16));
-          vec2 auv = vec2(uv.x, uv.y * 0.5 + 0.5 * (1.0 - ph));
-          vec4 at = texture2D(tAtlas, auv);
-          col += at.rgb * (1.0 + 0.25 * sin(t * 6.0) * ph);
-          // sweeping highlight bar
-          float sw = smoothstep(0.06, 0.0, abs(uv.x - fract(t * 0.2)) - 0.015);
-          col += grad * sw * 0.4;
-        } else if (vKind < 1.5) {
-          // equalizer bars
-          float n = 28.0;
-          float bx = floor(uv.x * n);
-          float hgt = 0.18 + 0.6 * abs(sin(t * (1.1 + h11(bx) * 1.6) + bx * 1.7)) * (0.5 + 0.5 * h11(bx + 3.0));
-          float on = step(uv.y, hgt) * step(0.12, fract(uv.x * n)) * step(fract(uv.y * 22.0), 0.7);
-          col += mix(uColA, uColB, uv.y) * on * 1.3;
-        } else {
-          // diagonal chevrons marching
-          float c = fract((uv.x * 3.0 + abs(uv.y - 0.5) * 2.0 - t * 0.35) * 2.0);
-          float on = smoothstep(0.55, 0.5, c) * smoothstep(0.1, 0.15, c);
-          col += mix(uColA, uColB, uv.x) * on * 0.9 + 0.04;
-        }
+        col += grad * (0.08 + 0.05 * sin(t * 0.8 + uv.y * 4.0));
+        // panel cycle: 5 s per slot (crossfaded); kind picks where in the cycle a screen starts and how often the match card shows
+        float cyc = t * 0.2 + vKind * 2.0;
+        float idx = mod(floor(cyc), 6.0);
+        float nxt = mod(idx + 1.0, 6.0);
+        float fd = smoothstep(0.9, 1.0, fract(cyc));
+        col += mix(slotPanel(idx, uv, t), slotPanel(nxt, uv, t), fd) * (1.0 + 0.1 * sin(t * 6.0));
+        float sw = smoothstep(0.06, 0.0, abs(uv.x - fract(t * 0.2)) - 0.015);
+        col += grad * sw * 0.3;
         // scanlines + vignette
         col *= 0.88 + 0.12 * sin(uv.y * 260.0);
         col *= 0.7 + 0.3 * smoothstep(0.0, 0.18, min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y)) * 3.0);
@@ -235,6 +243,66 @@ export function createBackdropMaterial(theme: ArenaTheme, u: ArenaUniforms): Sha
         c += mix(cA, cB, h21(id + 11.0)) * on * d * tw * 0.55;
         c += (h21(gl_FragCoord.xy) - 0.5) * 0.012;
         gl_FragColor = vec4(c, 1.0);
+      }`,
+  });
+}
+
+/** LED sponsor ribbons: one scrolling strip texture, per-quad speed/gain/phase in `aInfo`. */
+export function createRibbonMaterial(theme: ArenaTheme, u: ArenaUniforms, strip: Texture): ShaderMaterial {
+  return new ShaderMaterial({
+    side: DoubleSide,
+    uniforms: { uTime: u.uTime, tStrip: new Uniform(strip), uGain: new Uniform(1.55), uColA: new Uniform(new Color(theme.led)) },
+    vertexShader: /* glsl */ `
+      attribute vec4 aInfo; varying vec2 vUv; varying vec4 vInfo;
+      void main(){ vUv = uv; vInfo = aInfo; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: /* glsl */ `
+      uniform float uTime; uniform sampler2D tStrip; uniform float uGain; uniform vec3 uColA;
+      varying vec2 vUv; varying vec4 vInfo;
+      void main(){
+        vec2 uv = vUv;
+        uv.x += uTime * vInfo.x * 0.03;
+        vec3 c = texture2D(tStrip, uv).rgb;
+        // gentle breathing + a bright sweep that passes now and then
+        float sweep = smoothstep(0.1, 0.0, abs(fract(uTime * 0.07 + vInfo.z * 0.13) - vUv.x * 0.2) - 0.02);
+        c *= uGain * vInfo.y * (0.92 + 0.08 * sin(uTime * 2.1 + vInfo.z)) * (1.0 + 0.5 * sweep);
+        c += uColA * 0.025;
+        c *= 0.7 + 0.3 * smoothstep(0.0, 0.14, min(vUv.y, 1.0 - vUv.y));
+        gl_FragColor = vec4(c, 1.0);
+      }`,
+  });
+}
+
+/** Faint hexagonal energy barrier above the ring walls (additive; brightens at the rim, pulses round the ring). */
+export function createBarrierMaterial(theme: ArenaTheme, u: ArenaUniforms): ShaderMaterial {
+  return new ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: DoubleSide,
+    blending: AdditiveBlending,
+    uniforms: { uTime: u.uTime, uColA: new Uniform(new Color(theme.led)), uColB: new Uniform(new Color(theme.led2)), uGain: new Uniform(0.95) },
+    vertexShader: /* glsl */ `varying vec2 vUv; varying vec3 vW; void main(){ vUv = uv; vec4 wp = modelMatrix * vec4(position, 1.0); vW = wp.xyz; gl_Position = projectionMatrix * viewMatrix * wp; }`,
+    fragmentShader: /* glsl */ `
+      uniform float uTime; uniform vec3 uColA; uniform vec3 uColB; uniform float uGain;
+      varying vec2 vUv; varying vec3 vW;
+      float h21(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+      float hexd(vec2 p){ p = abs(p); return max(dot(p, vec2(0.8660254, 0.5)), p.y); }
+      void main(){
+        vec2 p = vec2(vUv.x * 2.6, vUv.y * 2.6 * 1.2);
+        vec2 r = vec2(1.0, 1.7320508); vec2 h = r * 0.5;
+        vec2 a = mod(p, r) - h; vec2 b = mod(p - h, r) - h;
+        vec2 g = dot(a, a) < dot(b, b) ? a : b;
+        vec2 id = p - g;
+        float edge = smoothstep(0.38, 0.49, hexd(g));
+        float tw = pow(0.5 + 0.5 * sin(uTime * 1.3 + h21(floor(id * 2.0)) * 6.28), 8.0);
+        float ang = atan(vW.z, vW.x);
+        float travel = pow(0.5 + 0.5 * sin(ang * 5.0 - uTime * 1.1), 6.0);
+        float top = smoothstep(0.9, 1.0, vUv.y) * 0.8 + smoothstep(0.08, 0.0, vUv.y) * 0.5;
+        float v = edge * (0.035 + 0.16 * travel) + tw * 0.03 + 0.004 + top * 0.3;
+        v *= 0.55 + 0.45 * smoothstep(0.0, 0.25, vUv.y);
+        // the sheet nearest the camera would wash the whole frame: fade it out by distance
+        v *= smoothstep(2.5, 8.0, distance(cameraPosition, vW));
+        vec3 col = mix(uColA, uColB, 0.5 + 0.5 * sin(ang * 3.0 + uTime * 0.4)) * uGain;
+        gl_FragColor = vec4(col, clamp(v, 0.0, 1.0));
       }`,
   });
 }

@@ -65,6 +65,8 @@ export class FightDirector {
     this.world = world;
     this.rng = rng;
     this.brains = [new Brain(a, STYLES[styles[0]], difficulty[0], rng.fork('b0')), new Brain(b, STYLES[styles[1]], difficulty[1], rng.fork('b1'))];
+    a.anim.setStyle(styles[0]);
+    b.anim.setStyle(styles[1]);
     this.brains[0].foe = this.brains[1];
     this.brains[1].foe = this.brains[0];
     for (let i = 0; i < 2; i++) {

@@ -72,6 +72,10 @@ export class Locomotion {
   hopFoot = 0;
   /** swing progress of the foot that is currently stepping (-1 none) */
   stepPhase = -1;
+  /** 0..1 airborne amount: a dodge / lunge that moves the root faster than any run is a hop, both feet leave the floor and re-land under the body */
+  air = 0;
+  /** the animator allows a hop only while a dodge / strike move runs (a hit shunt is a stumble, not a jump) */
+  airAllowed = false;
   onStep: ((foot: number, heavy: number) => void) | null = null;
   private stepH: number;
   private baseT: number;
@@ -139,6 +143,39 @@ export class Locomotion {
     const stepT = (this.baseT * (1 - 0.32 * clamp(this.speedN, 0, 1))) * (this.hop ? 1.5 : 1);
     const stepH = (this.stepH * (0.55 + 0.7 * clamp(this.speedN, 0, 1))) * (this.hop ? 1.7 : 1);
     const leadT = 0.1 + stepT * 0.5;
+
+    // airborne hop: far faster than any run, so the feet cannot step (they would be dragged); they leave the floor together, stay under the body
+    // and touch down with a landing thump when the speed dies away
+    const airThr = Math.max(moveSpeedMax * 1.7, 3.8);
+    const wasAir = this.air;
+    this.air = damp(this.air, !free && this.airAllowed && speed > airThr ? 1 : 0, this.airAllowed && speed > airThr ? 22 : 20, dt);
+    if (wasAir > 0.12 && this.air <= 0.12) {
+      for (let i = 0; i < 2; i++) if (this.feet[i].present) this.onStep?.(i, 0.55 + 0.45 * this.p.massN);
+    }
+    if (this.air > 0.02) {
+      for (let i = 0; i < 2; i++) {
+        const f = this.feet[i];
+        if (!f.present) continue;
+        const hxLocal = this.hop && i === this.hopFoot ? 0 : this.homeX[i];
+        const ilx = hxLocal + clamp(vlx * leadT * 0.5, -0.3 * L, 0.3 * L);
+        const ilz = this.homeZ[i] + clamp(vlz * leadT * 0.5, -0.35 * L, 0.35 * L);
+        // the feet glide to their under-the-body spots (no snap when the hop starts)
+        const tx = r.x + ilx * c + ilz * s;
+        const tz = r.z - ilx * s + ilz * c;
+        const mD = 10 * dt;
+        f.x += clamp(tx - f.x, -mD, mD);
+        f.z += clamp(tz - f.z, -mD, mD);
+        const mY = 14 * dt;
+        f.yaw += clamp(angleDiff(f.yaw, r.yaw + this.homeYaw[i]), -mY, mY);
+        f.planted = true;
+        f.lift = L * (0.07 + 0.03 * i) * this.air;
+        f.liftN = clamp(f.lift / Math.max(0.01, this.stepH * 1.2), 0, 1);
+        f.pitch = 0.3 * this.air;
+      }
+      this.hopRise = damp(this.hopRise, this.air * L * 0.05, 30, dt);
+      this.sway = damp(this.sway, 0, 18, dt);
+      return;
+    }
 
     // advance swings
     let swingingCount = 0;

@@ -90,7 +90,10 @@ export class World {
     b.opp = a;
     for (const f of this.f) {
       f.onCue = (ff, c) => this.sink.cue?.(ff, c);
-      f.anim.loco.onStep = (foot, heavy) => this.sink.step?.(f, foot, heavy);
+      f.anim.loco.onStep = (foot, heavy) => {
+        f.anim.footfall(foot, heavy);
+        this.sink.step?.(f, foot, heavy);
+      };
     }
   }
 
@@ -164,7 +167,7 @@ export class World {
   private rollGetUp(f: Fighter): void {
     const hp = f.hpPct();
     const prior = Math.max(0, f.knockdowns - 1);
-    const stay = f.lieDir > 0 ? clamp((0.5 - hp) * 2.4 + prior * 0.15 - 0.1, 0, 0.8) : 0;
+    const stay = f.lieDir > 0 ? clamp((0.5 - hp) * 1.1 + prior * 0.08 - 0.03, 0, 0.6) : 0;
     f.countShown = 0;
     if (stay > 0 && this.rng.chance(stay)) f.getUpAt = Infinity;
     else {
@@ -227,6 +230,11 @@ export class World {
     const ang = Math.atan2(b.z - a.z, b.x - a.x) + this.clinchSpin * dt * Math.min(1, a.clinchT * 2);
     const nx = Math.cos(ang);
     const nz = Math.sin(ang);
+    // the struggle: fighter 0 drives in on the beats where fighter 1 braces (the loops in moveLib3 are 0.6 s long), so the pair rocks along its axis
+    const drive = 0.55 - 0.45 * Math.cos(((a.clinchT - 0.3) / 0.6) * Math.PI * 2);
+    const rock = (2 * drive - 1) * 0.08 * Math.min(1, a.clinchT * 2);
+    cx += nx * rock;
+    cz += nz * rock;
     const k = 1 - Math.exp(-9 * dt);
     a.x += (cx - nx * want * 0.5 - a.x) * k;
     a.z += (cz - nz * want * 0.5 - a.z) * k;

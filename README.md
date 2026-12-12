@@ -27,6 +27,7 @@ Fights are spectator matches: you build the bot, then your bot and the opponent 
 ## Dev tools
 
 URL params: `?scene=garage|fight|...` jumps into a dev scene, `?screen=<id>` opens a UI screen, `?quality=low|med|high`, `?dpr=0.6`, `?dynres=0`.
+Rendering: `?res=auto|performance|balanced|sharp` (same as Settings > Resolution, persisted as `bb.resolution`), `?debug=1` shows tier, effective resolution (WxH, effective DPR, scale), AA and the governor's effect level. `scene=globe` is the world map on its own (`&lon=&lat=&dist=&demo=1`). Graphics review tools: `node tools/gfxshot.mjs <name> "<query>" [w h dpr]` and `node tools/camshots.mjs <tag> "<query>" [w h dpr] --shots master,hero --dmg 0.7 --detach armL` (serve a production build on port 5711).
 In the console, `window.__bb` exposes `goto(screen)`, `save.reset()`, `save.grantCredits(n)`, `save.grantAll()`, `save.unlockAll()`, `quickMatch({ a, b, styleA, styleB, difficulty, seed })`, `getState()`, `skipTo('victory')`, `setTimeScale(n)`, `step(n)`, `freeze(true)` and more. A fight can be opened directly with `?scene=fight&a=kodiak&b=zephyr&styleA=brawler&styleB=outboxer&seed=7`.
 Playwright helpers live in `tools/` (`uishots.mjs`, `playthrough.mjs`, `interact.mjs`); screenshots go to the gitignored `tools/shots/`.
 

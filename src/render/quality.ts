@@ -51,17 +51,17 @@ export interface QualitySettings {
 export const QUALITY: Record<QualityTier, QualitySettings> = {
   low: {
     tier: 'low', dprCap: 2, shadowMap: 1024, bloom: true, bloomLevels: 3, aa: 'none', msaaSamples: 0, smaa: false, chroma: false,
-    crowd: 260, envSize: 128, texSize: 512, hdr: true, minScale: 0.7, maxScale: 1, targetMs: 20, geoDetail: 0.6, shadowCasters: 'torso',
+    crowd: 760, envSize: 128, texSize: 512, hdr: true, minScale: 0.7, maxScale: 1, targetMs: 20, geoDetail: 0.6, shadowCasters: 'torso',
     particles: 700, beams: true, haze: false, crowdLod: 1,
   },
   med: {
     tier: 'med', dprCap: 2.25, shadowMap: 1024, bloom: true, bloomLevels: 4, aa: 'smaa', msaaSamples: 0, smaa: true, chroma: true,
-    crowd: 520, envSize: 192, texSize: 1024, hdr: true, minScale: 0.7, maxScale: 1, targetMs: 17.5, geoDetail: 0.8, shadowCasters: 'all',
+    crowd: 900, envSize: 192, texSize: 1024, hdr: true, minScale: 0.7, maxScale: 1, targetMs: 17.5, geoDetail: 0.8, shadowCasters: 'all',
     particles: 1000, beams: true, haze: true, crowdLod: 2,
   },
   high: {
     tier: 'high', dprCap: 3, shadowMap: 2048, bloom: true, bloomLevels: 5, aa: 'smaa', msaaSamples: 0, smaa: true, chroma: true,
-    crowd: 900, envSize: 256, texSize: 1024, hdr: true, minScale: 0.7, maxScale: 1, targetMs: 17.5, geoDetail: 1, shadowCasters: 'all',
+    crowd: 1500, envSize: 256, texSize: 1024, hdr: true, minScale: 0.7, maxScale: 1, targetMs: 17.5, geoDetail: 1, shadowCasters: 'all',
     particles: 1400, beams: true, haze: true, crowdLod: 2,
   },
 };

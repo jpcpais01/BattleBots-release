@@ -7,6 +7,7 @@ import { Locomotion, type RootState } from './locomotion';
 import type { MoveRunner } from './moves';
 import { blendPose, CH, CHI, GUARD, makePose, NCH, type Pose } from './pose';
 import { ReactionSprings, RS } from './reaction';
+import { STANCES, type StanceProfile, type StanceStyle } from './stylePose';
 
 const HAND_NAMES: HandPoseName[] = ['fist', 'open', 'point', 'thumbsUp', 'peace', 'relaxed'];
 
@@ -39,6 +40,12 @@ const JI = { pelvis: 0, spine: 1, chest: 2, neck: 3, head: 4, upperArm: 5, forea
 /** per sim step (1/60 s) rotation budget of any single joint: 36 deg. Authored moves stay below it; this is the safety net. */
 export const MAX_JOINT_STEP = (36 * Math.PI) / 180;
 const _ql = new Quaternion();
+/** end-effector target speed limits: hands in arm lengths per second, pose-owned feet in leg lengths per second */
+const HAND_SLEW = 7.6;
+/** the hand direction (seen from the shoulder) may turn this fast (rad/s): a hand swept across the body passes close to the shoulder, where the arm would otherwise whip */
+const HAND_TURN = 24;
+const AX_REF = 0.47;
+const FOOT_SLEW = 8.5;
 
 /**
  * Per-fighter animation: composes the pose channels (guard + idle + current move, crossfaded), runs the
@@ -86,6 +93,10 @@ export class Animator {
   /** limp (disabled) arms */
   readonly limp: [boolean, boolean] = [false, false];
   private limpW = [0, 0];
+  /** how this fighter carries itself between actions (set from the fighting style) */
+  stance: StanceProfile = STANCES.balanced;
+  /** 0..1 bot mass (bounce rate, footfall weight) */
+  private massK = 0.5;
   /** 0..1 idle life (breathing, bounce) */
   idle = 1;
   /** boxer bounce amount, raised while the fighter is mobile */
@@ -156,6 +167,7 @@ export class Animator {
       this.m,
     );
     this.react.gain = 1;
+    this.massK = clamp((mass - 220) / 650, 0, 1);
     const J = bot.joints;
     const S = (k: SideKey): number => (k === 'L' ? 0 : 1);
     void S;
@@ -186,6 +198,18 @@ export class Animator {
   /** +1 left, -1 right for index i */
   signOf(i: number): number {
     return i === 0 ? this.m : -this.m;
+  }
+
+  setStyle(id: StanceStyle): void {
+    this.stance = STANCES[id] ?? STANCES.balanced;
+  }
+
+  /** a foot came down: the body takes the weight (heavier bots drop more and rock toward the landing foot) */
+  footfall(foot: number, heavy: number): void {
+    const k = 0.22 + 0.8 * this.massK;
+    this.react.kick(RS.drop, 0.75 * k * heavy);
+    this.react.kick(RS.pvX, 0.1 * k * heavy * (foot === 0 ? 1 : -1) * this.m);
+    this.react.kick(RS.chP, 0.35 * k * heavy);
   }
 
   /** re-read which parts are still attached (call after a detachment) */
@@ -250,36 +274,48 @@ export class Animator {
     const t = this.time + this.phase;
     tgt.set(GUARD);
     const k = this.idle;
-    // idle life: boxer bounce (a gentle knee dip), breathing, weight shift, hand weave
-    const bp = Math.sin(t * 7.2);
+    // idle life, per style (see stylePose.ts): knee bounce with heel lift, breathing, weight shift, shoulder weave, hand and head movement
+    const P = this.stance;
+    const mk = this.massK;
+    const bW = P.bounceW * (1.18 - 0.36 * mk);
+    const bp = Math.sin(t * bW);
     const bounce = this.bounce * k;
-    tgt[CH.pDrop] += 0.011 * bp * bounce + 0.006 * Math.sin(t * 2.1) * k;
-    tgt[CH.sPitch] += 0.014 * Math.sin(t * 2.1 - 0.7) * k + 0.012 * bp * bounce;
+    tgt[CH.pDrop] += P.crouch + (P.bounce * (1.15 - 0.4 * mk) * bp) * bounce + 0.006 * Math.sin(t * 2.1) * k;
+    tgt[CH.sPitch] += P.lean + 0.014 * Math.sin(t * 2.1 - 0.7) * k + 0.012 * bp * bounce;
     tgt[CH.cPitch] += 0.012 * Math.sin(t * 2.1) * k;
-    tgt[CH.pX] += 0.018 * Math.sin(t * 0.9) * k;
-    tgt[CH.sRoll] += 0.02 * Math.sin(t * 0.9 + 0.5) * k;
-    tgt[CH.ay0] += 0.014 * Math.sin(t * 3.6) * k;
+    tgt[CH.pX] += P.sway * (0.8 + 0.5 * mk) * Math.sin(t * P.swayW) * k;
+    tgt[CH.sRoll] += P.weave * Math.sin(t * P.weaveW + 0.5) * k + 0.01 * Math.sin(t * 0.9 + 0.5) * k;
+    tgt[CH.pRoll] += 0.35 * P.weave * Math.sin(t * P.weaveW + 0.5 - 0.6) * k;
+    tgt[CH.nPitch] += P.chin;
+    tgt[CH.nRoll] += (0.015 * Math.sin(t * 1.3) + P.head * Math.sin(t * (P.weaveW * 1.37) + 1.1)) * k;
+    tgt[CH.nYaw] += P.head * 0.6 * Math.sin(t * (P.weaveW * 0.83) + 2.3) * k;
+    tgt[CH.ay0] += P.hands + 0.014 * Math.sin(t * 3.6) * k;
     tgt[CH.az0] += 0.016 * Math.sin(t * 2.8 + 1.2) * k;
-    tgt[CH.ay1] += 0.012 * Math.sin(t * 3.1 + 2.0) * k;
-    tgt[CH.nRoll] += 0.015 * Math.sin(t * 1.3) * k;
+    tgt[CH.ay1] += P.hands + 0.012 * Math.sin(t * 3.1 + 2.0) * k;
+    tgt[CH.ax0] += P.wide;
+    tgt[CH.ax1] += P.wide;
+    // heels: lifted at the top of the bounce (toes stay planted)
+    const hl = P.heel * (0.55 - 0.45 * bp) * bounce;
+    tgt[CH.hl0] += hl;
+    tgt[CH.hl1] += hl * 0.9;
     const run = this.runner;
     const serial = run.serial;
     const hasMove = !!run.cm && !run.done;
+    if (run.cm && !run.done) run.sample(tgt);
+    else if (run.cm && run.done && run.cm.def.holdAfter === undefined) run.sample(tgt);
     if (serial !== this.lastSerial) {
       this.lastSerial = serial;
       if (run.cm) {
         this.from.set(this.out);
         this.blendT = 0;
-        this.blendDur = run.cm.def.blendIn ?? 0.065;
+        this.blendDur = this.transitionTime(this.out, tgt, run.cm.def.blendIn ?? 0.065, run.cm.def.freeBody === true);
       }
     } else if (!hasMove && this.hadMove) {
       this.from.set(this.out);
       this.blendT = 0;
-      this.blendDur = 0.1;
+      this.blendDur = this.transitionTime(this.out, tgt, 0.1, false);
     }
     this.hadMove = hasMove;
-    if (run.cm && !run.done) run.sample(tgt);
-    else if (run.cm && run.done && run.cm.def.holdAfter === undefined) run.sample(tgt);
     if (this.blendT < this.blendDur) {
       this.blendT = Math.min(this.blendDur, this.blendT + dt);
       const w = ease(E.io2, this.blendT / this.blendDur);
@@ -301,6 +337,35 @@ export class Animator {
       }
     }
     void NCH;
+  }
+
+  /**
+   * How long a crossfade between two composed poses has to take so that no limb is asked to travel faster than a servo plausibly can
+   * (hand / foot targets at most ~6 arm lengths per second on average, body angles ~14 rad/s). `base` is the move's own wish; the result is
+   * never shorter. Free-body moves (falls) keep their own blend.
+   */
+  private transitionTime(a: Pose, b: Pose, base: number, freeBody: boolean): number {
+    if (freeBody) return base;
+    let arm = 0;
+    let ang = 0;
+    for (let i = 0; i < 2; i++) {
+      const ax = a[CHI.ax[i]] - b[CHI.ax[i]];
+      const ay = a[CHI.ay[i]] - b[CHI.ay[i]];
+      const az = a[CHI.az[i]] - b[CHI.az[i]];
+      const wA = Math.max(a[CHI.aim[i]], b[CHI.aim[i]]) > 0.5 ? 1 : 0.8;
+      arm = Math.max(arm, Math.sqrt(ax * ax + ay * ay + az * az) * wA);
+      // a foot owned by the pose (kick) travels like a hand: in leg lengths
+      const fw = Math.abs(a[CHI.fw[i]] - b[CHI.fw[i]]);
+      if (fw > 0.3) {
+        const fx = a[CHI.fx[i]] - b[CHI.fx[i]];
+        const fy = a[CHI.fy[i]] - b[CHI.fy[i]];
+        const fz = a[CHI.fz[i]] - b[CHI.fz[i]];
+        arm = Math.max(arm, Math.sqrt(fx * fx + fy * fy + fz * fz) * 0.8);
+      }
+    }
+    ang = Math.max(ang, Math.abs(a[CH.pYaw] - b[CH.pYaw]), Math.abs(a[CH.sYaw] - b[CH.sYaw]) * 1.2, Math.abs(a[CH.pPitch] - b[CH.pPitch]), Math.abs(a[CH.sPitch] - b[CH.sPitch]) * 1.2);
+    // ease in/out has a peak speed 1.5x the average: allow ~6 A/s and ~14 rad/s on average
+    return clamp(Math.max(base, arm / 6, ang / 14), base, 0.24);
   }
 
   // ---- body solve -----------------------------------------------------------------------------------
@@ -353,6 +418,8 @@ export class Animator {
     // ---- locomotion
     this.loco.suppress[0] = !free && out[CH.fw0] > 0.02;
     this.loco.suppress[1] = !free && out[CH.fw1] > 0.02;
+    const ck = this.runner.cm && !this.runner.done ? this.runner.cm.def.kind : '';
+    this.loco.airAllowed = ck === 'dodge' || ck === 'strike';
     this.loco.update(dt, root, free, Math.max(2, bot.stats.speed));
 
     // ---- pelvis orientation
@@ -376,6 +443,7 @@ export class Animator {
       let az = _loc.z;
       let yawR = _loc.yaw;
       let pitch = f.pitch;
+      if (w <= 0.001 && !free) this.footSOk[i] = false;
       if (w > 0.001 || free) {
         const faim = out[CHI.faim[i]];
         let px = side * out[CHI.fx[i]] * L;
@@ -399,6 +467,28 @@ export class Animator {
           py += (_v1.y - py) * faimW;
           pz += (_v1.z - pz) * faimW;
         }
+        // the pose-owned foot target obeys a servo speed limit too (a kick chaining into a step, a pose cut)
+        const fs = this.footS[i];
+        if (!this.footSOk[i] || instant) {
+          fs.set(px, py, pz);
+          this.footSOk[i] = true;
+        } else {
+          const sx = px - fs.x;
+          const sy = py - fs.y;
+          const sz = pz - fs.z;
+          const sl = Math.sqrt(sx * sx + sy * sy + sz * sz);
+          const mx = FOOT_SLEW * L * dt;
+          if (sl > mx) {
+            const k = mx / sl;
+            fs.x += sx * k;
+            fs.y += sy * k;
+            fs.z += sz * k;
+            this.slewed++;
+          } else fs.set(px, py, pz);
+          px = fs.x;
+          py = fs.y;
+          pz = fs.z;
+        }
         ax += (px - ax) * w;
         ay += (py - ay) * w;
         az += (pz - az) * w;
@@ -408,6 +498,18 @@ export class Animator {
       // pivot: the planted foot turns on the spot with the pelvis twist
       const piv = out[CHI.fv[i]];
       if (piv > 0.001 && w < 0.5) yawR += piv * (pYaw - GUARD[CH.pYaw] * m);
+      // heel raise of a planted foot: it rolls up onto the toes (the toe contact point stays where it is: the ankle rises and moves forward over it)
+      const hl = free || !f.planted ? 0 : out[CHI.hl[i]] * (1 - w);
+      if (hl > 0.002) {
+        const tl = r.footLen * 0.5;
+        const hc = Math.cos(hl);
+        const hs = Math.sin(hl);
+        const fz = tl * (1 - hc) + r.footH * hs;
+        ay += tl * hs - r.footH * (1 - hc);
+        ax += Math.sin(yawR) * fz;
+        az += Math.cos(yawR) * fz;
+        pitch += hl;
+      }
       ankle[i].set(ax, ay, az);
       this.footYaw[i] = yawR;
       this.footPitch[i] = pitch;
@@ -467,7 +569,7 @@ export class Animator {
       _pole.set(Math.sin(rel) + side * out[CHI.fk[i]], 0.05, Math.cos(rel));
       // keep the knee plane continuous: a leg at full stretch (high kicks) would otherwise flip it in one step
       if (this.legPerpOk[i] && !instant) limitPoleTwist(_v1, _v2, _pole, this.legPerp[i], 0.16);
-      solveTwoBone(_v1, _v2, r.thigh, r.shin, _pole, _res);
+      solveTwoBone(_v1, _v2, r.thigh, r.shin, _pole, _res, clamp((this.footPoseW[i] - 0.3) / 0.5, 0, 1));
       this.legPerp[i].copy(_res.perp);
       this.legPerpOk[i] = true;
       applyLimbPole(_res, 1, _qa, _qb);
@@ -528,7 +630,8 @@ export class Animator {
       const k = this.sideOf(i);
       const side = this.signOf(i);
       const o = i === 0 ? RS.a0X : RS.a1X;
-      let tx = side * out[CHI.ax[i]] * A + sp[o] * A;
+      // `ax` is authored against a typical shoulder (0.47 arm lengths off the midline); a broad-shouldered bot keeps the same arm shape, shifted outward
+      let tx = side * (out[CHI.ax[i]] * A + r.shoulderX - AX_REF * A) + sp[o] * A;
       let ty = r.shoulderY + out[CHI.ay[i]] * A + sp[o + 1] * A;
       let tz = out[CHI.az[i]] * A + sp[o + 2] * A;
       _v2.set(side * r.shoulderX, r.shoulderY, 0);
@@ -555,10 +658,51 @@ export class Animator {
         ty += (_v1.y - ty) * w;
         tz += (_v1.z - tz) * w;
       }
-      _v1.set(tx, ty, tz);
+      // servo speed limit on the hand target (chest space): a target that jumps (an aim point released, a pose cut) becomes a quick sweep
+      const hs = this.handS[i];
+      if (!this.handSOk[i] || instant) {
+        hs.set(tx, ty, tz);
+        this.handSOk[i] = true;
+      } else {
+        const sx = tx - hs.x;
+        const sy = ty - hs.y;
+        const sz = tz - hs.z;
+        const sl = Math.sqrt(sx * sx + sy * sy + sz * sz);
+        const mx = HAND_SLEW * A * dt;
+        if (sl > mx) {
+          const k = mx / sl;
+          hs.x += sx * k;
+          hs.y += sy * k;
+          hs.z += sz * k;
+          this.slewed++;
+        } else hs.set(tx, ty, tz);
+      }
+      _v1.copy(hs);
+      // turn-rate limit on the hand direction around the shoulder (the radius is free): a straight-line hand path that crosses the shoulder would flip the arm
+      _v3.subVectors(_v1, _v2);
+      const hr = _v3.length();
+      if (hr > 1e-4) {
+        _v3.multiplyScalar(1 / hr);
+        const pd = this.polarDir[i];
+        if (!this.polarOk[i] || instant) {
+          pd.copy(_v3);
+          this.polarOk[i] = true;
+        } else {
+          const ang = Math.acos(clamp(pd.dot(_v3), -1, 1));
+          const mxA = HAND_TURN * dt;
+          if (ang > mxA) {
+            if (ang > 3.05) _v4.set(0, 1, 0).cross(pd);
+            else _v4.crossVectors(pd, _v3);
+            if (_v4.lengthSq() < 1e-8) _v4.set(1, 0, 0);
+            pd.applyAxisAngle(_v4.normalize(), mxA);
+            this.slewed++;
+          } else pd.copy(_v3);
+        }
+        _v1.copy(_v2).addScaledVector(pd, hr);
+      }
       _pole.set(side * out[CHI.aex[i]], out[CHI.aey[i]], -0.15);
       if (this.armPerpOk[i] && !instant) limitPoleTwist(_v2, _v1, _pole, this.armPerp[i], 0.42);
-      solveTwoBone(_v2, _v1, r.upper, r.fore, _pole, _res);
+      solveTwoBone(_v2, _v1, r.upper, r.fore, _pole, _res, 1);
       this.armPerp[i].copy(_res.perp);
       this.armPerpOk[i] = true;
       const dg = this.dbgArm[i];
@@ -578,6 +722,14 @@ export class Animator {
   /** last step's elbow-plane direction per arm (limitPoleTwist keeps the plane continuous) */
   private readonly armPerp = [new Vector3(0, -1, 0), new Vector3(0, -1, 0)];
   private readonly armPerpOk = [false, false];
+  private readonly handS = [new Vector3(), new Vector3()];
+  private readonly handSOk = [false, false];
+  private readonly polarDir = [new Vector3(0, 0, 1), new Vector3(0, 0, 1)];
+  private readonly polarOk = [false, false];
+  private readonly footS = [new Vector3(), new Vector3()];
+  private readonly footSOk = [false, false];
+  /** diagnostics: how often an end-effector target had to be slewed */
+  slewed = 0;
   private readonly legPerp = [new Vector3(0, 0, 1), new Vector3(0, 0, 1)];
   private readonly legPerpOk = [false, false];
   /** per-arm IK diagnostics (target in chest space, distance / arm length, elbow flex, aim weight, upper-arm direction): read by tools/jointprobe */

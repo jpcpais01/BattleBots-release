@@ -13,6 +13,8 @@ const _y = new Vector3();
 const _z = new Vector3();
 const _m = new Matrix4();
 const _q = new Quaternion();
+const SOFT_R0 = 0.6;
+const clampN = (x: number): number => (x < -1 ? -1 : x > 1 ? 1 : x);
 
 export interface TwoBoneResult {
   /** unit vector root->mid joint */
@@ -37,15 +39,26 @@ export function makeTwoBoneResult(): TwoBoneResult {
  * @param root joint position, target wanted end position (same space), l1/l2 bone lengths
  * @param pole direction the mid joint (knee/elbow) should point towards
  */
-export function solveTwoBone(root: Vector3, target: Vector3, l1: number, l2: number, pole: Vector3, out: TwoBoneResult): TwoBoneResult {
+export function solveTwoBone(root: Vector3, target: Vector3, l1: number, l2: number, pole: Vector3, out: TwoBoneResult, soft = 0): TwoBoneResult {
   _dirT.subVectors(target, root);
   const rawD = _dirT.length() || 1e-6;
   _dirT.multiplyScalar(1 / rawD);
-  // never reach the locked-out singularity: flexion there changes ~sqrt(distance), which turns a gentle retraction into a 40+ deg/frame elbow/knee snap
+  // never reach the locked-out singularity: flexion there changes ~sqrt(distance), which turns a gentle retraction into a 40+ deg/frame elbow/knee snap.
+  // The folded end is just as touchy (the root->target direction swings wildly when the hand sits on the shoulder), so a hinge never folds past ~145 deg either.
   const maxD = (l1 + l2) * 0.982;
-  const minD = Math.abs(l1 - l2) + 1e-3;
-  const d = Math.min(maxD, Math.max(minD, rawD));
+  const minD = Math.max(Math.abs(l1 - l2) + 1e-3, (l1 + l2) * 0.34);
+  let d = Math.min(maxD, Math.max(minD, rawD));
   out.clamped = rawD > maxD;
+  // soft lock-out: over the last stretch of the reach the hinge angle is made linear in reach (instead of ~sqrt), so a hand / foot that
+  // travels at constant speed straightens the elbow / knee at constant angular speed (a servo, not a snap)
+  const r0 = SOFT_R0 * maxD;
+  if (soft > 0 && d > r0) {
+    const c2 = 2 * l1 * l2;
+    const f0 = Math.acos(clampN((r0 * r0 - l1 * l1 - l2 * l2) / c2));
+    const f1 = Math.acos(clampN((maxD * maxD - l1 * l1 - l2 * l2) / c2));
+    const f = f0 + (f1 - f0) * ((d - r0) / (maxD - r0));
+    d += (Math.sqrt(Math.max(1e-6, l1 * l1 + l2 * l2 + c2 * Math.cos(f))) - d) * soft;
+  }
   const cosA = Math.min(1, Math.max(-1, (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d)));
   const A = Math.acos(cosA);
   const cosK = Math.min(1, Math.max(-1, (l1 * l1 + l2 * l2 - d * d) / (2 * l1 * l2)));

@@ -10,6 +10,7 @@ import {
   SphereGeometry,
   Texture,
   Uniform,
+  Color,
   Vector3,
   type BufferGeometry,
   type Material,
@@ -18,6 +19,7 @@ import { Bot, assembleBot } from '../../bots/assemble';
 import { gameRng } from '../../core/rng';
 import { parseBuild } from '../../bots/data/parts';
 import type { BotBuild, Side, Slot } from '../../bots/data/types';
+import { ContactShadows } from '../../fx/contactShadow';
 import { DebrisField } from '../../fx/debris';
 import { FightRig, OrbitRig } from '../../render/cameraRigs';
 import { arenaEnvConfig, buildEnvironment } from '../../render/environment';
@@ -25,11 +27,14 @@ import { createKeyLight, createRimLight } from '../../render/lights';
 import { BotMaterialHandle, setBotRim } from '../../render/materials/botMaterial';
 import type { GradeConfig } from '../../render/post';
 import type { GameScene, SceneContext } from '../types';
-import { createCrowd, type Crowd } from './crowd';
-import { buildFloorTextures, buildScreenAtlas, type FloorTextures } from './floorTex';
+import { createCrowd, type Crowd, type CrowdCue } from './crowd';
+import { buildFloorTextures, type FloorTextures } from './floorTex';
+import { MatchCard, buildScreenAtlas2, buildSponsorStrip, type ScreenInfo } from './signage';
 import {
   createBackdropMaterial,
+  createBarrierMaterial,
   createConeMaterial,
+  createRibbonMaterial,
   createLedMaterial,
   createPoolMaterial,
   createScreenMaterial,
@@ -39,6 +44,40 @@ import { ARENA, buildArenaGeometry, C8 } from './structure';
 import { arenaLivery, themeFor, type ArenaTheme } from './themes';
 
 export { THEMES, THEME_IDS } from './themes';
+
+/**
+ * Analytic planar reflection of the ring wall on the polished floor: trace the mirrored view ray against the eight wall planes
+ * and shade the hit by its height (LED rail, sponsor ribbon, seam LED, padding, energy barrier). Cheap and always sharp where
+ * the floor is polished, blurred by the roughness map where it is worn.
+ */
+const FLOOR_REFLECT_FN = /* glsl */ `
+vec3 floorReflection(vec3 V, vec3 P, float rough){
+  vec3 R = vec3(V.x, -V.y, V.z);
+  float hit = 1e9; float kBest = 0.0;
+  for (int k = 0; k < 8; k++) {
+    float th = float(k) * 0.7853982;
+    vec2 n = vec2(cos(th), sin(th));
+    float dn = dot(R.xz, n);
+    if (dn > 1e-4) { float tt = (uWallA - dot(P.xz, n)) / dn; if (tt > 0.0 && tt < hit) { hit = tt; kBest = float(k); } }
+  }
+  if (hit > 1e8) return vec3(0.0);
+  float hy = R.y * hit;
+  float soft = 0.035 + rough * 0.22;
+  float ang = atan(P.z + R.z * hit, P.x + R.x * hit) * 0.15915494;
+  float ph = fract(ang * 12.0 - uTime * 0.55);
+  vec3 railC = mix(uRA, uRB, smoothstep(0.55, 1.0, ph)) * (0.25 + 0.75 * pow(1.0 - ph, 3.0));
+  vec3 c = vec3(0.0);
+  c += railC * 5.0 * exp(-pow((hy - 1.093) / soft, 2.0));
+  c += mix(uRA, uRB, 0.5) * 1.6 * exp(-pow((hy - 0.54) / soft, 2.0));
+  c += mix(uRA, vec3(1.0), 0.55) * 0.75 * smoothstep(0.52 - soft, 0.52 + soft, hy) * smoothstep(0.9 + soft, 0.9 - soft, hy);
+  c += uRWall * 0.08 * smoothstep(0.16, 0.2, hy) * smoothstep(0.52, 0.45, hy);
+  c += mix(uRA, uRB, 0.5) * 0.22 * smoothstep(1.1, 1.2, hy) * smoothstep(2.4, 2.1, hy);
+  c += uRScr * 0.05 * smoothstep(2.3, 3.0, hy);
+  float fres = 0.05 + 0.95 * pow(1.0 - clamp(V.y * -1.0, 0.0, 1.0), 4.0);
+  float vis = (1.0 - smoothstep(0.35, 0.95, rough)) * fres;
+  return c * vis * 1.4;
+}
+`;
 
 /** Distance of each fighter from the ring centre at the start of a bout. */
 const START_X = 1.55;
@@ -67,8 +106,12 @@ export class ArenaScene implements GameScene {
   private envTex: Texture;
   private floorTex: FloorTextures;
   private atlas: Texture;
+  private strip: Texture;
+  private card: MatchCard;
   private structMat: BotMaterialHandle;
   private crowd: Crowd;
+  private contact = new ContactShadows();
+  private _cp = new Vector3();
   private geos: BufferGeometry[] = [];
   private mats: Material[] = [];
   private structTris = 0;
@@ -93,8 +136,8 @@ export class ArenaScene implements GameScene {
     setBotRim(theme.led, 0.5);
 
     // ---- architecture --------------------------------------------------------------------------
-    const geo = buildArenaGeometry();
-    this.geos.push(geo.structure, geo.led, geo.screens, geo.cones, geo.pools);
+    const geo = buildArenaGeometry(theme);
+    this.geos.push(geo.structure, geo.led, geo.screens, geo.cones, geo.pools, geo.ribbons, geo.barrier);
     this.structTris = (geo.structure.getIndex()!.count + geo.led.getIndex()!.count) / 3;
     this.structMat = new BotMaterialHandle({ livery: arenaLivery(theme), seed: 31 });
     const structure = new Mesh(geo.structure, this.structMat.material);
@@ -122,6 +165,18 @@ export class ArenaScene implements GameScene {
       envMap: this.envTex,
       envMapIntensity: 0.32,
     });
+    floorMat.onBeforeCompile = (sh) => {
+      sh.uniforms.uTime = this.uniforms.uTime;
+      sh.uniforms.uRA = new Uniform(new Color(theme.led));
+      sh.uniforms.uRB = new Uniform(new Color(theme.led2));
+      sh.uniforms.uRWall = new Uniform(new Color(theme.wall));
+      sh.uniforms.uRScr = new Uniform(new Color(theme.screenB));
+      sh.uniforms.uWallA = new Uniform(ARENA.wallA);
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vFW;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvFW = (modelMatrix * vec4(position, 1.0)).xyz;');
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vFW; uniform float uTime; uniform float uWallA; uniform vec3 uRA; uniform vec3 uRB; uniform vec3 uRWall; uniform vec3 uRScr;' + FLOOR_REFLECT_FN)
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += floorReflection(normalize(vFW - cameraPosition), vFW, roughnessFactor);');
+    };
     const floorGeo = new CircleGeometry(Rv, 8, Math.PI / 8);
     floorGeo.rotateX(-Math.PI / 2);
     const floor = new Mesh(floorGeo, floorMat);
@@ -131,12 +186,15 @@ export class ArenaScene implements GameScene {
     this.mats.push(floorMat, ledMat);
 
     // ---- screens, cones, pools, backdrop --------------------------------------------------------
-    this.atlas = buildScreenAtlas(theme, aniso);
-    const screenMat = createScreenMaterial(theme, this.uniforms, this.atlas);
+    this.atlas = buildScreenAtlas2(theme, aniso);
+    this.card = new MatchCard(theme, aniso);
+    const screenMat = createScreenMaterial(theme, this.uniforms, this.atlas, this.card.texture);
     const screens = new Mesh(geo.screens, screenMat);
     screens.frustumCulled = false;
     this.scene.add(screens);
     const coneMat = createConeMaterial(theme, this.uniforms);
+    const beamsN = quality.beams ? (quality.tier === 'high' ? geo.beamCount : quality.tier === 'med' ? 8 : 4) : 0;
+    geo.cones.setDrawRange(0, beamsN * geo.coneIndexPerBeam);
     const cones = new Mesh(geo.cones, coneMat);
     cones.frustumCulled = false;
     cones.renderOrder = 5;
@@ -153,11 +211,25 @@ export class ArenaScene implements GameScene {
     dome.frustumCulled = false;
     this.scene.add(dome);
     this.geos.push(bdGeo);
-    this.mats.push(screenMat, coneMat, poolMat, bdMat);
+    // sponsor LED ribbons + the faint hex energy barrier above the ring walls
+    this.strip = buildSponsorStrip(theme, aniso);
+    const ribbonMat = createRibbonMaterial(theme, this.uniforms, this.strip);
+    const ribbons = new Mesh(geo.ribbons, ribbonMat);
+    ribbons.frustumCulled = false;
+    this.scene.add(ribbons);
+    const barrierMat = createBarrierMaterial(theme, this.uniforms);
+    const barrier = new Mesh(geo.barrier, barrierMat);
+    barrier.frustumCulled = false;
+    barrier.renderOrder = 6;
+    this.scene.add(barrier);
+    this.mats.push(screenMat, coneMat, poolMat, bdMat, ribbonMat, barrierMat);
 
     // ---- crowd ---------------------------------------------------------------------------------
-    this.crowd = createCrowd(theme, this.uniforms, geo.tiers, quality.crowd);
-    this.scene.add(this.crowd.mesh);
+    const nearBudget = quality.tier === 'high' ? 240 : quality.tier === 'med' ? 170 : 120;
+    this.crowd = createCrowd(theme, this.uniforms, geo.tiers, quality.crowd, nearBudget);
+    for (const m of this.crowd.meshes) this.scene.add(m);
+
+    this.scene.add(this.contact.mesh);
 
     // ---- fighters ------------------------------------------------------------------------------
     const aSpec = opts.a ?? 'kodiak';
@@ -227,6 +299,16 @@ export class ArenaScene implements GameScene {
     this.crowd.setCheer(v);
   }
 
+  /** feed the big screens' match card (names, makers, health, round); redrawn at most 4x a second */
+  setScreenInfo(info: ScreenInfo): void {
+    this.card.set(info);
+  }
+
+  /** one-shot crowd reaction driven by fight events (gasp, camera flashes, the wave) */
+  crowdCue(kind: CrowdCue, strength = 1): void {
+    this.crowd.cue(kind, strength);
+  }
+
   /** Swap one fighter (dev hook: `__bb.setBuild({a:'talon'})` or a build spec string for bot A). */
   setBuildSpec(spec: string | Record<string, string>): void {
     const idx = typeof spec === 'object' && spec.b !== undefined ? 1 : 0;
@@ -248,11 +330,32 @@ export class ArenaScene implements GameScene {
     this.debris.update(dt);
   }
 
+  /** soft AO blobs under both fighters (feet + hips), fading as a foot lifts */
+  private updateContact(): void {
+    const c = this.contact;
+    c.begin();
+    const p = this._cp;
+    for (const bot of this.bots) {
+      const J = bot.joints;
+      for (const f of [J.foot.L, J.foot.R]) {
+        f.getWorldPosition(p);
+        c.add(p.x, p.z, 0.3, Math.max(0, p.y - 0.08), 0.5, bot.root.rotation.y, 1.25);
+      }
+      bot.root.getWorldPosition(p);
+      c.add(p.x, p.z, 0.62, 0, 0.3, bot.root.rotation.y, 1.0);
+    }
+    c.end();
+  }
+
   /** advance environment animation (screens, LEDs, crowd, material flash decay); used by scenes that drive the bots themselves */
   tickEnv(dt: number, cheer?: number): void {
     this.uniforms.uTime.value += dt;
     this.bots[0].update(dt);
     this.bots[1].update(dt);
+    this.updateContact();
+    this.crowd.update(dt);
+    this.card.update(dt);
+    this.crowd.setFx(this.ctx.gl.fxLevel);
     this.crowd.setCheer(cheer ?? 0.2 + 0.18 * Math.sin(this.uniforms.uTime.value * 0.23));
   }
 
@@ -291,6 +394,10 @@ export class ArenaScene implements GameScene {
     if (this.useFightCam) this.fight.update(dt, a.root.position, b.root.position);
     else this.orbit.update(dt);
     // crowd mood follows a slow swell
+    this.updateContact();
+    this.crowd.update(dt);
+    this.card.update(dt);
+    this.crowd.setFx(this.ctx.gl.fxLevel);
     this.crowd.setCheer(0.2 + 0.18 * Math.sin(this.uniforms.uTime.value * 0.23));
   }
 
@@ -313,8 +420,11 @@ export class ArenaScene implements GameScene {
     for (const b of this.bots) b.dispose();
     this.structMat.dispose();
     this.crowd.dispose();
+    this.contact.dispose();
     this.floorTex.dispose();
     this.atlas.dispose();
+    this.strip.dispose();
+    this.card.dispose();
     this.envTex.dispose();
     this.keyLight.dispose(); // frees the shadow map render target
     for (const g of this.geos) g.dispose();

@@ -4,7 +4,8 @@
  */
 import { E } from './curves';
 import { _add as add, ACT, ANT, REC, S as seg } from './moveLib';
-import type { MoveDef } from './moves';
+import type { MoveDef, SegDef } from './moves';
+import type { SparsePose } from './pose';
 
 const STRAIGHT = ['jab', 'cross', 'uppercut', 'piston', 'tesla', 'jet', 'buzzsaw', 'parryCounter', 'shoulder0', 'shoulder1'];
 const SWINGS = ['hook', 'roundhouse', 'haymaker', 'jab', 'cross', 'buzzsaw'];
@@ -74,13 +75,15 @@ add({
 });
 
 // ---- clinch: reach, hold (looping), shove-off ----------------------------------------------------------------------------------
+// Both hands are IK-aimed at the partner (Fighter.twoHandAim): one on the neck side, one on the shoulder top, elbows flared; the poses below
+// only carry the body: knees bent, hips back, chest and head pressed in. Fighter 1 plays the mirrored loop, so one drives while the other braces.
 add({
   id: 'clinchIn', kind: 'strike', arm: 0, blendIn: 0.05,
   segs: [
-    seg(ANT, 0.11, E.swing, { ax0: 0.3, ay0: 0.12, az0: 0.34, ax1: 0.28, ay1: 0.14, az1: 0.3, aex0: 0.6, aex1: 0.6, pDrop: 0.14, sPitch: 0.2, pYaw: -0.3, sYaw: -0.1 }),
-    seg(ACT, 0.17, E.ext, { ax0: 0.3, ay0: 0.16, az0: 0.86, aim0: 1, ax1: 0.3, ay1: 0.18, az1: 0.8, aim1: 0.8, aex0: 0.7, aex1: 0.7, hand0: 1, hand1: 1, pDrop: 0.16, sPitch: 0.3, pYaw: 0.0, sYaw: -0.05, pZ: 0.1, nPitch: 0.12 }),
-    seg(ACT, 0.05, E.out2, { ax0: 0.3, ay0: 0.16, az0: 0.88, aim0: 1, ax1: 0.3, ay1: 0.18, az1: 0.82, aim1: 0.8, aex0: 0.7, aex1: 0.7, hand0: 1, hand1: 1, pDrop: 0.16, sPitch: 0.3, pZ: 0.12, nPitch: 0.12 }),
-    seg(REC, 0.14, E.spline, { ax0: 0.26, ay0: 0.12, az0: 0.5, ax1: 0.26, ay1: 0.14, az1: 0.46, pDrop: 0.1, sPitch: 0.2 }),
+    seg(ANT, 0.12, E.swing, { ax0: 0.5, ay0: 0.2, az0: 0.4, ax1: 0.5, ay1: 0.22, az1: 0.36, aex0: 0.9, aex1: 0.9, aey0: 0.2, aey1: 0.2, pDrop: 0.15, sPitch: 0.2, pYaw: -0.25, sYaw: -0.12, pZ: -0.04 }),
+    seg(ACT, 0.17, E.ext, { ax0: 0.46, ay0: 0.24, az0: 0.86, aim0: 1, ax1: 0.46, ay1: 0.24, az1: 0.8, aim1: 1, aex0: 0.9, aex1: 0.9, aey0: 0.2, aey1: 0.2, hand0: 1, hand1: 1, pDrop: 0.18, sPitch: 0.36, pYaw: 0.0, sYaw: -0.05, pZ: 0.06, nPitch: 0.16 }),
+    seg(ACT, 0.05, E.out2, { ax0: 0.46, ay0: 0.24, az0: 0.88, aim0: 1, ax1: 0.46, ay1: 0.24, az1: 0.82, aim1: 1, aex0: 0.9, aex1: 0.9, aey0: 0.2, aey1: 0.2, hand0: 1, hand1: 1, pDrop: 0.18, sPitch: 0.38, pZ: 0.08, nPitch: 0.16 }),
+    seg(REC, 0.14, E.spline, { ax0: 0.46, ay0: 0.22, az0: 0.8, aim0: 1, ax1: 0.46, ay1: 0.22, az1: 0.76, aim1: 1, aex0: 0.9, aex1: 0.9, aey0: 0.2, aey1: 0.2, hand0: 1, hand1: 1, pDrop: 0.16, sPitch: 0.34, nPitch: 0.2 }),
     seg(REC, 0.16, E.spline),
   ],
   hit: { src: 'fist0', dmg: 0, force: 0.15, kb: 0, poise: 0, stun: 0, height: 'mid', aim: ['chest'], grab: true, radius: 2.0 },
@@ -88,31 +91,39 @@ add({
   cues: [{ t: 0.0, type: 'servo', arg: 0.7 }],
 });
 
-const hold = (a: number, b: number) => ({
-  ax0: 0.3, ay0: 0.2 + a, az0: 0.78, aim0: 0.85, aex0: 0.9, aey0: 0.2, ax1: 0.3, ay1: 0.22 + b, az1: 0.74, aim1: 0.85, aex1: 0.9, aey1: 0.2,
-  hand0: 1, hand1: 1, pDrop: 0.14 + 0.02 * a, sPitch: 0.3, nPitch: 0.32, nRoll: 0.1 * (a - b) * 4, sRoll: 0.05 * (a - b) * 3, pYaw: -0.05, sYaw: -0.05, look: 0.3,
+/** one beat of the struggle: d = 0 braced back (hips low and behind, chest up) .. 1 driving in; tw = shoulder twist (rad-ish) and the head's side */
+const holdPose = (d: number, tw: number): SparsePose => ({
+  ax0: 0.46, ay0: 0.24, az0: 0.8, aim0: 1, aex0: 0.9, aey0: 0.2, ax1: 0.46, ay1: 0.24, az1: 0.76, aim1: 1, aex1: 0.9, aey1: 0.2,
+  hand0: 1, hand1: 1,
+  pDrop: 0.15 + 0.07 * d, pZ: -0.11 + 0.08 * d, pPitch: 0.03, sPitch: 0.18 + 0.26 * d, cPitch: 0.05 + 0.05 * d,
+  sYaw: 0.26 * tw, cYaw: 0.12 * tw, pYaw: -0.1 * tw, sRoll: 0.09 * tw, pRoll: -0.05 * tw,
+  nPitch: 0.28 + 0.1 * d, nRoll: 0.16 * tw, nYaw: -0.3 * tw, look: 0.25,
 });
+const holdSegs = (order: [number, number][]): SegDef[] => order.map(([d, tw]) => seg(REC, 0.3, E.sinIO, holdPose(d, tw)));
 add({
   id: 'clinchHold', kind: 'misc', loop: true, seamless: true, blendIn: 0.12,
-  segs: [
-    seg(REC, 0.35, E.sinIO, hold(0.03, -0.02)),
-    seg(REC, 0.35, E.sinIO, hold(-0.03, 0.03)),
-  ],
+  segs: holdSegs([[0.2, 1], [1, 0], [0.1, -1], [0.9, 0]]),
+  cues: [{ t: 0.3, type: 'servo', arg: 0.3 }],
+});
+add({
+  id: 'clinchHoldB', kind: 'misc', loop: true, seamless: true, blendIn: 0.12,
+  segs: holdSegs([[1, 0], [0.1, -1], [0.9, 0], [0.2, 1]]),
   cues: [{ t: 0.3, type: 'servo', arg: 0.3 }],
 });
 
+// the break-away: bracing hands pull in, then both palms drive into the chest plate and the whole body follows through
 add({
   id: 'shove', kind: 'strike', blendIn: 0.04,
   segs: [
-    seg(ANT, 0.09, E.swing, { ax0: 0.22, ay0: 0.08, az0: 0.38, ax1: 0.22, ay1: 0.1, az1: 0.34, aex0: 0.8, aex1: 0.8, pDrop: 0.2, sPitch: 0.1, nPitch: 0.1, pZ: -0.05 }),
-    seg(ACT, 0.12, E.ext, { ax0: 0.24, ay0: 0.22, az0: 0.95, aim0: 1, ax1: 0.24, ay1: 0.24, az1: 0.92, aim1: 0.6, aex0: 0.6, aex1: 0.6, hand0: 1, hand1: 1, pDrop: 0.14, sPitch: 0.3, pZ: 0.12, nPitch: 0.15 }),
-    seg(ACT, 0.04, E.out2, { ax0: 0.24, ay0: 0.22, az0: 0.97, aim0: 1, ax1: 0.24, ay1: 0.24, az1: 0.94, aim1: 0.6, aex0: 0.6, aex1: 0.6, hand0: 1, hand1: 1, pDrop: 0.14, sPitch: 0.32, pZ: 0.14, nPitch: 0.15 }),
-    seg(REC, 0.16, E.spline, { ax0: 0.24, ay0: 0.18, az0: 0.6, ax1: 0.24, ay1: 0.2, az1: 0.56, pDrop: 0.1, sPitch: 0.22 }),
+    seg(ANT, 0.1, E.swing, { ax0: 0.46, ay0: 0.12, az0: 0.46, ax1: 0.46, ay1: 0.14, az1: 0.42, aex0: 0.9, aex1: 0.9, aey0: 0.1, aey1: 0.1, pDrop: 0.22, sPitch: 0.12, nPitch: 0.1, pZ: -0.12, sYaw: 0.1 }),
+    seg(ACT, 0.12, E.ext, { ax0: 0.46, ay0: 0.22, az0: 0.95, aim0: 1, ax1: 0.46, ay1: 0.24, az1: 0.92, aim1: 1, aex0: 0.8, aex1: 0.8, aey0: 0.1, aey1: 0.1, hand0: 1, hand1: 1, pDrop: 0.14, sPitch: 0.34, pZ: 0.1, nPitch: 0.15 }),
+    seg(ACT, 0.04, E.out2, { ax0: 0.46, ay0: 0.22, az0: 0.97, aim0: 1, ax1: 0.46, ay1: 0.24, az1: 0.94, aim1: 1, aex0: 0.8, aex1: 0.8, aey0: 0.1, aey1: 0.1, hand0: 1, hand1: 1, pDrop: 0.14, sPitch: 0.36, pZ: 0.13, nPitch: 0.15 }),
+    seg(REC, 0.16, E.spline, { ax0: 0.4, ay0: 0.18, az0: 0.6, ax1: 0.4, ay1: 0.2, az1: 0.56, pDrop: 0.1, sPitch: 0.22 }),
     seg(REC, 0.16, E.spline),
   ],
-  hit: { src: 'fist0', dmg: 3, force: 0.55, kb: 6.2, poise: 80, stun: 0.3, height: 'mid', aim: ['chest'], push: true, radius: 2.1 },
-  root: [{ t0: 0.08, t1: 0.3, z: 0.26, ease: E.out2 }, { t0: 0.34, t1: 0.52, z: -0.12, ease: E.io2 }],
-  cues: [{ t: 0.0, type: 'servo', arg: 0.9 }, { t: 0.08, type: 'whoosh', arg: 0.9 }],
+  hit: { src: 'fist0', dmg: 3, force: 0.55, kb: 4.4, poise: 80, stun: 0.3, height: 'mid', aim: ['chest'], push: true, radius: 2.1 },
+  root: [{ t0: 0.1, t1: 0.3, z: 0.26, ease: E.out2 }, { t0: 0.34, t1: 0.52, z: -0.12, ease: E.io2 }],
+  cues: [{ t: 0.0, type: 'servo', arg: 0.9 }, { t: 0.1, type: 'whoosh', arg: 0.9 }],
 });
 
 // ---- feint: the first half of a jab (it reads as a strike to the opponent, but never hits) ----------------------------------

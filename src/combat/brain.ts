@@ -74,6 +74,18 @@ interface Threat {
 export interface BrainTelemetry {
   /** seconds of the live fight with this brain in neutral footwork and nothing happening */
   idleT: number;
+  /** seconds walking forward / back / sideways / standing, summed distance to the foe (and the seconds it was sampled), guard-up seconds */
+  fwdT: number;
+  backT: number;
+  sideT: number;
+  stillT: number;
+  distSum: number;
+  distT: number;
+  guardT: number;
+  /** seconds spent essentially motionless on the feet (root speed < 0.15 m/s, no move playing): total, current run and longest run */
+  staticT: number;
+  staticRun: number;
+  staticMax: number;
   moves: Record<string, number>;
   defenses: Record<string, number>;
   counters: number;
@@ -90,7 +102,7 @@ export class Brain {
   /** dev: stand still (tools) */
   paused = false;
   t = 0;
-  readonly tele: BrainTelemetry = { idleT: 0, moves: {}, defenses: {}, counters: 0, feints: 0 };
+  readonly tele: BrainTelemetry = { idleT: 0, fwdT: 0, backT: 0, sideT: 0, stillT: 0, distSum: 0, distT: 0, guardT: 0, staticT: 0, staticRun: 0, staticMax: 0, moves: {}, defenses: {}, counters: 0, feints: 0 };
   /** called when this brain starts a counter-attack (the director shifts the momentum) */
   onCounter: ((b: Brain) => void) | null = null;
   /** called whenever a strike is committed (director telemetry, commentary) */
@@ -259,11 +271,15 @@ export class Brain {
     inp.block = false;
     inp.cover = false;
     if (this.paused) return;
-    if (f.locked || !f.fightLive || f.state === 'ko') return;
+    if (f.locked || !f.fightLive || f.state === 'ko') {
+      this.tele.staticRun = 0;
+      return;
+    }
     this.t += dt;
     const o = f.opp;
     const dist = f.opponentDist;
     if (f.state === 'stun' || f.state === 'stagger' || f.state === 'down' || f.state === 'zapped' || f.state === 'clinch') {
+      this.tele.staticRun = 0;
       if (this.plan.length) this.endPlan();
       this.threat = null;
       this.counterAt = -1;
@@ -332,6 +348,27 @@ export class Brain {
     if (f.state === 'idle' && fwd * fwd + side * side < 0.01 && !guard) this.tele.idleT += dt;
     inp.fwd = clamp(fwd, -1, 1);
     inp.side = clamp(side, -1, 1);
+    this.telemetry(dt, dist);
+  }
+
+  private telemetry(dt: number, dist: number): void {
+    const f = this.f;
+    const T = this.tele;
+    const inp = f.input;
+    if (Math.abs(inp.side) > 0.2 && Math.abs(inp.side) >= Math.abs(inp.fwd)) T.sideT += dt;
+    else if (inp.fwd > 0.2) T.fwdT += dt;
+    else if (inp.fwd < -0.2) T.backT += dt;
+    else T.stillT += dt;
+    T.distSum += dist * dt;
+    T.distT += dt;
+    if (inp.block || inp.cover) T.guardT += dt;
+    const sp = hyp2(f.anim.root.vx, f.anim.root.vz);
+    // (a bot waiting out the referee's count or the corner break is not a feel-out: the stance bounce carries it)
+    if (f.state === 'idle' && sp < 0.15 && this.t >= this.holdUntil && f.opp.state !== 'down' && f.opp.state !== 'ko') {
+      T.staticT += dt;
+      T.staticRun += dt;
+      if (T.staticRun > T.staticMax) T.staticMax = T.staticRun;
+    } else T.staticRun = 0;
   }
 
   private reachOfFoe(id: string): number {

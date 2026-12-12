@@ -80,6 +80,7 @@ const legDef = (i: 0 | 1): void => {
   def(`fk${i}`, 0.15, r); // knee pole: outward component
   def(`fv${i}`, 0, r); // pivot: planted foot yaw follows this fraction of the pelvis twist
   def(`faim${i}`, 0, r); // aim blend toward the kick target
+  def(`hl${i}`, 0, r); // heel raise of a planted foot (rad): the toes stay put, the ankle rises (boxer bounce, cross pivot)
 };
 legDef(0);
 legDef(1);
