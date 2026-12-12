@@ -70,6 +70,8 @@ interface Pending {
   parried: boolean;
   at: number;
   moveId: string;
+  /** the target was stepping in or striking when it was hit (the Rocket Knee punishes that) */
+  counter: boolean;
 }
 
 interface Burn {
@@ -92,6 +94,8 @@ export class SpecialsSystem {
   readonly rng: Rng;
   t = 0;
   onEvent: ((e: SpecialEvent) => void) | null = null;
+  /** the special changes what a bot does next (the director routes it to the brains): a burning bot backs off, a Jet Fist hit lets the attacker press on */
+  onTactic: ((kind: 'press' | 'retreat' | 'cover', f: Fighter, secs: number) => void) | null = null;
   /** match statistics per special id (tools, the match summary) */
   readonly stats: Partial<Record<SpecialId, SpecialStat>> = {};
   /** leg special cooldown end (system time) per fighter */
@@ -99,7 +103,7 @@ export class SpecialsSystem {
   /** burning parts per fighter (the FX layer draws flames on them) */
   readonly burning: [Burn[], Burn[]] = [[], []];
   /** a ram carry in progress: victim fighter index -> { attacker, until } */
-  private readonly carry: Array<{ by: number; until: number } | null> = [null, null];
+  private readonly carry: Array<{ by: number; until: number; fly?: boolean } | null> = [null, null];
   private readonly seenSerial = [-1, -1];
   private readonly sawSerial = [-1, -1];
   private readonly sawTicks = [0, 0];
@@ -189,6 +193,7 @@ export class SpecialsSystem {
     this.lastHitSerial[a.idx] = serial;
     this.queue.push({
       id: spec.id, atk: a, def: d, x: e.x, y: e.y, z: e.z, dx: e.dx, dz: e.dz, force: e.force, part: e.part, blocked: e.blocked, parried: false, at: this.t, moveId: e.moveId,
+      counter: (d.state === 'move' && d.attacking) || (d.state === 'idle' && d.anim.root.vz > 0.8),
     });
     this.fillEvent('hit', spec.id, a, d, e.x, e.y, e.z, e.dx, e.dz, e.force, e.part, e.blocked);
     this.ev.down = e.knockdown || e.stagger;
@@ -340,34 +345,33 @@ export class SpecialsSystem {
     const w = this.world;
     if (w.over) return;
     if (p.blocked) {
-      // a guard that takes a Piston / Wrecking blow is knocked open
-      if ((p.id === 'piston' || p.id === 'wreck' || p.id === 'ram') && this.canAffect(d) && d.state !== 'stagger') {
-        d.poise = Math.min(d.poise, d.poiseMax * 0.12);
-        this.rock(d);
-        d.enterStagger();
-        w.sink.callout?.('GUARD BROKEN', 'warn', d);
-        d.kbx += p.dx * 1.6;
-        d.kbz += p.dz * 1.6;
-      }
+      this.applyBlocked(p);
       return;
     }
     switch (p.id) {
       case 'piston':
+        // the hydraulic ram launches the target: a long slide, and a bot that is flung into the ropes hits them hard
         if (this.canAffect(d)) {
           this.rock(d);
           if (d.state !== 'stagger') d.enterStagger();
-          d.kbx += p.dx * 2.6;
-          d.kbz += p.dz * 2.6;
+          d.kbx += p.dx * 3.4;
+          d.kbz += p.dz * 3.4;
+          if (this.nearestWall(d).gap < 1.9) this.carry[d.idx] = { by: a.idx, until: this.t + 0.75, fly: true };
         }
         break;
       case 'jet':
+        // the dash carries through the target: it is shoved back and the attacker is already on it (press)
         if (this.canAffect(d)) {
-          d.kbx += p.dx * 1.8;
-          d.kbz += p.dz * 1.8;
+          d.kbx += p.dx * 2.2;
+          d.kbz += p.dz * 2.2;
+          this.onTactic?.('press', a, 1.6);
         }
         break;
       case 'tesla': {
-        d.energy = Math.max(0, d.energy - 32);
+        // the arc drains the target's cells into the attacker's
+        const drained = Math.min(d.energy, 34);
+        d.energy -= drained;
+        a.energy = Math.min(a.energyMax, a.energy + drained * 0.45);
         this.fillEvent('chain', 'tesla', a, d, p.x, p.y, p.z, p.dx, p.dz, 1, p.part, false);
         this.onEvent?.(this.ev);
         break;
@@ -382,9 +386,25 @@ export class SpecialsSystem {
         if (this.canAffect(d) && d.state !== 'stagger' && d.state !== 'zapped') {
           this.rock(d);
           d.enterStagger();
+          // a bot that was stepping in (or throwing) runs onto the knee: the whole closing speed goes into it
+          if (p.counter) {
+            const bonus = 16 * clamp(a.stats.kickPower / 72, 0.5, 1.7);
+            w.applyDamage(a, d, 'head', bonus, true);
+            a.damageDealt += bonus;
+            d.poise = Math.min(d.poise, d.poiseMax * 0.1);
+            d.kbx += p.dx * 1.6;
+            d.kbz += p.dz * 1.6;
+            w.sink.callout?.('INTERCEPTED!', 'crit', a);
+          }
         }
         break;
+      case 'blade':
+        // a deep gash: it keeps bleeding long after the kick
+        this.gash(d, p.part, 9, 4.6);
+        break;
       case 'sweep':
+        // the arc runs up the legs: it burns energy whether or not the legs go
+        d.energy = Math.max(0, d.energy - 16);
         if (this.canAffect(d)) {
           // a clean sweep takes the legs; a planted, heavy or braced bot only stumbles
           // (only a bot that is already rocked or off balance is swept off its feet for sure; a fresh one usually stumbles)
@@ -403,7 +423,13 @@ export class SpecialsSystem {
         if (this.canAffect(d)) this.carry[d.idx] = { by: a.idx, until: this.t + 0.62 };
         break;
       case 'flame':
+        // burning: damage over time, and a bot on fire backs off the flames (it is pushed out of the attacker's range)
         this.ignite(a, d, p.part, 7.5, 3.8, p.x, p.y, p.z);
+        if (this.canAffect(d)) {
+          d.kbx += p.dx * 1.6;
+          d.kbz += p.dz * 1.6;
+          this.onTactic?.('retreat', d, 1.3);
+        }
         break;
       default:
         break;
@@ -414,6 +440,87 @@ export class SpecialsSystem {
       d.kbx += p.dx * 3.2;
       d.kbz += p.dz * 3.2;
     }
+  }
+
+  /** what a special does to a bot that guarded it (the plain hit pipeline only knows chip damage) */
+  private applyBlocked(p: Pending): void {
+    const { atk: a, def: d } = p;
+    const w = this.world;
+    if (!this.canAffect(d)) return;
+    switch (p.id) {
+      case 'piston':
+      case 'wreck':
+      case 'ram':
+        // a guard that takes a Piston / Wrecking / Ram blow is knocked open
+        if (d.state !== 'stagger') {
+          d.poise = Math.min(d.poise, d.poiseMax * 0.12);
+          this.rock(d);
+          d.enterStagger();
+          w.sink.callout?.('GUARD BROKEN', 'warn', d);
+          d.kbx += p.dx * (p.id === 'piston' ? 2.6 : 1.6);
+          d.kbz += p.dz * (p.id === 'piston' ? 2.6 : 1.6);
+          // the wrecking ball crushes the arms that held it
+          if (p.id === 'wreck' && p.part && !d.detached[p.part]) {
+            const crush = 18 * clamp(a.stats.power / 72, 0.5, 1.7);
+            w.applyDamage(a, d, p.part, crush, true);
+            a.damageDealt += crush;
+          }
+        }
+        break;
+      case 'tesla':
+        // the arc does not care about the guard: it jumps across the plating and stuns anyway (shorter), draining the cells
+        if (d.state !== 'zapped') {
+          const drained = Math.min(d.energy, 24);
+          d.energy -= drained;
+          a.energy = Math.min(a.energyMax, a.energy + drained * 0.4);
+          d.enterZap(0.6);
+          this.fillEvent('chain', 'tesla', a, d, p.x, p.y, p.z, p.dx, p.dz, 1, p.part, true);
+          this.onEvent?.(this.ev);
+          w.sink.callout?.('ARC THROUGH GUARD', 'warn', d);
+        }
+        break;
+      case 'jet':
+      case 'knee':
+        // the impact shoves the guard back a step
+        d.kbx += p.dx * 1.4;
+        d.kbz += p.dz * 1.4;
+        break;
+      case 'flame':
+        // the flames lick over the guard and catch the forearm
+        this.ignite(a, d, p.part || 'armL', 5, 2.6, p.x, p.y, p.z);
+        this.onTactic?.('retreat', d, 0.9);
+        break;
+      default:
+        break;
+    }
+  }
+
+  /** a bleeding gash on `part` that lasts `dur` seconds (the engine's bleed list does the damage and the loss check) */
+  private gash(d: Fighter, part: PartKey, dps: number, dur: number): void {
+    if (!part || d.detached[part]) return;
+    for (const b of d.bleeds) {
+      if (b.part === part) {
+        b.t = Math.max(b.t, dur);
+        b.dps = Math.max(b.dps, dps);
+        return;
+      }
+    }
+    if (d.bleeds.length < 3) d.bleeds.push({ part, dps, t: dur });
+  }
+
+  /** nearest of the eight ring walls: index and the gap (m) between the bot's body and it */
+  private nearestWall(d: Fighter): { k: number; gap: number } {
+    let nearest = -1e9;
+    let wk = 0;
+    for (let k = 0; k < 8; k++) {
+      const n = WALL_N[k];
+      const dd = d.x * n[0] + d.z * n[1];
+      if (dd > nearest) {
+        nearest = dd;
+        wk = k;
+      }
+    }
+    return { k: wk, gap: this.world.apothem - d.radius * 0.55 - nearest };
   }
 
   private trip(a: Fighter, d: Fighter, p: Pending): void {
@@ -479,50 +586,46 @@ export class SpecialsSystem {
       const d = this.f[i];
       const a = this.f[c.by];
       const cm = a.runner.cm;
-      if (this.t >= c.until || !cm || cm.id !== 'sp_ram' || a.state !== 'move' || d.state === 'down' || d.state === 'ko' || this.world.over) {
+      if (this.t >= c.until || (!c.fly && (!cm || cm.id !== 'sp_ram' || a.state !== 'move')) || d.state === 'down' || d.state === 'ko' || this.world.over) {
         this.carry[i] = null;
         continue;
       }
-      let dx = d.x - a.x;
-      let dz = d.z - a.z;
-      const l = hyp2(dx, dz) || 1;
-      dx /= l;
-      dz /= l;
-      const v = 7.6;
-      d.kbx = dx * v;
-      d.kbz = dz * v;
-      // the barrier: the Ring clamps the body; when it is pinned against a wall the charge ends in the slam
-      let nearest = -1e9;
-      let wk = 0;
-      for (let k = 0; k < 8; k++) {
-        const n = WALL_N[k];
-        const dd = d.x * n[0] + d.z * n[1];
-        if (dd > nearest) {
-          nearest = dd;
-          wk = k;
-        }
+      if (!c.fly) {
+        let dx = d.x - a.x;
+        let dz = d.z - a.z;
+        const l = hyp2(dx, dz) || 1;
+        dx /= l;
+        dz /= l;
+        const v = 7.6;
+        d.kbx = dx * v;
+        d.kbz = dz * v;
       }
-      if (nearest > this.world.apothem - d.radius * 0.55 - 0.12) {
+      // the barrier: the Ring clamps the body; when it is pinned against a wall the charge ends in the slam
+      const nw = this.nearestWall(d);
+      if (nw.gap < 0.12) {
         this.carry[i] = null;
-        this.wallSlam(a, d, WALL_N[wk][0], WALL_N[wk][1]);
+        this.wallSlam(a, d, WALL_N[nw.k][0], WALL_N[nw.k][1], c.fly === true);
       }
     }
   }
 
-  private wallSlam(a: Fighter, d: Fighter, nx: number, nz: number): void {
+  private wallSlam(a: Fighter, d: Fighter, nx: number, nz: number, fly = false): void {
     const w = this.world;
     if (this.f[0].state === 'ko' || this.f[1].state === 'ko') return;
-    const dmg = 30;
-    w.grappleHit(a, d, 'chest', dmg, 1.25, false, 'sp_ramslam');
-    this.stat('ram').damage += dmg;
+    // a bot flung by the Piston Punch hits the ropes a little softer than one driven in by the Ram
+    const dmg = fly ? 20 : 30;
+    w.grappleHit(a, d, 'chest', dmg, fly ? 1.0 : 1.25, false, fly ? 'sp_pistonwall' : 'sp_ramslam');
+    this.stat(fly ? 'piston' : 'ram').damage += dmg;
     d.kbx = -nx * 1.5;
     d.kbz = -nz * 1.5;
     d.poise = Math.min(d.poise, d.poiseMax * 0.1);
-    if (d.state !== 'down' && d.state !== 'ko') d.enterStun(1.15, 'hitHeavyA');
-    a.kbx = 0;
-    a.kbz = 0;
+    if (d.state !== 'down' && d.state !== 'ko') d.enterStun(fly ? 0.7 : 1.15, 'hitHeavyA');
+    if (!fly) {
+      a.kbx = 0;
+      a.kbz = 0;
+    }
     w.sink.callout?.('WALL SLAM!', 'crit', a);
-    this.fillEvent('wall', 'ram', a, d, d.x + nx * d.radius * 0.7, 1.15, d.z + nz * d.radius * 0.7, nx, nz, 1.3, 'chest', false);
+    this.fillEvent('wall', fly ? 'piston' : 'ram', a, d, d.x + nx * d.radius * 0.7, 1.15, d.z + nz * d.radius * 0.7, nx, nz, 1.3, 'chest', false);
     this.ev.big = true;
     this.onEvent?.(this.ev);
   }

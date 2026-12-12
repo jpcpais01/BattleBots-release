@@ -92,6 +92,7 @@ export class CoachSystem {
     this.cd[i][cmd] = now;
     this.until[i][cmd] = now + dur;
     d.temper[i].nudge(cmd, dur);
+    d.brains[i].coached(cmd);
     this.stats.accepted[i]++;
     this.stats.byCmd[`${side}:${cmd}`] = (this.stats.byCmd[`${side}:${cmd}`] ?? 0) + 1;
     const f = d.brains[i].f;

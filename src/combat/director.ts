@@ -5,10 +5,12 @@ import type { Fighter } from './fighter';
 import { CoachSystem } from './coach';
 import { SpecialsSystem } from './specials';
 import type { StyleId } from './styles';
+import { TieUp, tieUpStrength, throwDefence } from './grapple';
 import { Temperament } from './temperament';
 import { TUNE } from './tuning';
 import type { HitEvent } from './types';
 import type { World } from './world';
+import { RS } from '../anim/reaction';
 
 /**
  * The fight director (DESIGN 7.1b): sits above both brains and shapes the TEMPO of the fight; it does not hand out turns. Both brains
@@ -88,6 +90,7 @@ export class FightDirector {
     this.brains = [new Brain(a, this.temper[0], difficulty[0], rng.fork('b0')), new Brain(b, this.temper[1], difficulty[1], rng.fork('b1'))];
     this.specials = new SpecialsSystem(world, a, b, rng.fork('sp'));
     this.brains[0].specials = this.brains[1].specials = this.specials;
+    this.specials.onTactic = (kind, f, secs): void => this.onTactic(kind, f, secs);
     this.coach = new CoachSystem(this, rng.fork('coach'));
     a.anim.setStyle(this.archetypes[0]);
     b.anim.setStyle(this.archetypes[1]);
@@ -179,6 +182,15 @@ export class FightDirector {
     }
   }
 
+  /** a part special changed the picture: the attacker presses on (Jet Fist), a bot that is on fire backs off the flames */
+  private onTactic(kind: 'press' | 'retreat' | 'cover', f: Fighter, secs: number): void {
+    const b = this.brains[f.idx];
+    if (kind === 'press') {
+      this.heatUntil[f.idx] = this.t + secs + 0.8;
+      b.press(secs);
+    } else b.setHurt(kind, secs);
+  }
+
   private sendHurt(b: Brain, f: Fighter): void {
     const st = b.style;
     const low = f.hpPct() < 0.35;
@@ -224,13 +236,18 @@ export class FightDirector {
     void id;
   }
 
-  private clinchDur = 1.2;
+  /** the contest inside the clinch in progress (who has the position, see grapple.ts) */
+  private readonly tie = new TieUp();
+  private strainT = 0;
 
   onClinch(): void {
     this.phase = 'clinch';
-    this.clinchDur = this.rng.range(0.9, 1.9);
-    this.brains[0].reset();
-    this.brains[1].reset();
+    const [A, B] = this.brains;
+    const now = this.world.matchTime;
+    this.tie.begin(tieUpStrength(A.f, A.skill, A.style.grapple, now), tieUpStrength(B.f, B.skill, B.style.grapple, now));
+    this.strainT = 0;
+    A.reset();
+    B.reset();
     this.emit('clinch', 0);
   }
 
@@ -243,21 +260,95 @@ export class FightDirector {
     this.emit('grapple', atk.idx);
   }
 
-  /** which grapple (if any) `atk` runs on `vic` out of a clinch: needs working arms and legs, heavier bots slam, lighter ones throw */
+  /** the bot that lost the struggle for a moment is shoved off by the other... or the other way round: `f` wrenches out of the hold and shoves */
+  private breakFree(f: Fighter): void {
+    const w = this.world;
+    if (f.state !== 'clinch' || w.gs.active) return;
+    w.sink.callout?.('BREAKS FREE', 'info', f);
+    f.energy = Math.max(0, f.energy - 6);
+    w.breakClinch(f);
+  }
+
+  /** the pushing and pulling of the tie-up, as posture kicks on the existing reaction springs: the leader leans in, the other braces and gives ground */
+  private struggle(dt: number): void {
+    this.strainT -= dt;
+    if (this.strainT > 0) return;
+    this.strainT = 0.36;
+    const k = this.tie.strain();
+    if (k < 0.12) return;
+    const [A, B] = this.brains;
+    const lead = this.tie.dom >= 0 ? A.f : B.f;
+    const back = lead === A.f ? B.f : A.f;
+    lead.anim.react.kick(RS.chP, 1.3 * k);
+    lead.anim.react.kick(RS.drop, 0.5 * k);
+    back.anim.react.kick(RS.chP, -1.6 * k);
+    back.anim.react.kick(RS.drop, 0.9 * k);
+    back.anim.react.kick(RS.pvZ, -0.5 * k);
+  }
+
+  /**
+   * `win` has the position. It goes for knees or a throw when its body and style allow it, otherwise it shoves the other off. The other bot gets
+   * to answer the attempt: a sprawl that stuffs it, or a reversal (it wrenches free and shoves instead), both more likely for the stronger,
+   * steadier and more skilled; a rocked or tired bot goes over.
+   */
+  private resolveTie(win: Fighter): void {
+    const w = this.world;
+    if (w.gs.active || win.state !== 'clinch') return;
+    const vic = win.opp;
+    const bw = this.brains[win.idx];
+    const bv = this.brains[vic.idx];
+    const gid = this.pickGrapple(win, vic);
+    if (!gid) {
+      w.breakClinch(win);
+      return;
+    }
+    const now = w.matchTime;
+    const pd = throwDefence(win, vic, this.tie.s[win.idx], this.tie.s[vic.idx], bv.skill, gid === 'plumKnee', now);
+    if (this.rng.chance(pd)) {
+      this.defended++;
+      if (this.rng.chance(0.5)) {
+        // reversal: the victim wrenches free and shoves the attacker off
+        w.sink.callout?.('REVERSED!', 'info', vic);
+        win.energy = Math.max(0, win.energy - 8);
+        w.breakClinch(vic);
+      } else {
+        // sprawl: the hips drop, the attempt is stuffed, the bots are pushed apart; the attacker has wasted its energy
+        w.sink.callout?.('STUFFED!', 'info', vic);
+        win.energy = Math.max(0, win.energy - 14);
+        win.poise = Math.max(0, win.poise - 14);
+        const dx = vic.x - win.x;
+        const dz = vic.z - win.z;
+        const l = Math.hypot(dx, dz) || 1;
+        win.leaveClinch();
+        vic.leaveClinch();
+        win.kbx -= (dx / l) * 1.6;
+        win.kbz -= (dz / l) * 1.6;
+        vic.kbx += (dx / l) * 1.6;
+        vic.kbz += (dz / l) * 1.6;
+        this.onClinchBreak(vic);
+      }
+      bv.heat = Math.max(bv.heat, 1.1);
+      return;
+    }
+    void bw;
+    if (!w.gs.start(win, vic, gid)) w.breakClinch(win);
+  }
+
+  /** what the bot with the position tries (null = the shove-off): knees with one arm, throws with both arms and legs; its build and temperament pick */
   private pickGrapple(atk: Fighter, vic: Fighter): string | null {
     const st = this.brains[atk.idx].style;
     if (!atk.armUsable(0) && !atk.armUsable(1)) return null;
-    if (!atk.legUsable(0) || !atk.legUsable(1)) return null;
-    // a throw needs the victim's balance to be beaten: a fresh, planted bot stuffs it (the clinch just ends in a shove), a rocked or tired one goes over
-    const balance = clamp(vic.poise / vic.poiseMax, 0, 1);
-    const beaten = 0.2 + 0.55 * (1 - balance) + (vic.rockedUntil > this.world.matchTime ? 0.3 : 0) + 0.2 * clamp(atk.mass / vic.mass - 1, -0.5, 0.5);
-    if (!this.rng.chance(clamp((0.25 + st.grapple) * beaten, 0.05, 0.95))) return null;
-    const both = atk.armUsable(0) && atk.armUsable(1);
+    // a throw needs the other's balance beaten (rocked, tired or hurt): a fresh, planted bot gets knees instead
+    const fresh = vic.rockedUntil <= this.world.matchTime && vic.poise > vic.poiseMax * 0.6 && vic.hpPct() > 0.45;
+    const both = atk.armUsable(0) && atk.armUsable(1) && atk.legUsable(0) && atk.legUsable(1);
+    const ahead = clamp(this.tie.s[atk.idx] - this.tie.s[vic.idx], -0.4, 0.4);
+    // having the position is no promise of a throw: many tie-ups simply end in the shove-off
+    if (!this.rng.chance(clamp(0.2 + 0.7 * st.grapple + 0.5 * ahead + (vic.rockedUntil > this.world.matchTime ? 0.2 : 0), 0.12, 0.8))) return null;
     const ratio = clamp(atk.mass / vic.mass, 0.5, 1.8);
     const ws: Array<[string, number]> = [['plumKnee', 1.0]];
     if (both) {
-      ws.push(['hipThrow', (0.8 + 0.6 * (1 - atk.massN)) * (ratio < 0.6 ? 0.4 : 1)]);
-      ws.push(['slam', (0.25 + 0.8 * ratio) * (ratio < 0.7 ? 0.3 : 1)]);
+      ws.push(['hipThrow', (0.8 + 0.6 * (1 - atk.massN)) * (ratio < 0.6 ? 0.4 : 1) * (fresh ? 0.45 : 1)]);
+      ws.push(['slam', (0.25 + 0.8 * ratio) * (ratio < 0.7 ? 0.3 : 1) * (fresh ? 0.45 : 1)]);
     }
     let total = 0;
     for (const x of ws) {
@@ -271,6 +362,9 @@ export class FightDirector {
     }
     return ws[0][0];
   }
+
+  /** tie-up attempts that the other bot defended (tools) */
+  defended = 0;
 
   private lastGrabT = -99;
   private lastGrapple = '';
@@ -295,6 +389,7 @@ export class FightDirector {
     this.roundT += dt;
     this.stats.liveT += dt;
     if (this.gov.length > 0) {
+      for (const g of this.gov) if (g.f.state === 'zapped' && g.n >= 3) g.f.zapT = Math.min(g.f.zapT, 0.25);
       for (const g of this.gov) if (g.f.state === 'stun') g.f.stunT = Math.min(g.f.stunT, Math.max(0.08, g.f.stunT * (g.n <= 2 ? 0.8 : g.n === 3 ? 0.55 : 0.35)));
       this.gov.length = 0;
     }
@@ -375,13 +470,12 @@ export class FightDirector {
       this.phase = 'clinch';
       if (this.world.gs.active) {
         // a scripted grapple is running: it owns both bodies until it ends
-      } else if (fa.clinchT > this.clinchDur) {
-        // the fresher, healthier bot ends it: with a throw / knees when its style and body allow, else the shove
-        const sa = fa.energy / fa.energyMax + fa.hpPct() + A.heat * 0.2 + this.rng.range(-0.25, 0.25);
-        const sb = fb.energy / fb.energyMax + fb.hpPct() + B.heat * 0.2 + this.rng.range(-0.25, 0.25);
-        const atk = sa >= sb ? fa : fb;
-        const gid = this.pickGrapple(atk, atk.opp);
-        if (!gid || !this.world.gs.start(atk, atk.opp, gid)) this.world.breakClinch(atk);
+      } else {
+        // the struggle: whoever wins the position acts (throw, knees or the shove-off); the other may wrench free before that
+        const r = this.tie.step(dt, fa.clinchT, this.rng);
+        this.struggle(dt);
+        if (r.free >= 0) this.breakFree(r.free === 0 ? fa : fb);
+        else if (r.winner >= 0) this.resolveTie(r.winner === 0 ? fa : fb);
       }
       A.update(dt);
       B.update(dt);

@@ -6,7 +6,7 @@ import type { Rng } from '../core/rng';
 import type { Fighter } from './fighter';
 import type { SpecialsSystem } from './specials';
 import { STRIKE_IDS, type DefenseId, type FightStyle, type StrikeId } from './styles';
-import type { Temperament } from './temperament';
+import type { CoachCmd, Temperament } from './temperament';
 import { DIFFICULTY } from './tuning';
 
 /**
@@ -198,6 +198,10 @@ export class Brain {
   private guardToggleAt = 0;
   private guardLapseUntil = 0;
   private planTgts: Array<PartTarget | null> = [];
+  /** specials are rationed: a bot picks its moment (a highlight a few times per fight), it does not spam them. The next one may start at this brain time */
+  private spNextOk = 0;
+  /** part specials thrown by this bot (telemetry) */
+  spThrown = 0;
 
   constructor(f: Fighter, temper: Temperament, difficulty: number, rng: Rng) {
     this.f = f;
@@ -206,6 +210,7 @@ export class Brain {
     this.difficulty = clamp(difficulty, 1, 5);
     this.rng = rng;
     this.bph = rng.range(0, 6.28);
+    this.spNextOk = rng.range(9, 15);
     this.jitterPh = rng.range(0, 6.28);
     this.orbitDir = rng.sign();
     this.orbitT = rng.range(0.4, 1.2);
@@ -684,6 +689,35 @@ export class Brain {
     this.nextThink = Math.min(this.nextThink, this.t + 0.1);
   }
 
+  /**
+   * the corner yelled: the order shapes the temperament over the next seconds (temperament.ts), and the brain reacts right away so it is seen at once:
+   * "attack" cancels the footwork reset and starts the next string, "defend" puts the guard up and holds off new exchanges, "special" opens the ration
+   * (the bot saves its energy for it), a target order makes the next plan aim there
+   */
+  coached(cmd: CoachCmd): void {
+    this.nextThink = Math.min(this.nextThink, this.t + 0.05);
+    switch (cmd) {
+      case 'attack':
+        this.resetUntil = 0;
+        this.press(2.4);
+        break;
+      case 'defend':
+        this.guardOn = true;
+        this.guardToggleAt = this.t + 2.6;
+        this.guardLapseUntil = 0;
+        this.blockUntil = Math.max(this.blockUntil, this.t + 1.1);
+        this.resetUntil = Math.max(this.resetUntil, this.t + 2.2);
+        this.urge = 0;
+        break;
+      case 'special':
+        this.spNextOk = Math.min(this.spNextOk, this.t);
+        this.saveCool = 0;
+        break;
+      default:
+        break;
+    }
+  }
+
   /** showboat / reset gestures, requested by the director when the moment fits */
   gesture(kind: 'taunt' | 'shake'): boolean {
     const f = this.f;
@@ -902,7 +936,12 @@ export class Brain {
 
   // ---- part specials (bots/data/specials.ts) -----------------------------------------------------------------------------------
 
-  /** how well the special fits the picture right now (0 = poor, ~1 = fine, 2+ = made for it) */
+  /**
+   * how well the special fits the picture right now (0 = poor, ~1 = fine, 2+ = made for it). Every special has its own situation:
+   * the Piston and the Wrecking Haymaker break a guard (the Haymaker is slow: only against a bot that cannot dodge it), the Jet Fist and the Rocket
+   * Knee close the gap (the knee meets a bot that steps in), the Buzzsaw chews a tired guard or a reeling bot, the Tesla arc goes through the guard,
+   * the Earthquake needs the foe at its feet, the Sweep goes under a guard, the Ram needs the ropes behind the foe, the Flame Kick keeps a pressing foe off.
+   */
   private specialFit(s: SpecialDef, dist: number): number {
     const sps = this.specials!;
     const f = this.f;
@@ -910,42 +949,51 @@ export class Brain {
     const exp = sps.exposure(o);
     const guarding = o.blocking || o.parrying || (o.state === 'move' && o.runner.cm?.def.kind === 'defense');
     const lead = f.hpPct() - o.hpPct();
+    const striking = o.attacking;
+    const stepIn = this.closing > 0.7;
+    const retreating = this.closing < -0.45;
+    const wall = sps.wallGap(o);
     let fit = 0.75;
     switch (s.id) {
       case 'piston':
-      case 'wreck':
         fit -= 0.3;
-        fit += (guarding ? 0.9 : 0) + exp * 1.2 + (dist < 1.7 ? 0.25 : 0);
+        fit += (guarding ? 1.0 : 0) + exp * 1.1 + (dist < 1.7 ? 0.25 : 0) + (wall < 2.0 ? 0.55 : 0) - (striking ? 0.3 : 0);
+        break;
+      case 'wreck':
+        // slow and wild: it needs a bot that cannot get out of the way
+        fit -= 0.35;
+        fit += (guarding ? 0.7 : 0) + exp * 1.5 + (o.state === 'idle' && !guarding ? -0.15 : 0) - (striking ? 0.5 : 0);
         break;
       case 'jet':
-        fit += (dist > 2.7 ? 0.7 : -0.1) + (lead < -0.1 ? 0.4 : 0) + exp * 0.5;
+        fit += (dist > 2.7 ? 0.7 : -0.1) + (lead < -0.1 ? 0.4 : 0) + exp * 0.5 + (retreating ? 0.6 : 0) + (wall < 1.8 ? 0.3 : 0);
         break;
       case 'saw':
-        fit += exp * 0.9 + (guarding ? -0.3 : 0.25) + (o.hpPct() > 0.45 ? 0.2 : 0);
+        // short and risky: against a tired guard or a reeling bot, never into a striker
+        fit += exp * 0.9 + (guarding ? (o.energy < o.energyMax * 0.6 ? 0.7 : -0.25) : 0.2) + (o.hpPct() > 0.45 ? 0.15 : 0) - (striking ? 0.4 : 0);
         break;
       case 'tesla':
-        fit += exp * 1.1 + (o.energy > o.energyMax * 0.55 ? 0.25 : 0) + (guarding ? 0.35 : 0);
+        fit += exp * 1.0 + (o.energy > o.energyMax * 0.55 ? 0.3 : -0.1) + (guarding ? 0.7 : 0) + (o.partFrac('head') > 0.4 ? 0.2 : 0);
         break;
       case 'quake':
-        fit += (dist < 1.9 ? 0.35 : -0.25) + exp * 1.0 + (o.anim.loco.air > 0.2 ? -1 : 0) + (o.state === 'clinch' ? -1 : 0);
+        fit += (dist < 1.9 ? 0.35 : -0.25) + exp * 1.0 + (o.anim.loco.air > 0.2 ? -1 : 0) + (o.state === 'clinch' ? -1 : 0) + (striking && dist < 1.6 ? 0.2 : 0);
         break;
       case 'knee':
-        fit += (dist > 2.4 ? 0.3 : 0) + exp * 1.0 + (o.hpPct() < 0.5 ? 0.3 : 0);
+        fit += (dist > 2.4 ? 0.3 : 0) + exp * 0.9 + (o.hpPct() < 0.5 ? 0.3 : 0) + (stepIn ? 0.9 : 0) + (striking ? 0.3 : 0) - (guarding ? 0.2 : 0);
         break;
       case 'blade':
-        fit += exp * 0.8 + (guarding ? 0.1 : 0.3);
+        fit += exp * 0.8 + (guarding ? 0.0 : 0.3) + (o.recovering ? 0.5 : 0);
         break;
       case 'sweep':
-        fit += exp * 0.6 + (guarding ? 0.7 : 0) + Math.max(o.partFrac('legL'), o.partFrac('legR')) * 0.8;
+        fit += exp * 0.5 + (guarding ? 0.9 : 0) + Math.max(o.partFrac('legL'), o.partFrac('legR')) * 0.8;
         break;
       case 'ram': {
-        const gap = sps.wallGap(o);
-        fit += gap < 1.7 ? 1.5 : gap < 3 ? 0.2 : -0.55;
+        fit += wall < 1.7 ? 1.5 : wall < 2.6 ? 0.0 : -0.6;
         fit += this.pressure * 0.4;
         break;
       }
       case 'flame':
-        fit += exp * 1.0 + (o.hpPct() > 0.5 ? 0.15 : 0) + (guarding ? 0.5 : 0);
+        // the flames keep a foe off: best when it presses, when this bot is the one being beaten, or when the foe hides behind a guard
+        fit += exp * 0.8 + (o.hpPct() > 0.5 ? 0.15 : 0) + (guarding ? 0.5 : 0) + (stepIn ? 0.5 : 0) + clamp(this.beat - 1, 0, 2) * 0.35;
         break;
       default:
         break;
@@ -964,8 +1012,10 @@ export class Brain {
     const f = this.f;
     const o = f.opp;
     if (o.state === 'down' || o.state === 'ko' || o.state === 'clinch' || f.state === 'clinch') return null;
-    const dist = f.opponentDist;
     const urge = this.temper.has('special') ? 1 : 0;
+    // rationed: a few per fight. The coach's order (and a long wait) loosens it
+    if (this.t < this.spNextOk && !(urge && this.temper.order('special') > 0.3)) return null;
+    const dist = f.opponentDist;
     const appetite = this.style.special * (0.06 + 0.17 * tier(DIFFICULTY.pSpecial, this.difficulty)) * this.heat * (1 + urge * 0.5);
     const need = mode === 'plan' ? 0.95 : 0.75;
     let pick: SpecialDef | null = null;
@@ -992,6 +1042,34 @@ export class Brain {
   }
 
   // ---- continuous decisions -----------------------------------------------------------------------------------------------------
+
+  /**
+   * a bot that has a special in mind keeps its energy for it: with the ration open and the cooldown nearly over, but not enough energy yet, it
+   * throws less (a low-tank bot would otherwise never have the 40+ points a special costs)
+   */
+  private saving(): boolean {
+    const sps = this.specials;
+    if (!sps || this.feel) return false;
+    if (this.t < this.saveCool) return false;
+    if (this.t < this.spNextOk && !(this.temper.order('special') > 0.3)) return false;
+    const f = this.f;
+    for (const s of [sps.fistSpecial(f), sps.legSpecial(f)]) {
+      if (!s || s.reactive || f.energyMax < s.energy + 6) continue;
+      if (sps.cooldownLeft(f, s) > 1.5) continue;
+      if (f.energy < s.energy + 4) {
+        // a rest of up to seven seconds, then it fights on whatever it has (and may try again later)
+        if (this.t >= this.saveUntil) {
+          this.saveUntil = this.t + 7;
+          this.saveCool = this.t + 18;
+        }
+        return this.t < this.saveUntil;
+      }
+    }
+    return false;
+  }
+
+  private saveUntil = 0;
+  private saveCool = 0;
 
   private get planActive(): boolean {
     return this.plan.length > this.planI || this.pending !== '';
@@ -1068,6 +1146,7 @@ export class Brain {
     if (seen) rate += op.open * gain;
     if (hurtFoe) rate += 1.4 * (0.5 + st.aggression * 0.5) * this.heat;
     if (this.takenRun > 0 && this.t - this.lastTakenT < 1.2) rate *= 0.5;
+    if (this.saving() && !hurtFoe) rate *= 0.4;
     const p = 1 - Math.exp(-rate * 0.13);
     if (!rng.chance(p)) return;
     this.launch(op.kind, op.open, hurtFoe, feel, dist);
@@ -1236,6 +1315,12 @@ export class Brain {
     this.takenRun = 0;
     this.recent.push(id);
     if (this.recent.length > 12) this.recent.shift();
+    const sp = specialOfMove(id);
+    if (sp && !sp.reactive) {
+      // the highlight is used: the next one needs a while (shorter under the coach's "special!" order, longer for a bot that is not into them)
+      this.spThrown++;
+      this.spNextOk = this.t + (this.rng.range(20, 34) / clamp(this.style.special, 0.7, 1.3)) * (this.temper.has('special') ? 0.4 : 1);
+    }
     this.tele.moves[id] = (this.tele.moves[id] ?? 0) + 1;
     this.onStrike?.(this, id);
     return tmp0(0, 0);
@@ -1271,7 +1356,8 @@ export class Brain {
       const q = this.tta('jab');
       if (avail > q + 0.05 && this.hurt === 'none') {
         const guardHeld0 = this.t < this.blockUntil || f.blocking;
-        const pc = (0.04 + 0.6 * st.trade + 0.1 * st.aggression) * (0.4 + 0.9 * skill) * Math.min(1.4, this.heat) * (guardHeld0 ? 0.65 : 1) * (this.t < this.resetUntil ? 0.6 : 1);
+        // a grab that is seen coming is stuffed with a quick shot (a bot that is mid-strike cannot be grabbed, and the grabber is jolted out of it)
+        const pc = (0.04 + 0.6 * st.trade + 0.1 * st.aggression) * (0.4 + 0.9 * skill) * Math.min(1.4, this.heat) * (guardHeld0 ? 0.65 : 1) * (this.t < this.resetUntil ? 0.6 : 1) * (id === 'clinchIn' ? 2.4 : 1);
         if (this.rng.chance(pc)) {
           this.fireCounter([this.rng.chance(0.7) || avail < this.tta('cross') + 0.05 ? 'jab' : 'cross']);
           this.tele.defenses.counterInto = (this.tele.defenses.counterInto ?? 0) + 1;
@@ -1304,6 +1390,13 @@ export class Brain {
       w.cover = 0;
       w.back *= 2.2;
       w.side *= 1.8;
+    }
+    if (id === 'clinchIn') {
+      // nobody blocks a grab: it is stepped out of, or stuffed with a shot
+      w.block = w.cover = w.deflect = 0;
+      w.slip *= 0.5;
+      w.back *= 1.4;
+      w.side *= 1.6;
     }
     if (AOE.has(id)) {
       // the shockwave runs through the floor: only getting out of its way (the dodge's i-frames) helps
@@ -1348,6 +1441,49 @@ export class Brain {
     }
     // a part special is a device the defender has not seen before: it reads it late and hesitates
     const dev = specialOfMove(id);
+    // ... but each one has its answer: step out of the saw, do not stand behind a guard the Piston breaks, duck the knee, sidestep the dash
+    if (dev && !dev.reactive) {
+      switch (dev.id) {
+        case 'saw':
+          w.back *= 2.0;
+          w.side *= 1.6;
+          w.block *= 0.75;
+          break;
+        case 'piston':
+        case 'wreck':
+          w.block *= 0.35;
+          w.cover *= 0.4;
+          w.back *= 1.5;
+          w.side *= 1.8;
+          break;
+        case 'tesla':
+          w.block *= 0.7;
+          w.cover *= 0.7;
+          w.slip *= 1.25;
+          w.side *= 1.3;
+          break;
+        case 'jet':
+          w.back *= 0.4;
+          w.side *= 1.7;
+          w.slip *= 1.2;
+          break;
+        case 'knee':
+          w.duck *= 1.8;
+          w.side *= 1.4;
+          break;
+        case 'blade':
+          w.back *= 1.8;
+          w.duck *= 1.6;
+          w.side *= 1.3;
+          break;
+        case 'flame':
+          w.back *= 1.8;
+          w.side *= 1.5;
+          break;
+        default:
+          break;
+      }
+    }
     const surprise = dev && !dev.reactive ? 0.8 : 1;
     // skilled bots defend more often and eat less
     const dm = (0.45 + skill * 0.95) * surprise;

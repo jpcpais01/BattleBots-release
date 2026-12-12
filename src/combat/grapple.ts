@@ -604,3 +604,70 @@ export class GrappleSystem {
     return worst;
   }
 }
+
+// ==================================================================================================
+// The tie-up as a contest (decision layer): who has the position inside a clinch, and whether a throw goes through. The clinch pose and the
+// scripted throws above are untouched; this only decides who wins the struggle, what the winner tries and how the other bot answers it.
+// ==================================================================================================
+
+/** how well a bot holds its ground in a tie-up (0..1): mass, strength, balance, energy, condition, grip skill; a rocked bot or a missing limb loses ground */
+export function tieUpStrength(f: Fighter, skill: number, grapple: number, now: number): number {
+  const arms = (f.armUsable(0) ? 1 : 0) + (f.armUsable(1) ? 1 : 0);
+  const legs = (f.legUsable(0) ? 1 : 0) + (f.legUsable(1) ? 1 : 0);
+  let s = 0.26 * f.massN + 0.12 * clamp(f.stats.power / 110, 0.3, 1.1) + 0.1 * clamp(f.stats.stability / 90, 0.3, 1.1);
+  s += 0.2 * clamp(f.poise / f.poiseMax, 0, 1) + 0.1 * clamp(f.energy / f.energyMax, 0, 1) + 0.06 * f.hpPct();
+  s += 0.1 * skill + 0.1 * clamp(grapple, 0, 1);
+  if (f.rockedUntil > now) s -= 0.22;
+  s -= 0.18 * (2 - arms) + 0.16 * (2 - legs);
+  return clamp(s, 0.02, 1);
+}
+
+/** chance that the bot being thrown (or kneed) beats the attempt: sprawls, wrenches free or reverses */
+export function throwDefence(atk: Fighter, vic: Fighter, atkS: number, vicS: number, vicSkill: number, knee: boolean, now: number): number {
+  let p = 0.2 + 0.62 * (vicS - atkS) + 0.2 * clamp(vic.poise / vic.poiseMax, 0, 1) + 0.16 * vicSkill + 0.1 * clamp(vic.mass / atk.mass - 1, -0.5, 0.5);
+  if (vic.rockedUntil > now) p -= 0.18;
+  if (knee) p *= 0.75;
+  return clamp(p, 0.06, 0.72);
+}
+
+/**
+ * The struggle inside one clinch: a position score that drifts toward the stronger bot and jitters with the pushing and pulling. When it
+ * reaches either end (after a short minimum) that bot has the position and acts; the underdog may also wrench free earlier.
+ */
+export class TieUp {
+  /** + = fighter 0 has the better of it, -1..1 */
+  dom = 0;
+  readonly s: [number, number] = [0.5, 0.5];
+  private acc = 0;
+
+  begin(sa: number, sb: number): void {
+    this.s[0] = sa;
+    this.s[1] = sb;
+    this.dom = 0;
+    this.acc = 0;
+  }
+
+  /** advance; returns 0 / 1 when that bot has won the position, 2 when the underdog (index in `breaker`) wrenched free, -1 while it goes on */
+  step(dt: number, clinchT: number, rng: { next(): number; range(a: number, b: number): number }): { winner: -1 | 0 | 1; free: -1 | 0 | 1 } {
+    this.acc += dt;
+    let winner: -1 | 0 | 1 = -1;
+    let free: -1 | 0 | 1 = -1;
+    while (this.acc >= 0.1) {
+      this.acc -= 0.1;
+      // drift toward the stronger, pushing and pulling noise on top
+      this.dom = clamp(this.dom + (this.s[0] - this.s[1]) * 0.45 + (rng.next() - 0.5) * 0.9, -1.2, 1.2);
+      if (clinchT < 0.75) continue;
+      if (this.dom >= 1) winner = 0;
+      else if (this.dom <= -1) winner = 1;
+      // the underdog fights its way out now and then
+      else if (Math.abs(this.dom) > 0.45 && rng.next() < 0.012 + 0.03 * (this.dom > 0 ? this.s[1] : this.s[0])) free = this.dom > 0 ? 1 : 0;
+    }
+    if (clinchT > 2.4 && winner < 0) winner = this.dom >= 0 ? 0 : 1;
+    return { winner, free };
+  }
+
+  /** the pushing and pulling the viewer sees: the leader leans in, the other braces and gives ground (small, for the existing react springs) */
+  strain(): number {
+    return Math.abs(this.dom);
+  }
+}
