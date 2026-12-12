@@ -22,6 +22,9 @@ uniform float uSat;
 uniform float uContrast;
 uniform float uExposure;
 uniform float uLift;
+uniform float uGrain;
+
+float gradeHash(vec3 p){ p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
 
 void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
   vec3 c = inputColor.rgb * uExposure;
@@ -33,6 +36,9 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
   // contrast pivot around mid grey (linear) + gentle shadow lift
   c = max((c - 0.18) * uContrast + 0.18, 0.0);
   c += uLift * (1.0 - w) * 0.02;
+  // fine film grain, strongest in the mid tones (animated at 24 fps)
+  float gn = gradeHash(vec3(uv * 1280.0, floor(time * 24.0)));
+  c += (gn - 0.5) * uGrain * 0.05 * (0.35 + 0.65 * smoothstep(0.02, 0.4, l));
   outputColor = vec4(c, inputColor.a);
 }
 `;
@@ -44,6 +50,10 @@ export interface GradeConfig {
   contrast: number;
   exposure: number;
   lift: number;
+  /** bloom intensity multiplier (1 = base), vignette darkness multiplier, film grain 0..1 */
+  bloom?: number;
+  vignette?: number;
+  grain?: number;
 }
 
 export const DEFAULT_GRADE: GradeConfig = {
@@ -67,6 +77,7 @@ export class GradeEffect extends Effect {
         ['uContrast', new Uniform(cfg.contrast)],
         ['uExposure', new Uniform(cfg.exposure)],
         ['uLift', new Uniform(cfg.lift)],
+        ['uGrain', new Uniform(cfg.grain ?? 0.35)],
       ]),
     });
   }
@@ -78,6 +89,7 @@ export class GradeEffect extends Effect {
     this.uniforms.get('uContrast')!.value = cfg.contrast;
     this.uniforms.get('uExposure')!.value = cfg.exposure;
     this.uniforms.get('uLift')!.value = cfg.lift;
+    this.uniforms.get('uGrain')!.value = cfg.grain ?? 0.35;
   }
 }
 
@@ -104,10 +116,10 @@ export interface PostStack {
   update(dt: number): void;
 }
 
-export function createPostStack(renderer: WebGLRenderer, scene: Scene, camera: Camera, q: QualitySettings): PostStack {
+export function createPostStack(renderer: WebGLRenderer, scene: Scene, camera: Camera, q: QualitySettings, msaaSamples = 0): PostStack {
   const composer = new EffectComposer(renderer, {
     frameBufferType: q.hdr ? HalfFloatType : UnsignedByteType,
-    multisampling: 0,
+    multisampling: msaaSamples,
     depthBuffer: true,
     stencilBuffer: false,
   });
@@ -140,8 +152,8 @@ export function createPostStack(renderer: WebGLRenderer, scene: Scene, camera: C
   composer.addPass(effectPass);
 
   let smaaPass: EffectPass | null = null;
-  if (q.smaa) {
-    smaaPass = new EffectPass(camera, new SMAAEffect({ preset: SMAAPreset.MEDIUM }));
+  if (q.aa === 'smaa') {
+    smaaPass = new EffectPass(camera, new SMAAEffect({ preset: q.tier === 'high' ? SMAAPreset.MEDIUM : SMAAPreset.LOW }));
     composer.addPass(smaaPass);
   }
 
@@ -164,6 +176,8 @@ export function createPostStack(renderer: WebGLRenderer, scene: Scene, camera: C
     },
     setGrade(cfg: GradeConfig): void {
       grade.apply(cfg);
+      bloom.intensity = 0.95 * (cfg.bloom ?? 1);
+      vignette.darkness = 0.62 * (cfg.vignette ?? 1);
     },
     setToneMode(mode: 'agx' | 'aces'): void {
       tone.mode = mode === 'agx' ? ToneMappingMode.AGX : ToneMappingMode.ACES_FILMIC;

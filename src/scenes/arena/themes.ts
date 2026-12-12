@@ -52,7 +52,7 @@ export const THEMES: Record<string, ArenaTheme> = {
     floorA: 0x2b2a2a, floorB: 0x3a3836, backTop: 0x07080d, backHorizon: 0x3a1c10, fog: 0x1a1210, fogDensity: 0.016,
     key: 0xffe0bd, keyIntensity: 3.4, rimA: 0x6fb2ff, rimB: 0xff6a2a, spot: 0xffd29a,
     screenA: 0xff8a1f, screenB: 0xffd36b, logo: 'bolt', crowdTint: 0x1c1816, rust: 0.3,
-    grade: grade({ highTint: [1.08, 1.0, 0.92] }),
+    grade: grade({ shadowTint: [0.9, 0.99, 1.12], highTint: [1.1, 1.0, 0.88], saturation: 1.18, contrast: 1.12, bloom: 1.1, vignette: 1.1 }),
   },
   /** Tokyo: magenta / cyan neon on glossy black */
   neon: {
@@ -61,7 +61,7 @@ export const THEMES: Record<string, ArenaTheme> = {
     floorA: 0x15161c, floorB: 0x20222c, backTop: 0x05040c, backHorizon: 0x2a0f3c, fog: 0x0d0a18, fogDensity: 0.015,
     key: 0xe8e4ff, keyIntensity: 3.0, rimA: 0xff2d9a, rimB: 0x20e6ff, spot: 0xb07cff,
     screenA: 0xff2d9a, screenB: 0x20e6ff, logo: 'ring', crowdTint: 0x1a1030, rust: 0.0,
-    grade: grade({ saturation: 1.22, contrast: 1.12 }),
+    grade: grade({ shadowTint: [1.06, 0.92, 1.16], highTint: [1.0, 1.02, 1.12], saturation: 1.28, contrast: 1.16, bloom: 1.3, vignette: 1.15 }),
   },
   /** Dubai: sand-gold, warm white lights, dusty haze */
   sandstorm: {
@@ -70,7 +70,7 @@ export const THEMES: Record<string, ArenaTheme> = {
     floorA: 0x2a2620, floorB: 0x3a342b, backTop: 0x0d0b08, backHorizon: 0x5a3c1c, fog: 0x30261a, fogDensity: 0.02,
     key: 0xfff0d2, keyIntensity: 3.6, rimA: 0xffa24a, rimB: 0x5ab4ff, spot: 0xffe2a6,
     screenA: 0xffc24a, screenB: 0xff7a2a, logo: 'star', crowdTint: 0x2b2114, rust: 0.2,
-    grade: grade({ highTint: [1.1, 1.02, 0.9], saturation: 1.08 }),
+    grade: grade({ shadowTint: [1.0, 0.96, 1.06], highTint: [1.12, 1.03, 0.86], saturation: 1.1, contrast: 1.1, bloom: 1.05 }),
   },
   /** Reykjavik: icy blue / white, cold haze */
   ice: {
@@ -79,7 +79,7 @@ export const THEMES: Record<string, ArenaTheme> = {
     floorA: 0x161c24, floorB: 0x222c36, backTop: 0x06090f, backHorizon: 0x1c3550, fog: 0x0f1822, fogDensity: 0.014,
     key: 0xe6f1ff, keyIntensity: 3.2, rimA: 0x6fd6ff, rimB: 0xb47cff, spot: 0xcfeaff,
     screenA: 0x6fd6ff, screenB: 0xffffff, logo: 'ring', crowdTint: 0x142030, rust: 0.0,
-    grade: grade({ shadowTint: [0.9, 0.98, 1.16], highTint: [0.98, 1.0, 1.06] }),
+    grade: grade({ shadowTint: [0.88, 0.98, 1.18], highTint: [0.98, 1.02, 1.08], saturation: 1.05, contrast: 1.1, bloom: 1.15 }),
   },
 };
 

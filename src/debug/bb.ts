@@ -36,6 +36,8 @@ export interface BBApi {
   setBuild(build: string | Record<string, string>): void;
   setTimeScale(x: number): void;
   setQuality(tier: 'low' | 'med' | 'high'): void;
+  /** render resolution: 'auto' | 'performance' | 'balanced' | 'sharp' (what the Settings screen calls) */
+  setResolution(mode: 'auto' | 'performance' | 'balanced' | 'sharp'): void;
   measureDrawCalls(): ReturnType<GameRenderer['measureDrawCalls']>;
   /** wait for N rendered frames */
   frames(n: number): Promise<void>;
@@ -124,7 +126,7 @@ export function installBB(router: SceneRouter, gl: GameRenderer, loop: GameLoop,
         screen: app?.currentId ?? null,
         credits: app?.game.credits,
         ready: api.ready,
-        quality: { tier: gl.quality.tier, scale: +gl.governor.scale.toFixed(2), dpr: +gl.pixelRatio.toFixed(2), gpu: gl.gpu, detected: gl.detection },
+        quality: { tier: gl.quality.tier, scale: +gl.governor.scale.toFixed(2), dpr: +gl.pixelRatio.toFixed(2), gpu: gl.gpu, detected: gl.detection, resolution: gl.getResolutionInfo() },
         fps: +s.fps.toFixed(1),
         frameMs: +s.frameMs.toFixed(2),
         drawCalls: { scene: s.sceneCalls, shadow: s.shadowCalls, total: s.calls },
@@ -211,6 +213,9 @@ export function installBB(router: SceneRouter, gl: GameRenderer, loop: GameLoop,
     },
     setQuality(tier) {
       gl.setTier(tier);
+    },
+    setResolution(mode) {
+      gl.setResolutionMode(mode);
     },
     measureDrawCalls: () => gl.measureDrawCalls(),
     scene: () => router.current,
