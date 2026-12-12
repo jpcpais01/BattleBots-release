@@ -1,27 +1,40 @@
 import { MANUFACTURERS } from '../../bots/data/manufacturers';
+import { getPart } from '../../bots/data/parts';
 import { deriveStats, type DerivedStats } from '../../bots/data/stats';
+import type { BotBuild, MakerId } from '../../bots/data/types';
 import { CUP_BY_ID, CUPS, type Cup } from '../../meta/cups';
-import { isStyleId, STYLE_IDS, STYLES, type StyleId } from '../../combat/styles';
 import type { GarageScene } from '../../scenes/garage';
 import { button, dominantMaker } from '../kit';
 import { fmt, h, hex, stagger } from '../dom';
-import { iconEl, type IconName } from '../icons';
+import { iconEl } from '../icons';
+import { specialOf } from '../partInfo';
 import { BaseScreen, type Params } from '../screen';
 import { pips } from './cup';
 import { haptics } from '../../core/haptics';
-import { cachedPortrait, ensurePortraits, portraitEl } from '../portraits';
+import { ensurePortraits } from '../portraits';
 
-const ROWS: Array<{ label: string; get: (s: DerivedStats) => number; fmt: (v: number) => string }> = [
+interface Row {
+  label: string;
+  get: (s: DerivedStats) => number;
+  fmt: (v: number) => string;
+}
+
+const ROWS: Row[] = [
   { label: 'Health', get: (s) => s.totalHP, fmt: (v) => fmt(v) },
   { label: 'Power', get: (s) => s.power, fmt: (v) => fmt(v) },
   { label: 'Speed', get: (s) => s.speed, fmt: (v) => v.toFixed(1) },
   { label: 'Armor', get: (s) => s.armor * 100, fmt: (v) => `${v.toFixed(0)}%` },
 ];
 
-const STYLE_SHORT: Record<string, string> = { BALANCED: 'BALANCE', 'COUNTER-PUNCHER': 'COUNTER', 'LIMB HUNTER': 'LIMBS', 'OUT-BOXER': 'OUTBOX', AGGRESSOR: 'AGGRO' };
-
+/**
+ * Pre-fight "tale of the tape": both bots on the turntable stage, a tape card on each side (name, maker, size, four key stats
+ * compared against the other bot, and the specials their fists and legs carry), then FIGHT. No decisions here: the fight is a
+ * spectator match, the player only chooses to start it (and, in the arena, can shout coach orders).
+ */
 export class VsScreen extends BaseScreen {
   readonly id = 'vs' as const;
+  private bars: Array<{ el: HTMLElement; to: number }> = [];
+  private nums: Array<{ el: HTMLElement; to: number; fmt: (v: number) => string }> = [];
 
   async setup(p: Params): Promise<void> {
     const app = this.app;
@@ -40,7 +53,8 @@ export class VsScreen extends BaseScreen {
     g.setVersus({ ...opp.build });
     g.viewShiftTarget = g.viewShift = 0;
     const H = Math.max(g.bot.height, 2.3);
-    g.rig.distTarget = g.rig.distance = H * 1.3 + 3.5;
+    g.rig.distTarget = H * 1.3 + 3.5;
+    g.rig.distance = g.rig.distTarget * 1.1;
     g.rig.focusTarget.set(0, H * 0.47, 0);
     g.rig.focus.copy(g.rig.focusTarget);
     g.rig.autoSpin = 0;
@@ -50,61 +64,84 @@ export class VsScreen extends BaseScreen {
 
     const me = deriveStats(game.build);
     const them = deriveStats(opp.build);
-    const mMe = MANUFACTURERS[dominantMaker(game.build)];
-    const mThem = MANUFACTURERS[dominantMaker(opp.build)];
-
-    const plate = (side: 'l' | 'r', name: string, maker: ReturnType<typeof dominantMaker>, extra: HTMLElement | null, build?: typeof opp.build): HTMLElement => {
-      const m = MANUFACTURERS[maker];
-      const port = build && cachedPortrait(build) ? portraitEl(build, name, true) : null;
-      return h('div', { class: `panel vs-plate ${side} st ${side}`, style: `--ac:${hex(m.accent)}`, 'data-i': side === 'l' ? 1 : 2 },
-        port,
-        h('div', { class: 'vp-main' },
-          h('div', { class: 'vp-name disp ellip' }, name),
-          h('div', { class: 'vp-sub' }, extra ?? h('span', null, m.name))));
-    };
-    const statCard = (side: 'l' | 'r', s: DerivedStats, other: DerivedStats, accent: number): HTMLElement => {
-      const rows = ROWS.map((r) => {
-        const v = r.get(s), o = r.get(other), mx = Math.max(v, o, 1e-6);
-        const win = v >= o;
-        const bar = h('div', { class: 'bar' }, h('i', { style: `transform:scaleX(${Math.max(0.04, v / mx)})` }));
-        return h('div', { class: `vsr ${win ? 'win' : ''}` }, h('span', { class: 'kicker' }, r.label), h('b', { class: 'num' }, r.fmt(v)), bar);
-      });
-      return h('div', { class: `panel flat vs-stats ${side} st ${side}`, style: `--ac:${hex(accent)}`, 'data-i': side === 'l' ? 4 : 5 }, ...rows);
-    };
-
-    // fighting style picker (DESIGN 7.1): the player never steers a fight, they pick HOW the bot fights
-    let style: StyleId = isStyleId(game.d.playerStyle) ? game.d.playerStyle : 'balanced';
-    const blurb = h('div', { class: 'vs-blurb' });
-    const oppStyle = STYLES[opp.styleId];
-    const setBlurb = (): void => blurb.replaceChildren(h('b', null, STYLES[style].name), ' ', STYLES[style].blurb);
-    const chips = STYLE_IDS.map((id) => {
-      const nm = STYLES[id].name;
-      const b = h('button', { class: `schip pressable${id === style ? ' on' : ''}`, type: 'button', 'aria-label': nm, data: { snd: 'tab' } }, iconEl(id as IconName), h('span', null, STYLE_SHORT[nm] ?? nm));
-      b.addEventListener('click', () => {
-        style = id;
-        game.d.playerStyle = id;
-        game.save.commit();
-        for (const c of chips) c.classList.toggle('on', c === b);
-        setBlurb();
-      });
-      return b;
-    });
-    setBlurb();
-    const ctl = h('div', { class: 'vs-ctl' },
-      h('div', { class: 'vs-style st', 'data-i': 6 }, h('div', { class: 'schips' }, ...chips), blurb),
-      button('FIGHT', { primary: true, lg: true, icon: 'play', snd: 'start', cls: 'st z wide', onClick: () => this.fight(cup, idx) }));
 
     this.root.append(
-      h('div', { class: 'vs-top pass' },
+      h('div', { class: 'top pass vs-head' },
         button('Back', { iconOnly: true, icon: 'back', snd: 'back', cls: 'back st l', onClick: () => app.back() }),
-        plate('l', game.d.playerName, dominantMaker(game.build), null),
-        h('div', { class: 'vs-cup st d', 'data-i': 0 }, h('b', null, cup.name), h('span', { class: 'fn' }, quick ? 'Exhibition' : `Fight ${idx + 1} of ${cup.fights.length}`)),
-        plate('r', opp.name, dominantMaker(opp.build), h('span', { class: 'row', style: 'gap:6px' }, pips(opp.difficulty), h('span', null, STYLE_SHORT[oppStyle.name.toUpperCase()] ?? oppStyle.name)), opp.build)),
-      h('div', { class: 'vs-mid pass' }, h('div', { class: 'vs-big st z', 'data-i': 3 }, 'VS')),
-      h('div', { class: 'vs-bot pass' }, statCard('l', me, them, mMe.accent), ctl, statCard('r', them, me, mThem.accent)),
+        h('div', { class: 'sp' }),
+        h('div', { class: 'vs-cup st d', 'data-i': 0 },
+          h('span', { class: 'kicker b' }, quick ? 'Exhibition' : `Fight ${idx + 1} of ${cup.fights.length}`),
+          h('b', null, cup.name)),
+        h('div', { class: 'sp' }),
+        h('div', { class: 'vs-back-pad' })),
+      h('div', { class: 'vs-mid pass' }, h('div', { class: 'vs-big st z', 'data-i': 3 }, h('i'), h('b', null, 'VS'), h('i'))),
+      h('div', { class: 'vs-body fill pass' },
+        this.tape('l', game.d.playerName, 'YOUR BOT', game.build, me, them, null),
+        h('div', { class: 'sp pass' }),
+        this.tape('r', opp.name, opp.title || 'CHALLENGER', opp.build, them, me, opp.difficulty)),
+      h('div', { class: 'vs-go pass' },
+        button('FIGHT', { primary: true, lg: true, icon: 'play', snd: 'start', cls: 'st z', onClick: () => this.fight(cup, idx) })),
     );
     stagger(this.root);
-    void haptics;
+  }
+
+  /** one side's tape card */
+  private tape(side: 'l' | 'r', name: string, tag: string, build: BotBuild, s: DerivedStats, other: DerivedStats, threat: 1 | 2 | 3 | 4 | 5 | null): HTMLElement {
+    const maker: MakerId = dominantMaker(build);
+    const m = MANUFACTURERS[maker];
+    const base = side === 'l' ? 4 : 5;
+    const rows = ROWS.map((r, i) => {
+      const v = r.get(s);
+      const o = r.get(other);
+      const mx = Math.max(v, o, 1e-6);
+      const lead = v > o + 1e-6;
+      const fill = h('i');
+      const val = h('b', { class: 'num' }, r.fmt(0));
+      this.bars.push({ el: fill, to: Math.max(0.04, v / mx) });
+      this.nums.push({ el: val, to: v, fmt: r.fmt });
+      return h('div', { class: `vsr${lead ? ' win' : ''}`, vars: { d: `${360 + i * 90 + (side === 'r' ? 40 : 0)}ms` } },
+        h('span', { class: 'kicker' }, r.label), val, h('div', { class: 'bar' }, fill));
+    });
+    const chips = (['fists', 'legs'] as const).map((slot) => {
+      const part = getPart(build[slot]);
+      const sp = specialOf(part);
+      if (!sp) return null;
+      const pm = MANUFACTURERS[part.maker];
+      return h('div', { class: 'spc', style: `--ac:${hex(pm.accent)}` },
+        h('span', { class: 'spc-i' }, iconEl(sp.icon)),
+        h('div', { class: 'spc-t' },
+          h('span', { class: 'spc-k' }, slot === 'fists' ? 'Fists' : 'Legs'),
+          h('b', null, sp.name)));
+    });
+    return h('div', { class: `panel tape ${side} st ${side}`, style: `--ac:${hex(m.accent)}`, 'data-i': base },
+      h('div', { class: 'tp-head' },
+        h('span', { class: 'kicker tp-tag ellip' }, tag),
+        h('div', { class: 'tp-name disp ellip' }, name),
+        h('div', { class: 'tp-maker' }, h('i'), h('span', null, m.name),
+          threat ? h('span', { class: 'tp-thr' }, h('em', null, 'Threat'), pips(threat)) : h('span', { class: 'tp-sz num' }, `${s.height.toFixed(2)} m  ·  ${fmt(s.mass)} kg`))),
+      h('div', { class: 'tp-rows' }, ...rows),
+      h('div', { class: 'tp-sp' }, ...chips));
+  }
+
+  override onShow(): void {
+    // the bars fill and the numbers count up once the screen is in, in the order they are read
+    this.bars.forEach((b, i) => requestAnimationFrame(() => {
+      b.el.style.transitionDelay = `${380 + (i % 4) * 90}ms`;
+      b.el.style.transform = `scaleX(${b.to.toFixed(3)})`;
+    }));
+    const t0 = performance.now();
+    const step = (now: number): void => {
+      if (!this.root.isConnected) return;
+      let busy = false;
+      this.nums.forEach((n, i) => {
+        const u = Math.max(0, Math.min(1, (now - t0 - 380 - (i % 4) * 90) / 700));
+        if (u < 1) busy = true;
+        const e = 1 - Math.pow(1 - u, 3);
+        n.el.textContent = n.fmt(n.to * e);
+      });
+      if (busy) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
   }
 
   private fight(cup: Cup, idx: number): void {
