@@ -839,8 +839,8 @@ export class Fighter {
       } else if (this.state === 'idle' && hyp2(fwd, side) < 0.12) {
         const w = 1 - 0.45 * this.massN;
         const ph = this.idx * 2.1;
-        fwd += 0.2 * w * Math.sin(this.t * 3.7 + ph) + 0.08 * w * Math.sin(this.t * 1.3 + ph * 1.7);
-        side += 0.16 * w * Math.sin(this.t * 2.1 + ph * 0.6);
+        fwd += 0.28 * w * Math.sin(this.t * 3.7 + ph) + 0.12 * w * Math.sin(this.t * 1.3 + ph * 1.7);
+        side += 0.22 * w * Math.sin(this.t * 2.1 + ph * 0.6);
       }
     }
     if (this.state === 'move' && r.cm) speedMul = r.cm.def.moveMul ?? (r.cm.def.kind === 'strike' || r.cm.def.kind === 'special' ? 0.12 : r.cm.def.kind === 'taunt' || r.cm.def.kind === 'victory' ? 0 : 0.1);
@@ -1248,7 +1248,7 @@ export class Fighter {
         // an arm reaches across, the body rolls half onto a shoulder
         this.stirKind = r < 0.35 ? 0 : r < 0.6 ? 1 : r < 0.85 ? 2 : 3;
         this.stirSg = sg;
-        this.stirAmp = will * 1.25;
+        this.stirAmp = will * 1.7;
         this.stirDur = 0.6 + this.rng.next() * 0.5;
         // once in the count: a real try to rise (head and chest come well up, the arms brace) that sinks back
         if (!this.triedRise && this.downT > 1.1) {

@@ -148,11 +148,11 @@ addGrapple({
     segs: run([
       [0.24, { ...TIE, pDrop: 0.34, sPitch: 0.42, pZ: 0.1, nPitch: 0.3 }],
       // squat under it and grip the belt
-      [0.28, { ...TIE, pDrop: 0.46, sPitch: 0.55, pZ: 0.06, nPitch: 0.3 }],
+      [0.28, { ...TIE, pDrop: 0.56, sPitch: 0.6, pZ: 0.06, nPitch: 0.3 }],
       // lift: legs straighten, the chest comes up and the arms go overhead
       [0.4, { ...TIE, pDrop: 0.1, sPitch: -0.1, cPitch: -0.2, pZ: 0.0, nPitch: -0.1 }],
       // hold it high
-      [0.22, { ...TIE, pDrop: 0.06, sPitch: -0.22, cPitch: -0.3, pZ: -0.06, nPitch: -0.2 }],
+      [0.22, { ...TIE, pDrop: 0.12, sPitch: -0.3, cPitch: -0.36, pZ: -0.1, nPitch: -0.26 }],
       // slam: fold forward, drive the arms down
       [0.22, { ...TIE, pDrop: 0.3, sPitch: 0.78, cPitch: 0.3, pZ: 0.16, nPitch: 0.4 }],
       [0.3, { ...TIE, pDrop: 0.36, sPitch: 0.85, cPitch: 0.3, pZ: 0.16, nPitch: 0.4 }],
@@ -166,8 +166,8 @@ addGrapple({
       [0.24, { ...BRACE, pDrop: 0.1, sPitch: 0.2, nPitch: 0.1 }],
       [0.28, { ...BRACE, pDrop: 0.05, sPitch: 0.3, pZ: 0.06, nPitch: 0.2 }],
       // lifted and laid back across the arms
-      [0.4, air(0.95, -0.9, { ...FLAIL, sPitch: -0.1, nPitch: -0.3, pZ: 0 })],
-      [0.22, air(1.5, -1.5, { ...FLAIL, ax0: 0.9, ay0: -0.1, az0: 0.1, ax1: 0.8, ay1: -0.1, az1: 0.1, sPitch: 0, nPitch: -0.4, pZ: -0.3 }, 0.2)],
+      [0.4, air(0.95, -0.9, { ...FLAIL, sPitch: -0.1, nPitch: -0.3, pZ: 0 }, 0.55)],
+      [0.22, air(1.5, -1.5, { ...FLAIL, ax0: 0.9, ay0: -0.1, az0: 0.1, ax1: 0.8, ay1: -0.1, az1: 0.1, sPitch: 0, nPitch: -0.4, pZ: -0.3 }, 0.6)],
       // slammed down on the back
       [0.22, air(0.35, -1.55, { ax0: 0.95, ay0: -0.2, az0: 0, aex0: 0.5, aey0: -0.5, hand0: 1, ax1: 0.6, ay1: -0.2, az1: 0.1, hand1: 1, sPitch: 0.0, nPitch: -0.45, pZ: -0.45, aim0: 0, aim1: 0 }, 0.1)],
       [0.3, air(-0.08, -1.5, { ax0: 0.95, ay0: -0.4, az0: 0, aex0: 0.4, aey0: -0.6, ax1: 0.12, ay1: -0.38, az1: 0.24, aex1: 0.8, aey1: -0.3, hand0: 1, hand1: 5, pZ: -0.45, sYaw: 0.28, sRoll: -0.1, pRoll: 0.16, nPitch: -0.18, nRoll: 0.35, nYaw: 0.4, aim0: 0, aim1: 0 }, 0.1)],

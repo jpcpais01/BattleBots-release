@@ -255,7 +255,7 @@ export class World {
         }
       }
     }
-    if (worst > 0.05) this.clinchGap = Math.min(0.26, this.clinchGap + Math.min(0.016, (worst - 0.05) * 0.4));
+    if (worst > 0.05) this.clinchGap = Math.min(0.45, this.clinchGap + Math.min(0.016, (worst - 0.05) * 0.4));
     else if (worst < 0.02) this.clinchGap = Math.max(0, this.clinchGap - 0.002);
     const want = (a.chestR() + b.chestR()) * 1.06 + 0.09 + this.clinchGap;
     let cx = (a.x + b.x) * 0.5;
@@ -285,6 +285,17 @@ export class World {
     a.z += nx * sway * k;
     b.x += -nz * sway * k;
     b.z += nx * sway * k;
+    // tug of war: every ~1.3 s the upper hand changes; the one driving leans into the partner, the other is bent back over its hips
+    // (held against the chest / spine springs, so it eases in and out)
+    {
+      const ph = Math.sin(a.clinchT * 2.4);
+      const amp = 0.11 * Math.min(1, a.clinchT * 2);
+      for (const f of this.f) {
+        const lean = (f.idx === 0 ? ph : -ph) * amp;
+        f.anim.react.kick(RS.chP, 78 * lean * dt * 1.1);
+        f.anim.react.kick(RS.spP, 62 * lean * 0.6 * dt * 1.1);
+      }
+    }
     // jostling: shoulders shove against each other, a knee or hip drives in, the other gives a little ground
     if (Math.floor(a.clinchT / 0.36) !== Math.floor((a.clinchT - dt) / 0.36)) {
       const s = this.rng.sign();
@@ -724,8 +735,9 @@ export class World {
       d.anim.react.kick(RS.chP, -1.4 * h.force);
       const kbm = Math.sqrt(clamp(a.mass / d.mass, 0.6, 1.6));
       // a guard soaks the blow in the arms and the torso: a short shove (a step's worth), not a slide across the ring
-      d.kbx += dx * h.kb * 0.24 * kbm;
-      d.kbz += dz * h.kb * 0.24 * kbm;
+      const bk = Math.min(1.1, h.kb * 0.24 * kbm);
+      d.kbx += dx * bk;
+      d.kbz += dz * bk;
       d.noteHit();
       a.noteHit();
       this.noteCombo(a, 0);

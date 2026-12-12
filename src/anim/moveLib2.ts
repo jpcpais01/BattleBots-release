@@ -119,14 +119,19 @@ function fall(id: string, dir: 1 | -1, lie: number, getup: boolean, ko: boolean)
       segs.push(sp(REC, 0.34, { free: 1, look: 0.2, ...feet(0.22, 0.0), pPitch: -0.8, pY: 0.03, pZ: -0.34, sPitch: 0.12, nPitch: 0.2, ax0: 0.48, ay0: -0.9, az0: -0.3, ax1: 0.48, ay1: -0.9, az1: -0.3, aex0: 0.3, aex1: 0.3, hand0: 1, hand1: 1 }));
       segs.push(sp(REC, 0.3, { free: 1, look: 0.35, ...feet(0.12, 0.0), pPitch: -0.2, pY: 0.1, pZ: -0.16, sPitch: 0.22, nPitch: 0.12, ax0: 0.4, ay0: -0.88, az0: 0.25, ax1: 0.42, ay1: -0.88, az1: 0.2, aex0: 0.3, aex1: 0.3, hand0: 1, hand1: 1 }));
       segs.push(sp(REC, 0.32, { free: 1, look: 0.5, ...feet(0.14, 0.0), fx0: 0.27, fx1: 0.27, pPitch: 0.42, pY: 0.36, pZ: -0.02, sPitch: 0.28, nPitch: 0.1, ax0: 0.32, ay0: -0.86, az0: 0.5, ax1: 0.34, ay1: -0.86, az1: 0.45, aex0: 0.3, aex1: 0.3, hand0: 1, hand1: 1, fk0: 0.25, fk1: 0.25 }));
-      segs.push(sp(REC, 0.3, { free: 1, look: 0.8, pPitch: 0.14, pY: 0.7, pZ: 0.0, sPitch: 0.15, nPitch: 0.1, fw0: 1, fw1: 1, fx0: 0.2, fx1: 0.2, fy0: 0.0, fy1: 0.0, fz0: 0.16, fz1: -0.12, fp0: 0, fp1: 0, fk0: 0.15, fk1: 0.15, ax0: 0.3, ay0: 0.05, az0: 0.4, ax1: 0.16, ay1: 0.12, az1: 0.3, hand0: 0, hand1: 0 }));
+      // kneel: the lead foot steps out in front, the rear knee stays down on its toes, one hand pushes off the lead thigh (the legs fold
+      // under the body instead of the whole frame hinging up around locked knees)
+      segs.push(sp(REC, 0.3, { free: 1, look: 0.7, pPitch: 0.24, pY: 0.42, pZ: 0.02, sPitch: 0.22, nPitch: 0.06, fw0: 1, fw1: 1, fx0: 0.26, fx1: 0.24, fy0: 0.0, fy1: 0.0, fz0: 0.3, fz1: -0.36, fp0: 0, fp1: 0.9, fk0: 0.2, fk1: 0.2, ax0: 0.3, ay0: -0.45, az0: 0.42, aex0: 0.3, ax1: 0.3, ay1: -0.12, az1: 0.35, aex1: 0.5, hand0: 1, hand1: 0 }));
+      segs.push(sp(REC, 0.34, { free: 1, look: 0.8, pPitch: 0.14, pY: 0.7, pZ: 0.0, sPitch: 0.15, nPitch: 0.1, fw0: 1, fw1: 1, fx0: 0.2, fx1: 0.2, fy0: 0.0, fy1: 0.0, fz0: 0.16, fz1: -0.12, fp0: 0, fp1: 0, fk0: 0.15, fk1: 0.15, ax0: 0.3, ay0: 0.05, az0: 0.4, ax1: 0.16, ay1: 0.12, az1: 0.3, hand0: 0, hand1: 0 }));
       segs.push(sp(REC, 0.26));
     } else {
       // prone get-up: hands under the shoulders, push up, drag the knees under, stand
       segs.push(sp(REC, 0.3, { ...base, pPitch: 1.3, ax0: 0.45, ay0: -0.8, az0: 0.3, ax1: 0.45, ay1: -0.8, az1: 0.25, aex0: 0.4, aex1: 0.4, fz0: -0.5, fz1: -0.55, nPitch: 0.1 }));
       segs.push(sp(REC, 0.32, { free: 1, look: 0.2, pPitch: 1.0, pY: 0.28, pZ: 0.25, sPitch: 0.1, nPitch: 0.1, fw0: 1, fw1: 1, fx0: 0.22, fx1: 0.22, fy0: 0.0, fy1: 0.0, fz0: -0.35, fz1: -0.4, fp0: 0.6, fp1: 0.6, ax0: 0.42, ay0: -0.9, az0: 0.3, ax1: 0.42, ay1: -0.9, az1: 0.25, aex0: 0.3, aex1: 0.3, hand0: 1, hand1: 1 }));
       segs.push(sp(REC, 0.32, { free: 1, look: 0.4, pPitch: 0.6, pY: 0.3, pZ: 0.1, sPitch: 0.2, nPitch: 0.1, fw0: 1, fw1: 1, fx0: 0.27, fx1: 0.27, fy0: 0.0, fy1: 0.0, fz0: 0.1, fz1: -0.05, fp0: 0, fp1: 0, ax0: 0.3, ay0: -0.8, az0: 0.45, ax1: 0.32, ay1: -0.8, az1: 0.4, aex0: 0.3, aex1: 0.3, hand0: 1, hand1: 1 }));
-      segs.push(sp(REC, 0.3, { free: 1, look: 0.8, pPitch: 0.12, pY: 0.7, pZ: 0.0, sPitch: 0.15, nPitch: 0.1, fw0: 1, fw1: 1, fx0: 0.2, fx1: 0.2, fy0: 0.0, fy1: 0.0, fz0: 0.16, fz1: -0.12, fp0: 0, fp1: 0, fk0: 0.15, fk1: 0.15, ax0: 0.3, ay0: 0.05, az0: 0.4, ax1: 0.16, ay1: 0.12, az1: 0.3, hand0: 0, hand1: 0 }));
+      // kneel, as in the supine get-up: lead foot out in front, rear knee down, a hand pushing off the lead thigh
+      segs.push(sp(REC, 0.28, { free: 1, look: 0.7, pPitch: 0.26, pY: 0.42, pZ: 0.02, sPitch: 0.22, nPitch: 0.06, fw0: 1, fw1: 1, fx0: 0.26, fx1: 0.24, fy0: 0.0, fy1: 0.0, fz0: 0.3, fz1: -0.36, fp0: 0, fp1: 0.9, fk0: 0.2, fk1: 0.2, ax0: 0.3, ay0: -0.45, az0: 0.42, aex0: 0.3, ax1: 0.3, ay1: -0.12, az1: 0.35, aex1: 0.5, hand0: 1, hand1: 0 }));
+      segs.push(sp(REC, 0.34, { free: 1, look: 0.8, pPitch: 0.12, pY: 0.7, pZ: 0.0, sPitch: 0.15, nPitch: 0.1, fw0: 1, fw1: 1, fx0: 0.2, fx1: 0.2, fy0: 0.0, fy1: 0.0, fz0: 0.16, fz1: -0.12, fp0: 0, fp1: 0, fk0: 0.15, fk1: 0.15, ax0: 0.3, ay0: 0.05, az0: 0.4, ax1: 0.16, ay1: 0.12, az1: 0.3, hand0: 0, hand1: 0 }));
       segs.push(sp(REC, 0.26));
     }
   }
