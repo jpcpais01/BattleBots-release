@@ -812,8 +812,11 @@ export class World {
     const kbm = Math.sqrt(clamp(a.mass / d.mass, 0.6, 1.6)) * clamp(1.2 - d.stats.stability / 320, 0.7, 1.15);
     // a knockdown travels mostly through the fall itself (stumble, seat, roll): a big slide on top of it reads as an upright glide
     const kbMul = knock ? 0.75 : stagger ? 1.2 : 1;
-    d.kbx += dx * h.kb * kbm * kbMul * TUNE.kbScale;
-    d.kbz += dz * h.kb * kbm * kbMul * TUNE.kbScale;
+    // an ordinary punch or kick rocks the body back half a step (the springs and the stagger carry the rest); only the big launchers
+    // (kb 8+: pistons, rams, specials) may throw a body further
+    const kbv = Math.min(h.kb * kbm * kbMul * TUNE.kbScale, h.kb >= 8 ? 99 : 4.6);
+    d.kbx += dx * kbv;
+    d.kbz += dz * kbv;
 
     // state reaction
     const heavyArmor = d.state === 'move' && d.runner.phase === 1 && h.force < 0.95 && !knock && !stagger && (d.runner.cm?.def.kind === 'strike' || d.runner.cm?.def.kind === 'special');
