@@ -126,6 +126,8 @@ export class Animator {
   kickValid: [boolean, boolean] = [false, false];
   /** limp (disabled) arms */
   readonly limp: [boolean, boolean] = [false, false];
+  /** legs at 0 HP (still attached): the bot limps, the hips drop hard each time the weight lands on one */
+  readonly deadLeg: [boolean, boolean] = [false, false];
   private limpW = [0, 0];
   /** how this fighter carries itself between actions (set from the fighting style) */
   stance: StanceProfile = STANCES.balanced;
@@ -251,6 +253,13 @@ export class Animator {
     // pushes out a little as the rear one draws in), the head nods with the weight
     const sg = foot === 0 ? 1 : -1;
     const lk = Math.min(1.4, heavy) * (0.7 + 0.3 * this.idle);
+    if (this.deadLeg[foot]) {
+      // a dead leg buckles under the weight: the hips sag toward it and the torso lurches over it
+      this.react.kick(RS.drop, 2.6);
+      this.react.kick(RS.pvX, 0.5 * sg * this.m);
+      this.react.kick(RS.chR, -1.8 * sg * this.m);
+      this.react.kick(RS.hdR, 1.2 * sg * this.m);
+    }
     this.react.kick(RS.chY, -0.9 * sg * this.m * lk);
     this.react.kick(RS.a0Y, -0.55 * lk);
     this.react.kick(RS.a1Y, -0.55 * lk);

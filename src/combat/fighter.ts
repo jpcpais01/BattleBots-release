@@ -574,6 +574,15 @@ export class Fighter {
       }
     }
     this.stepSpring(dt);
+    // a big blow sends a body back a step or two, not across the ring: knockback speed is capped (about 1.2-1.5 m of travel left)
+    {
+      const kv = hyp2(this.kbx, this.kbz);
+      const cap = this.state === 'down' ? 2.6 : 8.5;
+      if (kv > cap) {
+        this.kbx *= cap / kv;
+        this.kbz *= cap / kv;
+      }
+    }
     // on the floor the body scrapes to a stop (friction), standing it slides on its feet
     // a stumbling bot digs its feet in (a stagger is two or three steps, not a 2.5 m skate)
     const kbk = Math.exp(-dt * (3.2 + 2.2 * this.massN + (this.state === 'down' ? 5 : this.state === 'stagger' || this.state === 'stun' ? 2.4 : 0)));
@@ -843,7 +852,16 @@ export class Fighter {
         const al = hyp2(ax, az) || 1;
         ax /= al;
         az /= al;
-        const pace = Math.sin(this.t * 0.85 + this.idx * 1.7) * 0.9;
+        const pace = Math.sin(this.t * 1.25 + this.idx * 1.7) * 1.3;
+        // shake out the arms and roll the shoulders now and then while pacing
+        if (Math.floor(this.t / 0.9) !== Math.floor((this.t - 1 / 60) / 0.9)) {
+          const rs = this.anim.react;
+          const sg = Math.sin(this.t * 7.3) > 0 ? 1 : -1;
+          rs.kick(RS.a0Y, -1.6);
+          rs.kick(RS.a1Y, -1.4);
+          rs.kick(RS.chY, 1.6 * sg);
+          rs.kick(RS.hdP, 1.2);
+        }
         let tx = opp.x + ax * 2.5 - az * pace;
         let tz = opp.z + az * 2.5 + ax * pace;
         const tr = hyp2(tx, tz);
@@ -857,7 +875,7 @@ export class Fighter {
         if (d > 0.15) {
           const c = Math.cos(this.yaw);
           const sn = Math.sin(this.yaw);
-          const k = 0.55 * clamp(d / 0.8, 0.3, 1);
+          const k = 0.75 * clamp(d / 0.8, 0.3, 1);
           side = ((dx * c - dz * sn) / d) * k;
           fwd = ((dx * sn + dz * c) / d) * k;
         }
@@ -876,7 +894,7 @@ export class Fighter {
     let maxSpeed = this.stats.speed * speedMul * speedCap;
     if (this.oneLegged) maxSpeed *= 0.52;
     const lcrip = (this.legUsable(0) ? 0 : 1) + (this.legUsable(1) ? 0 : 1);
-    if (lcrip > 0 && !this.oneLegged) maxSpeed *= 1 - 0.22 * lcrip;
+    if (lcrip > 0 && !this.oneLegged) maxSpeed *= 1 - 0.34 * lcrip;
     if (this.opponentDist < this.radius + opp.radius + 0.05 && fwd > 0) fwd *= 0.2;
     const len = hyp2(fwd, side);
     if (len > 1) {
@@ -1233,6 +1251,8 @@ export class Fighter {
     const hurtT = clamp((1 - this.hpPct()) * 1.5 - 0.1, 0, 1);
     a.tired = damp(a.tired, tiredT, 1.5, dt);
     a.hurtK = damp(a.hurtK, hurtT, 1.5, dt);
+    a.deadLeg[0] = this.legPresent(0) && !this.legUsable(0);
+    a.deadLeg[1] = this.legPresent(1) && !this.legUsable(1);
     a.limp[0] = this.hp[this.anim.sideOf(0) === 'L' ? 'armL' : 'armR'] <= 0 && !this.detached[this.anim.sideOf(0) === 'L' ? 'armL' : 'armR'];
     a.limp[1] = this.hp[this.anim.sideOf(1) === 'L' ? 'armL' : 'armR'] <= 0 && !this.detached[this.anim.sideOf(1) === 'L' ? 'armL' : 'armR'];
     // damage jitter (servo trouble)
