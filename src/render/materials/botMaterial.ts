@@ -439,7 +439,7 @@ if ( dmg > 0.001 || uHitCount > 0.5 ) {
   // soot: a few large, low-frequency scorch patches (growing with damage, centred on where the fight landed) with a brown heat-tinted rim
   float sootLo = bbVN( bbUV * 2.1 + uSeed.xy * 9.0 ) * 0.6 + bbVN( bbUV * 4.6 + uSeed.zx * 4.0 ) * 0.28 + d1b.r * 0.12;
   float sootF = sootLo + 0.2 * locW + 0.1 * dmg;
-  float sootThr = 1.15 - 0.55 * pow( dmg, 1.2 );
+  float sootThr = 1.2 - 0.55 * pow( dmg, 1.2 );
   float soot = smoothstep( sootThr, sootThr + 0.1, sootF );
   float sootRim = smoothstep( sootThr - 0.1, sootThr, sootF ) * ( 1.0 - soot );
   if ( bbI <= 3 ) {
