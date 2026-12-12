@@ -41,6 +41,9 @@ function leadFor(id: string, k: DefenseId): number {
   return Math.max(0.03, mid - (CONTACT_OFF[base] ?? (specialOfMove(base) ? 0.14 : 0.11)));
 }
 
+/** multiplier on the evasive answers against each part special (a device the defender has not seen: <1 = hard to read, >1 = a fast or slow shot that can be stepped out of) */
+const SPECIAL_EVADE: Partial<Record<string, number>> = { knee: 0.6, tesla: 0.8, flame: 0.8, saw: 1.2, blade: 1.3, jet: 1.3, sweep: 1.5, ram: 1.2 };
+
 /** can the evasive move `mv` (slipL, duck) get out of the way of strike `id`? (dodges without a list avoid everything) */
 function evasionCovers(mv: string, id: string): boolean {
   const ev = MOVES[mv]?.def.evades;
@@ -1659,7 +1662,7 @@ export class Brain {
     // a foe that keeps throwing the same shot is read early: the bot is already moving by the time the shot is clearly on its way
     const fam = LOW.has(id) || AOE.has(id) || CHARGE.has(id) || specialOfMove(id) ? 0 : this.familiarity(id);
     // a part special is a device the defender has not seen before: it reads it late
-    const rd = (this.reactDelay() + this.rng.range(0, 0.03)) * (1 - 0.75 * fam) * (specialOfMove(id)?.reactive === false ? 1.3 : 1);
+    const rd = (this.reactDelay() + this.rng.range(0, 0.03)) * (1 - 0.75 * fam) * (specialOfMove(id)?.reactive === false ? 1.25 : 1);
     const avail = tta - rd;
     // the bot is about to throw something itself: trade blows (when its shot is there first or the mood is for it) or bail out and defend
     if (this.planActive) {
@@ -1767,11 +1770,13 @@ export class Brain {
     }
     // a part special is a device the defender has not seen before: it reads it late and hesitates
     const dev = specialOfMove(id);
-    if (dev && !dev.reactive && !LOW.has(id) && !AOE.has(id)) {
-      w.slip *= 0.6;
-      w.duck *= 0.6;
-      w.back *= 0.7;
-      w.side *= 0.7;
+    if (dev && !dev.reactive) {
+      // how hard each one is to get out of (tuned on the sim: every special is a highlight that lands about half to three quarters of the time)
+      const k = SPECIAL_EVADE[dev.id] ?? 1;
+      w.slip *= k;
+      w.duck *= k;
+      w.back *= k;
+      w.side *= k;
     }
     // ... but each one has its answer: step out of the saw, do not stand behind a guard the Piston breaks, duck the knee, sidestep the dash
     if (dev && !dev.reactive) {
@@ -1900,15 +1905,19 @@ export class Brain {
       const cm = o.runner.cm;
       const live = o.state === 'move' && !!cm && !o.runner.done && !!cm.def.hit && !cm.def.hit.grab;
       const bite = o.state === 'move' && cm?.id === 'feintJab';
+      // moves without a hit sphere (the Earthquake) report their impact moment through the specials system
+      const tn = live ? o.timeToActive : o.state === 'move' && o.attacking ? this.specials?.impactIn(o) ?? Infinity : Infinity;
       if (!bite) {
-        if (!live) {
+        if (!Number.isFinite(tn)) {
+          if (o.state === 'down' || o.state === 'ko' || o.state === 'stagger' || o.state === 'stun' || o.state === 'clinch') {
+            th.done = true;
+            return;
+          }
           // the foe has not thrown it yet (or has stopped): keep waiting until the deadline
-          if (this.t < th.activeAt + 0.3 && o.state !== 'down' && o.state !== 'ko' && o.state !== 'stagger' && o.state !== 'stun') return;
+          if (this.t < th.activeAt + 0.3) return;
         } else {
-          const tn = o.timeToActive;
-          activeAt = this.t + (Number.isFinite(tn) ? tn : 0);
-          const lead = leadFor(th.id, th.outcome);
-          if (th.outcome !== 'block' && th.outcome !== 'cover' && tn > lead + 0.012 && Number.isFinite(tn)) return;
+          activeAt = this.t + tn;
+          if (th.outcome !== 'block' && th.outcome !== 'cover' && tn > leadFor(th.id, th.outcome) + 0.012) return;
         }
       }
     }

@@ -380,15 +380,15 @@ export class FightDirector {
     const pin = this.pinned && worker === lead ? 1.3 : 1;
     const str = clamp(0.5 + 0.5 * mag, 0.45, 1.1) * (worker === lead ? 1 : 0.7) * pin * aggr;
     let part: 'head' | 'chest' | 'core' | 'legs' = 'core';
-    let dmg = 6.5;
+    let dmg = 5;
     let force = 0.3;
     if (kind === 'clinchUpper') {
       part = target.partFrac('head') < 0.9 && !target.detached.head && this.rng.chance(0.4) ? 'head' : 'chest';
-      dmg = 7.5;
+      dmg = 6;
       force = 0.34;
     } else if (kind === 'clinchKnee') {
       part = this.rng.chance(0.55) ? 'core' : 'legs';
-      dmg = 8;
+      dmg = 6.5;
       force = 0.36;
     }
     w.grappleHit(worker, target, part, dmg * str, force * clamp(str, 0.6, 1.2), false, kind);
