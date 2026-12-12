@@ -99,7 +99,7 @@ export function buildSponsorStrip(theme: ArenaTheme, aniso = 4, order = 0): Canv
   for (let i = 0; i < STRIP_CELLS; i++) {
     const b = all[i % all.length];
     const bw = brandWidth(g, b, h);
-    const sc = Math.min(1, (CW - 90) / bw);
+    const sc = Math.min(1, (CW - 130) / bw);
     g.save();
     g.translate(i * CW + CW / 2, H * 0.5 - 2);
     g.scale(sc, sc);
