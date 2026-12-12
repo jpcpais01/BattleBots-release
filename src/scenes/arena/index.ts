@@ -143,7 +143,10 @@ export class ArenaScene implements GameScene {
     const { quality, opts } = ctx;
     this.theme = themeFor(opts.theme);
     const theme = this.theme;
-    this.grade = theme.grade;
+    // the low tier has a smaller PMREM, no haze / motes, fewer bloom mips and torso-only shadows, so it reads darker than high at equal values:
+    // a lifted grade (exposure + shadow lift) brings its overall exposure back up for free (same post pass, only uniform values change)
+    const low = quality.tier === 'low';
+    this.grade = low ? { ...theme.grade, exposure: theme.grade.exposure * 1.06, lift: theme.grade.lift + 0.12 } : theme.grade;
     const tex = quality.texSize;
     const aniso = Math.min(8, ctx.gl.renderer.capabilities.getMaxAnisotropy());
 
@@ -152,11 +155,11 @@ export class ArenaScene implements GameScene {
     this.envTex = buildEnvironment(ctx.gl.renderer, arenaEnvConfig(softRim(theme.rimA), softRim(theme.rimB)), quality.envSize);
     this.scene.environment = this.envTex;
     // bots get the full environment (clean reflections of the overhead rig); the venue architecture only a trace of it (set below)
-    this.scene.environmentIntensity = 0.75;
+    this.scene.environmentIntensity = low ? 0.9 : 0.75;
     // the TV key rig: one hard shadow-casting spot over the ring + two coloured rim spots behind the fighters.
     // The cones are fit to the ring and die out (distance + penumbra) before the stands: the venue stays dark.
     const centre = new Vector3(0, 0.5, 0);
-    this.keyLight = createKeySpot(quality, theme.key, KEY_CD * theme.keyIntensity, new Vector3(-1.6, 11.6, 4.2), centre, 0.5, 0.62);
+    this.keyLight = createKeySpot(quality, theme.key, KEY_CD * theme.keyIntensity * (low ? 1.1 : 1), new Vector3(-1.6, 11.6, 4.2), centre, 0.5, 0.62);
     this.scene.add(this.keyLight, this.keyLight.target);
     this.scene.add(
       createRimSpot(softRim(theme.rimA), RIM_CD, new Vector3(6.0, 6.4, -6.0), new Vector3(-0.5, 1.3, 0.5), 0.36, 13),

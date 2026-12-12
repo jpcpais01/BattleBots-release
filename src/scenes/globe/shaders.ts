@@ -47,14 +47,22 @@ void main(){
   float latDeg = degrees(asin(clamp(n.y, -1.0, 1.0)));
   float al = abs(latDeg);
 #if MODE == 2
-  // ---- clouds: domain-warped fbm shaped by the planetary circulation bands
+  // ---- clouds: wispy layered streaks. The noise lives in (cos lon, sin lon, lat) space with the latitude axis compressed, so every feature is
+  // stretched east-west (tileable in u); two strong domain warps bend the streaks into jet-stream swirls and a finer cross-layer frays them
+  float lon = atan(n.x, n.z);
   float lat = radians(latDeg);
-  vec3 q = n * 4.5;
-  vec3 w = vec3(fbmN(q + 1.3), fbmN(q + 7.1), fbmN(q + 3.7));
-  float f = fbmN(n * 9.0 + (w - 0.5) * 2.2);
-  float band = 0.5 + 0.5 * cos(lat * 6.0 - 0.2);
-  float c = f + (band - 0.5) * 0.42 + (fbmN(n * 34.0) - 0.5) * 0.1;
-  gl_FragColor = vec4(smoothstep(0.54, 0.84, c), 0.0, 0.0, 1.0);
+  vec3 p = vec3(cos(lon) * 2.1, sin(lon) * 2.1, lat * 8.5);
+  vec3 w1 = vec3(fbmN(p * 0.55 + 1.3), fbmN(p * 0.55 + 7.1), fbmN(p * 0.55 + 3.7)) - 0.5;
+  vec3 pw = p + w1 * vec3(2.6, 2.6, 1.7);
+  vec3 w2 = vec3(fbmN(pw * 1.4 + 5.2), fbmN(pw * 1.4 + 2.9), fbmN(pw * 1.4 + 8.4)) - 0.5;
+  pw += w2 * vec3(1.3, 1.3, 0.8);
+  float f1 = fbmN(pw * vec3(1.0, 1.0, 1.0));
+  float f2 = fbmN(pw * vec3(2.2, 2.2, 3.4) + 11.0);          // finer, more latitude-sensitive layer: the thin wisps
+  float band = 0.5 + 0.5 * cos(lat * 6.0 - 0.2);               // the planetary circulation belts (more cloud in the ITCZ / storm tracks)
+  float c = f1 * 0.62 + f2 * 0.38 + (band - 0.5) * 0.36;
+  float cover = smoothstep(0.5, 0.84, c);                      // thin coverage: only the upper tail of the noise survives
+  float streak = smoothstep(0.3, 0.75, f2);                     // fine wisps riding on top
+  gl_FragColor = vec4(clamp(cover * (0.45 + 0.7 * streak), 0.0, 1.0), 0.0, 0.0, 1.0);
 #else
   vec4 A = texture2D(tA, vUv);
   float coast = texture2D(tCoast, vUv).r;
@@ -199,14 +207,14 @@ void main(){
   vec3 north = cross(n, east);
   vec2 sp = vec2(dot(uSunO, east), dot(uSunO, north));
   vec2 shUV = vec2(uvA.x + uCloudU - sp.x * 0.006, uvA.y - sp.y * 0.012);
-  float cl = textureGrad(tCloud, shUV, gx, gy).r;
+  float cl = textureGrad(tCloud, shUV, gx * 3.0, gy * 3.0).r;   // blurred (coarser mip): a soft shadow, not a dark copy of the cloud
 
   float ndlG = dot(Ng, uSunV);
   float day = smoothstep(-0.12, 0.3, ndlG);
   // relief never goes fully black on steep slopes: keep a floor from the unbumped normal
   float ndl = max(dot(N, uSunV), 0.4 * max(ndlG, 0.0));
   vec3 sunCol = vec3(1.0, 0.94, 0.84) * 1.9;
-  vec3 col = alb * sunCol * ndl * smoothstep(-0.02, 0.18, ndlG) * (1.0 - 0.45 * cl * day);
+  vec3 col = alb * sunCol * ndl * smoothstep(-0.02, 0.18, ndlG) * (1.0 - 0.38 * smoothstep(0.0, 0.7, cl) * day);
   col += alb * vec3(0.05, 0.075, 0.12) * (0.25 + 0.75 * day);
   col += alb * vec3(0.012, 0.018, 0.035);
 
@@ -237,8 +245,10 @@ void main(){
     float gn = smoothstep(px * 0.75, 0.0, dLon) * (1.0 - smoothstep(72.0, 84.0, abs(latD)));
     float grid = clamp(gl + gn + eq, 0.0, 1.0) * (1.0 - smoothstep(0.7, 1.6, px));
     float limb = pow(1.0 - max(dot(Ng, V), 0.0), 2.0);
-    float vis = 0.03 + 0.1 * limb + 0.1 * nightK;
-    col += vec3(0.28, 0.72, 1.0) * grid * vis * (0.55 + 0.45 * water + 0.3 * eq);
+    // on the lit ocean the lines almost vanish (they read as cheap wireframe there); the holo look survives at the limb, on the night side and over land
+    float dayWater = water * smoothstep(-0.05, 0.35, ndlG);
+    float vis = 0.012 + 0.12 * limb + 0.1 * nightK;
+    col += vec3(0.28, 0.72, 1.0) * grid * vis * (0.55 + 0.2 * water + 0.3 * eq) * (1.0 - 0.8 * dayWater * (1.0 - limb));
     float scan = exp(-pow((fract(uTime * 0.045) * 2.2 - 1.1 - n.y) / 0.035, 2.0));
     col += vec3(0.2, 0.6, 1.0) * scan * (0.035 + 0.05 * limb);
   }
@@ -257,9 +267,10 @@ const float PI = 3.14159265;
 void main(){
   ${UV_BLOCK}
   float c = textureGrad(tCloud, vec2(uvA.x + uCloudU, uvA.y), gx, gy).r;
-  float c2 = textureGrad(tCloud, vec2(uvA.x * 3.0 + uCloudU * 2.0 + 0.37, uvA.y * 3.0), gx * 3.0, gy * 3.0).r;
-  // thin cloud cover is dropped (smoothstep) instead of multiplied with the 3x detail layer, which left a dusting of isolated specks
-  float d = clamp(smoothstep(0.0, 0.75, c) * (0.62 + 0.5 * c2), 0.0, 1.0);
+  // a second, finer pass drifting at another speed gives the streaks a layered, translucent look; thin cover is dropped rather than dusted
+  float c2 = textureGrad(tCloud, vec2(uvA.x * 2.0 + uCloudU * 1.6 + 0.37, uvA.y * 2.0 + 0.11), gx * 2.0, gy * 2.0).r;
+  float d = clamp(smoothstep(0.04, 0.8, c) * (0.55 + 0.6 * c2), 0.0, 1.0);
+  d = d * d * (3.0 - 2.0 * d);
   vec3 east = normalize(cross(vec3(0.0, 1.0, 0.0), n) + vec3(1e-4, 0.0, 0.0));
   vec3 north = cross(n, east);
   vec2 sp = vec2(dot(uSunO, east), dot(uSunO, north));
@@ -274,7 +285,7 @@ void main(){
   vec3 nightC = vec3(0.012, 0.018, 0.035);
   vec3 col = mix(nightC, dayC, lit);
   col = mix(col, col * vec3(1.0, 0.7, 0.55) + vec3(0.25, 0.08, 0.02), smoothstep(0.3, 0.0, abs(ndl)) * 0.5);
-  float a = d * (0.55 + 0.45 * fres) * 0.85;
+  float a = d * (0.5 + 0.5 * fres) * 0.78;
   gl_FragColor = vec4(col, a);
 }`;
 
