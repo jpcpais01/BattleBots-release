@@ -4,6 +4,9 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -47,3 +50,16 @@ jobs:
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
+
+      # Rolling "latest" pre-release so the APK has a direct, no-login download link.
+      - name: Rename APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk battlebots.apk
+      - name: Publish to the "latest" release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest battlebots.apk --prerelease --target "$GITHUB_SHA" \
+            --title "BattleBots latest build" \
+            --notes "Debug APK built from ${GITHUB_REF_NAME} @ ${GITHUB_SHA::7}. On your phone: download battlebots.apk, open it, allow installing from this source."
