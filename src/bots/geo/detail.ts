@@ -229,7 +229,9 @@ export function visor(g: Geo, p: V3, w: number, h: number, o: { ch?: number; dep
   g.group({ p, r: o.r }, (gg) => {
     gg.cbox([w, h, dp], o.ch ?? Math.min(h * 0.3, 0.012), { m: D });
     gg.cbox([w * 0.92, h * 0.74, dp * 0.9], Math.min(h * 0.2, 0.01), { p: [0, 0, dp * 0.12], m: GL });
-    gg.box([w * 0.86, h * 0.34, dp * 0.4], { p: [0, 0, dp * 0.42], m: o.glow ?? E }, 0.1);
+    // the eye: a tall emissive bar (readable at fight distance) with a hotter second-colour core
+    gg.box([w * 0.9, h * 0.62, dp * 0.4], { p: [0, 0, dp * 0.46], m: o.glow ?? E }, 0.1);
+    gg.box([w * 0.74, h * 0.2, dp * 0.3], { p: [0, 0, dp * 0.62], m: o.glow ?? E, v: 1 }, 0.1);
   });
 }
 

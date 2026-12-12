@@ -50,7 +50,7 @@ export function head(part: PartDef<'head'>): BuiltPart {
   // visor slot cut: dark housing, one big eye lens + one dead eye
   plate(g, [w * 0.74, h * 0.2, 0.05], 0.01, { p: [0, h * 0.58, d * 0.44], m: D });
   g.cyl(0.05, 0.05, 0.04, 14, 0.006, { p: [-w * 0.18, h * 0.58, d * 0.47], r: [Math.PI / 2, 0, 0], m: M, v: RUSTY });
-  g.cyl(0.04, 0.04, 0.03, 14, 0, { p: [-w * 0.18, h * 0.58, d * 0.485], r: [Math.PI / 2, 0, 0], m: E, v: 1 });
+  g.cyl(0.044, 0.044, 0.034, 14, 0, { p: [-w * 0.18, h * 0.58, d * 0.5], r: [Math.PI / 2, 0, 0], m: E, v: 1 });
   g.cyl(0.036, 0.036, 0.03, 12, 0.004, { p: [w * 0.2, h * 0.58, d * 0.47], r: [Math.PI / 2, 0, 0], m: GL });
   // mouth grille of mismatched slats, dent patches, tape
   g.grille(w * 0.4, h * 0.14, 3, 0.03, { p: [0, h * 0.26, d * 0.42], slatMat: M });

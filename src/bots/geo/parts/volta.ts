@@ -46,7 +46,7 @@ export function head(part: PartDef<'head'>): BuiltPart {
   shellSide(g, [[d * 0.15, h * 0.22], [d * 0.5, h * 0.26], [d * 0.54, h * 0.62], [d * 0.15, h * 0.74]], w * 0.6, { m: S, bevel: 0.014 });
   g.sphere(w * 0.26, { p: [0, h * 0.48, d * 0.4], radial: lod() >= 1 ? 20 : 12, rings: 10, m: GL, v: CELL });
   g.torus(w * 0.27, 0.012, { p: [0, h * 0.48, d * 0.4], r: [0, 0, 0], radial: 20, tube: 4, m: M, v: Var.A });
-  g.sphere(w * 0.09, { p: [0, h * 0.48, d * 0.47], radial: 10, rings: 6, m: E, v: 1 });
+  g.sphere(w * 0.14, { p: [0, h * 0.48, d * 0.45], radial: 10, rings: 6, m: E, v: 1 });
   // floating halo ring above the head, held by three struts
   g.torus(w * 0.46, 0.014, { p: [0, h * 1.14, -d * 0.02], radial: 20, tube: 4, m: E, v: 1 });
   g.torus(w * 0.46, 0.022, { p: [0, h * 1.14, -d * 0.02], radial: 20, tube: 4, m: M, v: Var.A, s: [1, 0.4, 1] });
