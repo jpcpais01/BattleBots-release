@@ -94,7 +94,7 @@ export class GradeEffect extends Effect {
 }
 
 /** the largest chromatic-aberration offset in UV units (a 1.0 pulse) */
-const CHROMA_MAX_UV = 0.0040;
+const CHROMA_MAX_UV = 0.0014;
 
 export interface PostStack {
   composer: EffectComposer;
@@ -111,7 +111,7 @@ export interface PostStack {
   setScene(scene: Scene, camera: Camera): void;
   setGrade(cfg: GradeConfig): void;
   setToneMode(mode: 'agx' | 'aces'): void;
-  /** brief chromatic-aberration kick, amount 0..1 (1 = the visible maximum, ~0.5 % of the frame at the edges); decays automatically via update() */
+  /** brief edge-only chromatic-aberration kick, amount 0..1 (1 = the visible maximum, ~0.14 % of the frame at the corners); decays automatically via update() */
   pulseChroma(amount: number): void;
   update(dt: number): void;
 }
@@ -143,7 +143,7 @@ export function createPostStack(renderer: WebGLRenderer, scene: Scene, camera: C
   if (!q.bloom) bloom.blendMode.setBlendFunction(BlendFunction.SKIP);
 
   const chroma = q.chroma
-    ? new ChromaticAberrationEffect({ offset: new Vector2(0, 0), radialModulation: true, modulationOffset: 0.2 })
+    ? new ChromaticAberrationEffect({ offset: new Vector2(0, 0), radialModulation: true, modulationOffset: 0.62 })
     : null;
 
   const grade = new GradeEffect(DEFAULT_GRADE);
@@ -192,9 +192,9 @@ export function createPostStack(renderer: WebGLRenderer, scene: Scene, camera: C
     },
     update(dt: number): void {
       if (!chroma) return;
-      // UV-space offsets: ~0.004 at the screen edge is a clear but subtle fringe; decays in ~0.15 s
-      chromaAmt *= Math.exp(-dt * 22);
-      if (chromaAmt < 0.01) chromaAmt = 0;
+      // UV-space offsets: ~0.0014 at the very edge (radial modulation keeps the centre of the frame clean); gone in ~3 frames (50 ms)
+      chromaAmt -= dt * 20;
+      if (chromaAmt < 0.02) chromaAmt = 0;
       const o = chromaAmt * CHROMA_MAX_UV;
       chroma.offset.set(o, o * 0.6);
     },
