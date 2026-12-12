@@ -82,6 +82,9 @@ export class Temperament {
   /** blend weights of the anchors (same order as ANCHORS) */
   readonly mix: number[] = [];
   mood: Mood = 'steady';
+  /** 0..1: how badly this bot is losing (hp gap or a nearly spent frame): the comeback mode of the brain reads it */
+  desperation = 0;
+  private baseDmg = -1;
   /** the opponent part the bot is currently going after (when one is clearly weak), for the HUD / commentary */
   focus: PartTarget | null = null;
   /** coach orders in force */
@@ -309,9 +312,18 @@ export class Temperament {
     const behind = clamp((-lead - 0.04) / 0.22, 0, 1);
     let m: Mood = 'steady';
 
+    // ---- losing clearly (a gap of 15%+ in hp, or a spent frame that is behind): the bot stops hiding and goes for a swing
+    const gap = ohp - hp;
+    const dsp = Math.max(clamp((gap - 0.12) / 0.24, 0, 1), clamp((0.38 - hp) / 0.2, 0, 1) * (gap > 0.04 ? 1 : 0));
+    this.desperation += (dsp - this.desperation) * 0.35;
+    const dz = this.desperation;
+    // second wind: a bot that is being beaten hits a little harder (adrenaline); the base multiplier is the one the scene set
+    if (this.baseDmg < 0) this.baseDmg = f.dmgMul;
+    f.dmgMul = this.baseDmg * (1 + 0.2 * dz);
+
     // ---- a hurt bot covers up, backs off and looks for the clinch (and swings when there is nothing to lose)
     if (hurt > 0) {
-      const desperate = clamp((0.2 - hp) / 0.2, 0, 1) * (behind > 0.5 ? 1 : 0);
+      const desperate = Math.max(clamp((0.2 - hp) / 0.2, 0, 1) * (behind > 0.5 ? 1 : 0), dz * 0.8);
       L.aggression *= 1 - 0.38 * hurt * (1 - desperate);
       L.defense.block *= 1 + 0.8 * hurt;
       L.defense.cover *= 1 + 1.4 * hurt;
@@ -326,6 +338,28 @@ export class Temperament {
       L.special *= 1 + 0.45 * hurt;
       L.circle *= 1 + 0.2 * hurt;
       if (hurt > 0.3) m = 'covering up';
+    }
+
+    // ---- all in: heavy shots, specials as soon as they are ready, strings that go on, the foe's worst part, and a clinch to catch the breath
+    if (dz > 0.05) {
+      L.aggression *= 1 + 0.55 * dz;
+      L.pressure += 0.45 * dz;
+      L.trade += 0.4 * dz;
+      L.range -= 0.2 * dz;
+      L.special *= 1 + 1.0 * dz;
+      L.exchange[1] = Math.min(6, L.exchange[1] + (dz > 0.4 ? 1 : 0));
+      L.strike.cross *= 1 + 0.5 * dz;
+      L.strike.hook *= 1 + 0.7 * dz;
+      L.strike.uppercut *= 1 + 0.6 * dz;
+      L.strike.jab *= 1 - 0.35 * dz;
+      L.defense.eat *= 1 + 0.4 * dz;
+      L.defense.block *= 1 - 0.3 * dz;
+      L.defense.cover *= 1 - 0.5 * dz;
+      L.guardUp *= 1 - 0.5 * dz;
+      // a spent bot ties the foe up to breathe instead of swinging on fumes
+      if (en < 0.4) L.clinch = Math.min(1, L.clinch + 0.4 * dz);
+      else L.clinch *= 1 - 0.4 * dz;
+      if (dz > 0.3) m = 'chasing the fight';
     }
 
     // ---- ahead on points: manage the distance, counter, let the clock run (but a leader still works: it only gets patient, never passive)
@@ -421,7 +455,7 @@ export class Temperament {
     }
     if (weakKey && weakFrac > 0.42) {
       const k = clamp((weakFrac - 0.42) / 0.4, 0, 1);
-      const boost = 1 + 2.4 * k;
+      const boost = 1 + 2.4 * k + 1.5 * k * dz;
       if (weakKey === 'core') {
         L.target.core = (L.target.core ?? 0.5) * boost;
         L.target.chest = (L.target.chest ?? 0.5) * (1 + 1.4 * k);

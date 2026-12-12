@@ -1038,7 +1038,7 @@ export class Brain {
 
   /** may a plain exchange carry a special? Not in the opening seconds, and a bot that is not itself in trouble */
   private specialOk(): boolean {
-    if (this.temper.has('special')) return true;
+    if (this.temper.has('special') || this.temper.desperation > 0.4) return true;
     return this.t > 9 && this.rng.chance(0.4);
   }
 
@@ -1244,9 +1244,9 @@ export class Brain {
     const f = this.f;
     const o = f.opp;
     if (o.state === 'down' || o.state === 'ko' || o.state === 'clinch' || f.state === 'clinch') return null;
-    const urge = this.temper.has('special') ? 1 : 0;
+    const urge = this.temper.has('special') || this.temper.desperation > 0.4 ? 1 : 0;
     // rationed: a few per fight. The coach's order (and a long wait) loosens it
-    if (this.t < this.spNextOk && !(urge && this.temper.order('special') > 0.3)) return null;
+    if (this.t < this.spNextOk && !(urge && (this.temper.order('special') > 0.3 || this.temper.desperation > 0.4))) return null;
     const dist = f.opponentDist;
     const appetite = this.style.special * (0.06 + 0.17 * tier(DIFFICULTY.pSpecial, this.difficulty)) * this.heat * (1 + urge * 0.5);
     const need = mode === 'plan' ? 0.95 : 0.75;
@@ -1605,7 +1605,7 @@ export class Brain {
     if (sp && !sp.reactive) {
       // the highlight is used: the next one needs a while (shorter under the coach's "special!" order, longer for a bot that is not into them)
       this.spThrown++;
-      this.spNextOk = this.t + (this.rng.range(24, 40) / clamp(this.style.special, 0.75, 1.25)) * (this.temper.has('special') ? 0.4 : 1);
+      this.spNextOk = this.t + (this.rng.range(24, 40) / clamp(this.style.special, 0.75, 1.25)) * (this.temper.has('special') || this.temper.desperation > 0.4 ? 0.4 : 1);
     }
     this.tele.moves[id] = (this.tele.moves[id] ?? 0) + 1;
     this.onStrike?.(this, id);
