@@ -56,6 +56,7 @@ interface Side {
   lastHp: number;
   lastEnergy: number;
   flash: number;
+  hitAlt: boolean;
   /** special-ready bolt */
   spk: HTMLElement;
   spReady: boolean;
@@ -216,6 +217,7 @@ export class FightHud {
       lastHp: 1,
       lastEnergy: -1,
       flash: 0,
+      hitAlt: false,
       spk: p.querySelector('.bb-spk') as HTMLElement,
       spReady: false,
     };
@@ -439,7 +441,16 @@ export class FightHud {
           s.bar.classList.toggle('mid', tone === 1);
           s.bar.classList.toggle('low', tone === 2);
         }
-        if (hp < s.lastHp) s.flash = 0.25;
+        if (hp < s.lastHp) {
+          s.flash = 0.25;
+          // hit flash on the bar + a small shake of the plate; two alternating classes restart the CSS animation without a forced reflow
+          const a = s.hitAlt ? 'hitA' : 'hitB';
+          s.bar.classList.remove(s.hitAlt ? 'hitB' : 'hitA');
+          s.bar.classList.add(a);
+          s.root.classList.remove(s.hitAlt ? 'hitB' : 'hitA');
+          s.root.classList.add(a);
+          s.hitAlt = !s.hitAlt;
+        }
         s.lastHp = hp;
       }
       // delayed trail: holds, then drains

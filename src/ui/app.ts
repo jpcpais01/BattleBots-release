@@ -61,7 +61,7 @@ export class App {
     document.head.appendChild(style);
     this.host = h('div', { id: 'ui' });
     this.layer = h('div', { class: 'layer', style: 'position:absolute;inset:0' });
-    this.wipeEl = h('div', { class: 'wipe' });
+    this.wipeEl = h('div', { class: 'wipe' }, h('i', { class: 'wp' }));
     const toasts = h('div', { class: 'toasts' });
     this.fpsEl = h('div', { class: 'fps hidden' });
     this.host.append(this.layer, toasts, this.wipeEl, this.fpsEl);
@@ -230,21 +230,22 @@ export class App {
     void this.go(prev.id, prev.params, { back: true });
   }
 
-  /** screen transition: a short, soft dark fade (no bars, no flash). `cover` fades to the dark veil, otherwise back out of it. */
+  /** screen transition: a slanted dark slab with an amber leading edge sweeps across (transform only); `cover` sweeps it in, otherwise out the far side. */
   private async wipe(cover: boolean): Promise<void> {
     const el = this.wipeEl;
-    const ease = 'cubic-bezier(.4,0,.2,1)';
+    const wp = el.firstElementChild as HTMLElement;
+    const sk = ' skewX(-12deg)';
     if (cover) {
       el.classList.add('on');
-      const veil = el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: ease, fill: 'forwards' });
-      this.layer.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.012)' }], { duration: 220, easing: ease, fill: 'forwards' });
-      await veil.finished;
+      const sweep = wp.animate([{ transform: 'translateX(-112%)' + sk }, { transform: 'translateX(0%)' + sk }], { duration: 300, easing: 'cubic-bezier(.5,0,.15,1)', fill: 'forwards' });
+      this.layer.animate([{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(1.015)', opacity: 0.7 }], { duration: 300, easing: 'ease-in', fill: 'forwards' });
+      await sweep.finished;
     } else {
-      const veil = el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 280, easing: ease, fill: 'forwards' });
-      this.layer.animate([{ transform: 'scale(.992)' }, { transform: 'scale(1)' }], { duration: 280, easing: ease, fill: 'forwards' });
-      await veil.finished;
+      const sweep = wp.animate([{ transform: 'translateX(0%)' + sk }, { transform: 'translateX(112%)' + sk }], { duration: 340, easing: 'cubic-bezier(.6,0,.2,1)', fill: 'forwards' });
+      this.layer.animate([{ transform: 'scale(.99)', opacity: 0.8 }, { transform: 'scale(1)', opacity: 1 }], { duration: 340, easing: 'ease-out', fill: 'forwards' });
+      await sweep.finished;
       el.classList.remove('on');
-      el.getAnimations().forEach((x) => x.cancel());
+      wp.getAnimations().forEach((x) => x.cancel());
       this.layer.getAnimations().forEach((x) => x.cancel());
     }
   }
