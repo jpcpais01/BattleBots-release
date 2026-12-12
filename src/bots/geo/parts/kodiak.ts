@@ -44,6 +44,14 @@ export function head(part: PartDef<'head'>): BuiltPart {
   g.box([0.032, 0.03, d * 0.56], { p: [0, h * 1.03, -d * 0.04], m: P, v: Var.A }, 0.4);
   g.cyl(0.012, 0.018, 0.14, 6, 0, { p: [w * 0.3, h + 0.07, -d * 0.2], r: [0.15, 0, -0.1], m: M });
   g.sphere(0.016, { p: [w * 0.33, h + 0.14, -d * 0.23], m: E, radial: 6, rings: 4 });
+  // brow lamp pair, snorkel intake on one side, dented-plate bolt rows
+  for (const x of [-1, 1]) {
+    g.cyl(0.04, 0.045, 0.03, 12, 0.004, { p: [x * w * 0.36, h * 0.66, d * 0.58], r: [Math.PI / 2 - 0.25, 0, 0], m: D, bevelSeg: 1 });
+    g.cyl(0.03, 0.03, 0.012, 12, 0, { p: [x * w * 0.36, h * 0.665, d * 0.6], r: [Math.PI / 2 - 0.25, 0, 0], m: E, v: 1 });
+  }
+  g.cyl(0.035, 0.04, h * 0.5, 8, 0, { p: [-w * 0.52, h * 0.74, -d * 0.25], r: [0, 0, 0.1], m: M, v: Var.A });
+  g.cyl(0.05, 0.04, 0.05, 8, 0, { p: [-w * 0.52 - 0.02, h * 1.0, -d * 0.25], r: [0, 0, 0.1], m: D });
+  g.rivets([-w * 0.4, h * 0.9, d * 0.33], [w * 0.4, h * 0.9, d * 0.33], [0, 0.3, 1], 6, 0.008, true);
   // stencils
   label(g, Decal.N07, [w * 0.5 + 0.043, h * 0.3, d * 0.08], d * 0.36, d * 0.18, [1, 0, 0], 0, P);
   label(g, Decal.PAW, [0, h * 0.8, d * 0.34], w * 0.2, w * 0.1, [0, 0.55, 1], 0, P);

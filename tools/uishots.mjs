@@ -20,7 +20,7 @@ const screens = process.argv.slice(2).length ? process.argv.slice(2) : ['title',
 const logs = [];
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 for (const [w, h] of sizes) {
-  const page = await browser.newPage({ viewport: { width: w, height: h }, deviceScaleFactor: 1, hasTouch: true });
+  const page = await browser.newPage({ viewport: { width: w, height: h }, deviceScaleFactor: Number(process.env.SHOTS_DSF ?? 1), hasTouch: true });
   page.on('console', (m) => ['error', 'warning'].includes(m.type()) && !m.text().includes('GPU stall') && logs.push(`[${w}x${h}] ${m.type()}: ${m.text()}`));
   page.on('pageerror', (e) => logs.push(`[${w}x${h}] pageerror: ${e.message}`));
   await page.goto(`http://localhost:${PORT}/?dpr=1&dynres=0${process.env.SHOTS_Q ? '&quality=' + process.env.SHOTS_Q : ''}&reset=${process.env.SHOTS_KEEP ? 0 : 1}&screen=title`, { waitUntil: 'load' });

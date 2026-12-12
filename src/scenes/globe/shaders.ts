@@ -193,7 +193,7 @@ void main(){
     vec3 wn = normalize(N + wv * 0.05);
     vec3 H = normalize(uSunV + V);
     float nh = max(dot(wn, H), 0.0);
-    float glint = pow(nh, 260.0) * 0.8 + pow(nh, 40.0) * 0.06;
+    float glint = pow(nh, 320.0) * 0.3 + pow(nh, 36.0) * 0.012;
     float fres = pow(1.0 - max(dot(Ng, V), 0.0), 4.0);
     vec3 refl = vec3(0.1, 0.22, 0.45) * (0.08 + 0.9 * fres) * day;
     col += (sunCol * glint * smoothstep(0.0, 0.2, ndlG) * (1.0 - cl * 0.85) + refl) * water;
@@ -201,6 +201,24 @@ void main(){
 
   float nightK = 1.0 - smoothstep(-0.2, 0.06, ndlG);
   col += vec3(1.0, 0.64, 0.26) * pow(X.b, 1.1) * 3.4 * nightK * (1.0 - 0.75 * cl);
+
+  // holographic graticule: fine glassy lat / long lines every 15 degrees, brighter towards the limb and on the night side, plus a slow scan band
+  {
+    float latD = degrees(lat);
+    float lonD = degrees(lon);
+    float px = (length(dFdx(n)) + length(dFdy(n))) * 57.2958 * 0.9 + 1e-4;
+    float dLat = abs(fract(latD / 15.0 + 0.5) - 0.5) * 15.0;
+    float dLon = abs(fract(lonD / 15.0 + 0.5) - 0.5) * 15.0 * max(cos(lat), 0.02);
+    float eq = smoothstep(px * 1.6, 0.0, abs(latD));
+    float gl = smoothstep(px * 0.75, 0.0, dLat);
+    float gn = smoothstep(px * 0.75, 0.0, dLon) * (1.0 - smoothstep(72.0, 84.0, abs(latD)));
+    float grid = clamp(gl + gn + eq, 0.0, 1.0) * (1.0 - smoothstep(0.7, 1.6, px));
+    float limb = pow(1.0 - max(dot(Ng, V), 0.0), 2.0);
+    float vis = 0.03 + 0.1 * limb + 0.1 * nightK;
+    col += vec3(0.28, 0.72, 1.0) * grid * vis * (0.55 + 0.45 * water + 0.3 * eq);
+    float scan = exp(-pow((fract(uTime * 0.045) * 2.2 - 1.1 - n.y) / 0.035, 2.0));
+    col += vec3(0.2, 0.6, 1.0) * scan * (0.035 + 0.05 * limb);
+  }
 
   float rim = pow(1.0 - max(dot(Ng, V), 0.0), 3.0);
   vec3 atm = mix(vec3(0.15, 0.38, 1.0), vec3(1.0, 0.5, 0.22), smoothstep(0.35, 0.0, abs(ndlG)) * 0.55);
@@ -321,8 +339,12 @@ void main(){
     float r = length(vUv - 0.5) * 2.0;
     float disc = exp(-r * r * 5.0);
     float ring = smoothstep(0.1, 0.0, abs(r - mix(0.35, 1.0, uPulse))) * (1.0 - uPulse);
-    float ring2 = smoothstep(0.07, 0.0, abs(r - 0.78)) * 0.5;
-    a = (disc * 0.9 + ring * 1.4 + ring2) * step(r, 1.0);
+    float ring2 = smoothstep(0.06, 0.0, abs(r - 0.78)) * 0.55;
+    vec2 q = vUv - 0.5;
+    float ang = atan(q.y, q.x) * 0.15915494;
+    float dashR = smoothstep(0.045, 0.0, abs(r - 0.56)) * step(0.5, fract(ang * 16.0 + uPulse * 2.0)) * 0.8;
+    float core = smoothstep(0.17, 0.0, r) * 1.1;
+    a = (disc * 0.8 + ring * 1.4 + ring2 + dashR + core) * step(r, 1.0);
   } else {
     float y = vUv.y;
     a = pow(1.0 - y, 1.8) * (0.35 + 0.65 * smoothstep(0.0, 0.08, y));

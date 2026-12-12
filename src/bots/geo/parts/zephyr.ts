@@ -37,6 +37,15 @@ export function head(part: PartDef<'head'>): BuiltPart {
     servo(gg, [s * (w * 0.5 + 0.015), h * 0.34, -d * 0.08], 0.05, 0.05, { axis: 'x', m: S, cap: E, ribs: 2 });
     gg.box([0.012, h * 0.2, d * 0.22], { p: [s * (w * 0.44), h * 0.22, d * 0.2], r: [0, 0, s * 0.2], m: E }, 0.1);
   });
+  // face detail: brow ridge, chin vent, jaw light line, dorsal crest fin, twin sensor pips
+  plate(g, [w * 0.78, h * 0.07, 0.06], 0.012, { p: [0, h * 0.64, d * 0.49], r: [0.5, 0, 0], m: P });
+  g.grille(w * 0.3, h * 0.1, 3, 0.022, { p: [0, h * 0.24, d * 0.5], r: [-0.12, 0, 0], slatMat: M });
+  g.box([w * 0.5, 0.008, 0.01], { p: [0, h * 0.13, d * 0.5], r: [0.1, 0, 0], m: E }, 0.1);
+  shellSide(g, [[-d * 0.35, h * 0.97], [d * 0.28, h * 0.99], [d * 0.1, h * 1.1], [-d * 0.3, h * 1.06]], 0.014, { m: S, v: CF, bevel: 0.004 });
+  for (const x of [-1, 1]) {
+    g.cyl(0.012, 0.012, 0.014, 8, 0, { p: [x * w * 0.3, h * 0.7, d * 0.45], r: [Math.PI / 2 - 0.3, 0, 0], m: D });
+    g.sphere(0.008, { p: [x * w * 0.3, h * 0.7 + 0.004, d * 0.46], radial: 6, rings: 4, m: E, v: 1 });
+  }
   shellSide(g, [[-d * 0.1, h * 0.96], [-d * 0.62, h * 1.04], [-d * 0.5, h * 0.96], [-d * 0.1, h * 0.86]], 0.026, { m: S, v: CF, bevel: 0.006 });
   g.cyl(0.006, 0.01, 0.22, 5, 0, { p: [w * 0.26, h + 0.1, -d * 0.3], r: [-0.5, 0, -0.1], m: M });
   g.cyl(0.006, 0.01, 0.2, 5, 0, { p: [-w * 0.26, h + 0.09, -d * 0.3], r: [-0.5, 0, 0.1], m: M });
@@ -62,6 +71,14 @@ export function chest(part: PartDef<'chest'>): BuiltPart {
   // reactor
   g.cyl(0.04, 0.04, 0.012, 14, 0, { p: [0, h * 0.62, d * 0.5], r: [Math.PI / 2, 0, 0], m: E, v: 1 });
   g.torus(0.045, 0.006, { p: [0, h * 0.62, d * 0.5], radial: 16, tube: 5, m: M });
+  // front dressing: cyan chevron, carbon pectoral intakes with louvres, collarbone struts, flank light lines
+  for (const s of [-1, 1]) {
+    g.box([w * 0.3, 0.011, 0.012], { p: [s * w * 0.12, h * 0.46, d * 0.5], r: [0, 0, s * 0.42], m: E }, 0.1);
+    g.box([w * 0.26, 0.009, 0.012], { p: [s * w * 0.1, h * 0.4, d * 0.5], r: [0, 0, s * 0.42], m: E, v: 1 }, 0.1);
+    louvre(g, [s * w * 0.24, h * 0.7, d * 0.46], w * 0.15, h * 0.1, 3, { r: [0, s * -0.3, s * 0.12], m: M });
+    plate(g, [w * 0.3, 0.02, 0.03], 0.006, { p: [s * w * 0.2, h * 0.93, d * 0.38], r: [0, s * -0.3, s * -0.25], m: S, v: CF });
+    g.box([0.008, h * 0.4, 0.012], { p: [s * w * 0.4, h * 0.55, d * 0.36], m: E }, 0.1);
+  }
   label(g, Decal.ZEPHYR, [-w * 0.1, h * 0.8, d * 0.5], w * 0.26, w * 0.13, [0, 0.1, 1], 1, S);
   label(g, Decal.WING, [w * 0.14, h * 0.8, d * 0.5], w * 0.16, w * 0.08, [0, 0.1, 1], 1, S);
   g.both((gg, s) => {
