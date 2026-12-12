@@ -27,7 +27,7 @@ export function head(part: PartDef<'head'>): BuiltPart {
   fairing(g, [[h * 0.02, w * 0.3, d * 0.3], [h * 0.3, w * 0.46, d * 0.46], [h * 0.62, w * 0.5, d * 0.48], [h * 0.9, w * 0.4, d * 0.36], [h * 1.0, w * 0.22, d * 0.2]], P, { cx: 0 });
   // carbon face mask + wrap visor
   shellSide(g, [[d * 0.1, h * 0.14], [d * 0.5, h * 0.18], [d * 0.58, h * 0.46], [d * 0.46, h * 0.64], [d * 0.1, h * 0.7]], w * 0.66, { m: S, v: CF, bevel: 0.01 });
-  visor(g, [0, h * 0.5, d * 0.5], w * 0.76, h * 0.14, { depth: 0.04, r: [0.14, 0, 0] });
+  visor(g, [0, h * 0.5, d * 0.575], w * 0.76, h * 0.14, { depth: 0.04, r: [0.14, 0, 0] });
   g.both((gg, s) => {
     visor(gg, [s * w * 0.4, h * 0.5, d * 0.36], d * 0.4, h * 0.12, { depth: 0.03, r: [0, s * (Math.PI / 2 - 0.5), 0] });
     // swept crest blade (side) and back fin

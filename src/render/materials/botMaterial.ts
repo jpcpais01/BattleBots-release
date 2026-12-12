@@ -561,7 +561,7 @@ const FRAG_EMISSIVE = /* glsl */ `
   float fres = pow( 1.0 - ndv, 2.6 );
   // keep the hue: scale the whole colour down when its brightest channel is over the cap (no pure-white bloom blow-out)
   float emMax = max( max( myEmissive.r, myEmissive.g ), myEmissive.b );
-  totalEmissiveRadiance += myEmissive * min( 1.0, 1.8 / max( emMax, 1e-3 ) );
+  totalEmissiveRadiance += myEmissive * min( 1.0, 1.5 / max( emMax, 1e-3 ) );
   totalEmissiveRadiance += uRim * fres * ( 0.35 + 0.65 * ao ) * uLiv.w;
   // livery-tinted silhouette light: a tight fresnel band in the maker's glow colour so the outline pops against the dark arena
   totalEmissiveRadiance += uPalC[ 4 ] * 0.05 * pow( 1.0 - ndv, 4.0 ) * ( 0.4 + 0.6 * ao ) * uLiv.w * step( 0.5, uLiv.w );

@@ -117,7 +117,7 @@ export interface PostStack {
 }
 
 /** base bloom intensity; lower than before (3-5 mip levels stack, so a bright coil went pure white) */
-const BLOOM_BASE = 0.72;
+const BLOOM_BASE = 0.62;
 
 export function createPostStack(renderer: WebGLRenderer, scene: Scene, camera: Camera, q: QualitySettings, msaaSamples = 0): PostStack {
   const composer = new EffectComposer(renderer, {
@@ -135,8 +135,8 @@ export function createPostStack(renderer: WebGLRenderer, scene: Scene, camera: C
     blendFunction: BlendFunction.ADD,
     mipmapBlur: true,
     levels: q.bloomLevels,
-    luminanceThreshold: 1.55,
-    luminanceSmoothing: 0.7,
+    luminanceThreshold: 1.15,
+    luminanceSmoothing: 0.65,
     intensity: BLOOM_BASE * bloomK,
     radius: 0.72,
   });
