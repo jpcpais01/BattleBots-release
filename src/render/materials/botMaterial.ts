@@ -407,7 +407,7 @@ float drip = 0.0;
 #else
 float drip = pow( bbVN( vec2( ( bbP.x + bbP.z * 0.7 ) * 48.0 + uSeed.x * 11.0, bbP.y * 2.6 + uSeed.y * 5.0 ) ), 3.0 ) * ( 0.25 + 0.75 * bbVN( bbP.xy * 5.0 + uSeed.zx * 3.0 ) );
 #endif
-float grime = clamp( cav * 0.9 + blotch * ( 0.15 + rustAmt * 0.5 ) + streak * 0.25 * ( 0.3 + rustAmt ) + drip * ( 0.22 + rustAmt * 0.5 ), 0.0, 1.0 ) * ( bbI == 2 ? 0.4 : 1.0 );
+float grime = clamp( cav * 0.9 + blotch * ( 0.05 + rustAmt * 0.6 ) + streak * 0.25 * ( 0.3 + rustAmt ) + drip * ( 0.22 + rustAmt * 0.5 ), 0.0, 1.0 ) * ( bbI == 2 ? 0.4 : 1.0 );
 if ( bbI <= 3 ) {
   base = mix( base, base * vec3( 0.28, 0.25, 0.22 ), grime * 0.55 );
   myRough = mix( myRough, 0.92, grime * 0.5 );

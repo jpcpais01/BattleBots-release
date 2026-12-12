@@ -77,7 +77,7 @@ export const MANUFACTURERS: Record<MakerId, Manufacturer> = {
       primary: 0x68714f, secondary: 0xb39d70, metal: 0xa2a493, dark: 0x1a1c16,
       emissive: 0xff7a14, emissive2: 0xffc24a, glass: 0x10130c,
       paintRough: 0.54, paintMetal: 0.1, secRough: 0.6, secMetal: 0.1, rust: 0.04, glow: 3.0,
-      block: 0.3, blockColor: 0x3a4230,
+      block: 0.3, blockColor: 0x2e4a2c,
     },
     setBonus: { label: 'Bulwark', desc: 'Block chip damage -30%' },
   },

@@ -168,8 +168,8 @@ export function chain(g: Geo, a: V3, b: V3, links: number, size = 0.03, sag = 0.
     const q = new Quaternion().setFromUnitVectors(new Vector3(1, 0, 0), dir);
     const roll = new Quaternion().setFromAxisAngle(dir, k % 2 ? Math.PI / 2 : 0);
     q.premultiply(roll);
-    g.torus(size * 0.5, size * 0.14, { p, q, radial: 10, tube: 5, m, v: k % 3 === 0 ? Var.C : 0, e: 0.2 });
-    g.cyl(size * 0.14, size * 0.14, size * 0.9, 5, 0, { p, q: q.clone().multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), Math.PI / 2)), m });
+    g.torus(size * 0.5, size * 0.14, { p, q, radial: 8, tube: 4, m, v: k % 3 === 0 ? Var.C : 0, e: 0.2 });
+    g.cyl(size * 0.14, size * 0.14, size * 0.9, 4, 0, { p, q: q.clone().multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), Math.PI / 2)), m });
   }
 }
 
@@ -290,21 +290,14 @@ export function helix(g: Geo, p: V3, R: number, r: number, turns: number, len: n
 export function teslaCoil(g: Geo, p: V3, r: number, h: number, o: { rot?: V3; glow?: boolean; rings?: number } = {}): void {
   g.group({ p, r: o.rot }, (gg) => {
     const hi = lod() >= 1;
-    gg.cyl(r * 1.25, r * 1.4, h * 0.07, hi ? 12 : 8, 0.004, { p: [0, h * 0.035, 0], m: P, v: Var.A, bevelSeg: 1 });
-    const n = o.rings ?? (hi ? 7 : 4);
-    const prof: Array<[number, number, number?]> = [[r * 0.62, h * 0.07, 0]];
-    const y0 = h * 0.09, y1 = h * 0.74;
-    for (let k = 0; k < n; k++) {
-      const t = (k + 0.5) / n;
-      const rr = r * (1 - 0.34 * t);
-      prof.push([rr * 0.82, y0 + (y1 - y0) * (k / n + 0.02), 0], [rr, y0 + (y1 - y0) * (k / n + 0.2), 0], [rr, y0 + (y1 - y0) * (k / n + 0.72 / n), 0], [rr * 0.82, y0 + (y1 - y0) * ((k + 1) / n), 0]);
-    }
-    prof.push([r * 0.3, y1 + 0.005, 0]);
-    gg.lathe(roundProfile(prof, 0, 1), hi ? 12 : 8, { m: M, v: Var.B });
-    gg.cyl(r * 0.5, r * 0.5, h * 0.78, 6, 0, { p: [0, h * 0.42, 0], m: D });
-    gg.torus(r * 0.95, r * 0.28, { p: [0, h * 0.8, 0], radial: hi ? 14 : 8, tube: 5, m: P, v: Var.A, s: [1, 0.7, 1] });
-    gg.cyl(r * 0.06, r * 0.1, h * 0.22, 5, 0, { p: [0, h * 0.93, 0], m: M });
-    if (o.glow !== false) gg.sphere(r * 0.2, { p: [0, h * 1.04, 0], radial: 8, rings: 5, m: E, v: 1 });
+    gg.cyl(r * 1.3, r * 1.45, h * 0.07, hi ? 12 : 8, 0.004, { p: [0, h * 0.035, 0], m: P, v: Var.A, bevelSeg: 1 });
+    gg.cyl(r * 0.8, r * 1.0, h * 0.04, hi ? 12 : 8, 0, { p: [0, h * 0.09, 0], m: M, v: Var.A });
+    // brass-wound tapering core with a glowing winding over it
+    gg.lathe(roundProfile([[r * 0.01, h * 0.1], [r * 0.82, h * 0.1], [r * 0.58, h * 0.78], [r * 0.01, h * 0.78]], 0, 1), hi ? 12 : 8, { m: M, v: Var.B });
+    helix(gg, [0, (h * 0.1 + h * 0.78) / 2, 0], r * 0.87, r * 0.13, o.rings ?? 8, h * 0.66, E, 1, { taper: 0.7, seg: hi ? 8 : 5, radial: 4 });
+    gg.torus(r * 0.98, r * 0.3, { p: [0, h * 0.84, 0], radial: hi ? 16 : 8, tube: 6, m: M, v: Var.A, s: [1, 0.75, 1] });
+    gg.cyl(r * 0.05, r * 0.09, h * 0.2, 5, 0, { p: [0, h * 0.95, 0], m: M });
+    if (o.glow !== false) gg.sphere(r * 0.26, { p: [0, h * 1.06, 0], radial: 8, rings: 5, m: E, v: 1 });
   });
 }
 

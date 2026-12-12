@@ -46,6 +46,15 @@ export function head(part: PartDef<'head'>): BuiltPart {
     gg.rivets([s * (w * 0.46 + 0.06), h * 0.3, d * 0.08], [s * (w * 0.46 + 0.06), h * 0.3, -d * 0.2], [s, 0, 0], 3, 0.008);
     gg.cyl(0.032, 0.032, 0.05, 10, 0.004, { p: [s * (w * 0.46 + 0.08), h * 0.36, -d * 0.1], r: [0, 0, Math.PI / 2], m: M });
   });
+  // monocular night-vision tube on a bracket (left), jaw strap, cheek vents, helmet-net straps
+  g.box([0.05, 0.02, 0.06], { p: [-w * 0.2, h * 0.74, d * 0.52], m: D }, 0.3);
+  g.cyl(0.03, 0.034, 0.1, 12, 0.004, { p: [-w * 0.2, h * 0.76, d * 0.58], r: [Math.PI / 2 - 0.2, 0, 0], m: D, bevelSeg: 1 });
+  g.cyl(0.024, 0.024, 0.012, 12, 0, { p: [-w * 0.2, h * 0.785, d * 0.635], r: [Math.PI / 2 - 0.2, 0, 0], m: E, v: 1 });
+  g.box([w * 0.78, 0.022, 0.01], { p: [0, h * 0.12, d * 0.555], m: D, v: 1 }, 0.1);
+  g.both((gg, s) => {
+    gg.grille(0.06, 0.09, 3, 0.016, { p: [s * (w * 0.5 + 0.0), h * 0.22, d * 0.12], r: [0, s * Math.PI / 2, 0], slatMat: M });
+    gg.box([0.012, h * 0.5, 0.02], { p: [s * w * 0.2, h * 0.8, d * 0.3], r: [0.5, 0, s * -0.1], m: D, v: 1 }, 0.1);
+  });
   // top rail and antenna mast
   g.box([0.026, 0.02, d * 0.64], { p: [0, h * 1.06, -d * 0.04], m: S }, 0.4);
   g.cyl(0.007, 0.01, 0.2, 5, 0, { p: [-w * 0.3, h + 0.1, -d * 0.3], r: [0.1, 0, 0.12], m: M });
