@@ -29,6 +29,9 @@ export interface Livery {
   detailScale?: number;
   /** scale of the global fresnel rim glow (1 = bots; the arena architecture uses a trace so the venue stays dark) */
   rim?: number;
+  /** colour blocking: fraction (0..1) of paint panels swapped to `blockColor` (default: the secondary) */
+  block?: number;
+  blockColor?: number;
 }
 
 export interface Manufacturer {
