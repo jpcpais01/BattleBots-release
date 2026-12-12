@@ -192,13 +192,24 @@ export class Locomotion {
       if (free || this.suppress[i]) {
         // pose owned: keep the foot where the ideal spot is so it re-plants without a corrective step
         if (!f.planted || this.suppress[i] || free) {
-          f.x = ix;
-          f.z = iz;
-          f.yaw = iyaw;
+          // glide to the ideal spot (a foot caught mid-step must not teleport when a kick or a fall takes the leg over)
+          const mD = 10 * dt;
+          const ddx = ix - f.x;
+          const ddz = iz - f.z;
+          const dl = hyp2(ddx, ddz);
+          if (dt <= 0 || dl <= mD) {
+            f.x = ix;
+            f.z = iz;
+          } else {
+            f.x += (ddx / dl) * mD;
+            f.z += (ddz / dl) * mD;
+          }
+          const mY = 14 * dt;
+          f.yaw = dt <= 0 ? iyaw : f.yaw + clamp(angleDiff(f.yaw, iyaw), -mY, mY);
           f.planted = true;
-          f.lift = 0;
-          f.liftN = 0;
-          f.pitch = 0;
+          f.lift = damp(f.lift, 0, 28, dt);
+          f.liftN = damp(f.liftN, 0, 28, dt);
+          f.pitch = damp(f.pitch, 0, 28, dt);
         }
         continue;
       }

@@ -500,7 +500,10 @@ export class Animator {
       const piv = out[CHI.fv[i]];
       if (piv > 0.001 && w < 0.5) yawR += piv * (pYaw - GUARD[CH.pYaw] * m);
       // heel raise of a planted foot: it rolls up onto the toes (the toe contact point stays where it is: the ankle rises and moves forward over it)
-      const hl = free || !f.planted ? 0 : out[CHI.hl[i]] * (1 - w);
+      // (smoothed: a foot that starts a step in the middle of a strike must not drop its heel in one frame)
+      const hlT = free || !f.planted ? 0 : out[CHI.hl[i]] * (1 - w);
+      this.heelS[i] = instant ? hlT : damp(this.heelS[i], hlT, hlT > this.heelS[i] ? 40 : 26, dt);
+      const hl = this.heelS[i];
       if (hl > 0.002) {
         const tl = r.footLen * 0.5;
         const hc = Math.cos(hl);
@@ -727,6 +730,7 @@ export class Animator {
   private readonly handSOk = [false, false];
   private readonly polarDir = [new Vector3(0, 0, 1), new Vector3(0, 0, 1)];
   private readonly polarOk = [false, false];
+  private readonly heelS = [0, 0];
   private readonly footS = [new Vector3(), new Vector3()];
   private readonly footSOk = [false, false];
   /** diagnostics: how often an end-effector target had to be slewed */

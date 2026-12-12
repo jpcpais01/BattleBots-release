@@ -45,7 +45,9 @@ for (const [a, b] of pairs) {
               const foot = f.bot.sockets[k === 0 ? 'foot.L.sole' : 'foot.R.sole'];
               foot.getWorldPosition(V);
               const pf = prevFoot[fi][k];
-              if (pf && V.y < 0.012 && pf.y < 0.012) {
+              const lf = f.anim.loco.feet[f.anim.idxOf(k === 0 ? 'L' : 'R')];
+              // only a foot the locomotion layer holds PLANTED counts (a swinging foot skimming the floor is a step, not a slide)
+              if (pf && V.y < 0.012 && pf.y < 0.012 && lf.planted && f.anim.loco.air < 0.05) {
                 st.groundF++;
                 const sp = Math.hypot(V.x - pf.x, V.z - pf.z) / dt;
                 if (sp > 0.3) st.skateF++;

@@ -6,7 +6,7 @@ export const TUNE = {
   headHpMul: 2.3,
   headDmgMul: 0.85,
   /** the reactor housing is the biggest target on the bot: more HP keeps REACTOR OVERLOAD from being the default ending */
-  chestHpMul: 1.7,
+  chestHpMul: 1.85,
   /** the belly (core) collapses a bit sooner than its size suggests, so CORE COLLAPSE shows up in the ending mix */
   coreHpMul: 0.85,
   /** legs are slimmer than the torso: kicks to the shins hurt more (makes leg KOs reachable) */
@@ -17,7 +17,7 @@ export const TUNE = {
   headQualHits: 2,
   limbQualHits: 2,
   /** limbs come off more readily than the head, so arms / legs KOs can happen */
-  limbDetachMul: 0.8,
+  limbDetachMul: 0.92,
   /** inner apothem of the ring walls (m) */
   ringApothem: 4.9,
   /** 3 rounds of 60 s with a 5 s corner break (DESIGN 7.1c) */

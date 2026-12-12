@@ -507,6 +507,8 @@ export class Fighter {
         // the referee's count: the body stays on the floor until the count lets it up (then the get-up plays)
         this.downT += dt;
         r.holdInput = this.downT < this.getUpAt;
+        // heavy machines are slow to haul themselves up, light ones scramble (the fall itself plays at full speed)
+        r.speed = this.downT < this.getUpAt ? 1 : 1.18 - 0.42 * this.massN;
       }
       const t0 = r.t;
       const fin = r.advance(dt, this.cueSink);
