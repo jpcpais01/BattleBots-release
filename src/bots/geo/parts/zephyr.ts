@@ -234,6 +234,11 @@ export function legs(part: PartDef<'legs'>): BuiltPart {
   fairing(t, thSt, P);
   plate(t, [rT * 1.3, thigh * 0.4, 0.03], 0.012, { p: [0, -thigh * 0.5, rT * 1.18], m: S, v: CF });
   surfBar(t, thSt, 0.35, -thigh * 0.12, -thigh * 0.74, 0.009);
+  // livery dressing (the white shell must not read as bare stock on mixed builds): cyan side lines, carbon thigh sleeve + knee collar
+  surfBar(t, thSt, 0, -thigh * 0.1, -thigh * 0.6, 0.009);
+  surfBar(t, thSt, Math.PI, -thigh * 0.1, -thigh * 0.6, 0.009);
+  t.cyl(rT * 1.12, rT * 1.12, thigh * 0.2, 12, 0.004, { p: [0, -thigh * 0.24, 0], m: S, v: CF });
+  t.cyl(rT * 1.0, rT * 1.0, 0.035, 12, 0.004, { p: [0, -thigh + 0.1, 0], m: S, v: CF });
   // spring strut along the back of the thigh
   coil(t, [0, -thigh * 0.45, -rT * 1.1], 0.026, 0.005, 9, thigh * 0.5, { m: M });
   t.cyl(0.012, 0.012, thigh * 0.6, 6, 0, { p: [0, -thigh * 0.45, -rT * 1.1], m: S });
@@ -246,6 +251,9 @@ export function legs(part: PartDef<'legs'>): BuiltPart {
   fairing(s, shSt, P);
   plate(s, [rS * 1.1, shin * 0.5, 0.028], 0.01, { p: [0, -shin * 0.42, rS * 1.12], m: S, v: CF });
   surfBar(s, shSt, 0.3, -shin * 0.14, -shin * 0.66, 0.009);
+  surfBar(s, shSt, 0, -shin * 0.12, -shin * 0.6, 0.009);
+  surfBar(s, shSt, Math.PI, -shin * 0.12, -shin * 0.6, 0.009);
+  s.cyl(rS * 1.02, rS * 1.02, shin * 0.22, 12, 0.004, { p: [0, -shin * 0.8, 0], m: S, v: CF });
   // rear knee boosters: twin pods on the back of the calf pointing down/back (Rocket Knee)
   s.both((gg, sd) => {
     gg.cyl(rS * 0.62, rS * 0.62, shin * 0.3, 12, 0.006, { p: [sd * rS * 0.85, -shin * 0.18, -rS * 1.15], m: S, v: CF });
