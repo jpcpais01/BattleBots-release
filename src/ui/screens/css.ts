@@ -314,6 +314,7 @@ i.coin,.ic.coin.fly{flex:0 0 auto}
 .setrow.stack .seg button{font-size:var(--t-s);padding:0 calc(var(--u)*1.5);flex:1 1 auto}
 .setrow{display:flex;justify-content:space-between;align-items:center;gap:calc(var(--u)*3);min-height:var(--tap)}
 .setrow>:last-child{flex:0 0 46%}
+.setrow>.toggle:last-child{flex:0 0 var(--tw)}
 .setrow.stack{flex-direction:column;align-items:stretch;gap:calc(var(--u)*1.8);padding-bottom:calc(var(--u)*1)}
 .setrow.stack>:last-child{flex:0 0 auto}
 .sl-wrap{display:flex;align-items:center;gap:calc(var(--u)*2.5);min-width:0}

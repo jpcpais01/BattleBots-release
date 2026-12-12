@@ -198,7 +198,7 @@ export class FightHud {
     const card = (i: number): string => {
       const m = MANUFACTURERS[makers[i]];
       const st = extra.styles ? STYLES[extra.styles[i]]?.name : '';
-      return `<div class="bb-card ${i === 0 ? 'l' : 'r'}" style="--ac:${hex(m.accent)}"><small>${i === 0 ? 'You' : 'Challenger'}</small><b>${escapeHtml(names[i])}</b><i>${m.name}${st ? `<em>/</em>${st}` : ''}</i></div>`;
+      return `<div class="bb-card ${i === 0 ? 'l' : 'r'}" style="--ac:${hex(m.accent)}"><small>${i === 0 ? 'Your bot' : 'Challenger'}</small><b>${escapeHtml(names[i])}</b><i>${m.name}${st ? `<em>/</em>${st}` : ''}</i></div>`;
     };
     this.vsEl.innerHTML = `${extra.label ? `<div class="bb-vs-lab">${escapeHtml(extra.label)}</div>` : ''}<div class="bb-vs-row">${card(0)}<div class="bb-vstxt">VS</div>${card(1)}</div>`;
     this.vsEl.classList.remove('out');

@@ -151,11 +151,11 @@ html.fx .panel.glass{background:linear-gradient(180deg,rgba(27,33,45,.8),rgba(14
 .slider .rail i{position:absolute;left:0;top:0;bottom:0;background:linear-gradient(90deg,var(--brand2),var(--brand));border-radius:99px}
 .slider .knob{position:absolute;top:50%;width:calc(var(--u)*5.6);height:calc(var(--u)*5.6);min-width:22px;min-height:22px;background:#fff;border-radius:50%;transform:translate(-50%,-50%);box-shadow:0 1px 3px rgba(0,0,0,.6);transition:transform .12s}
 .slider:active .knob{transform:translate(-50%,-50%) scale(1.15)}
-.toggle{position:relative;width:calc(var(--u)*16);min-width:58px;height:var(--tap);border:0;background:none;cursor:pointer;padding:0}
+.toggle{--tw:max(58px,calc(var(--u)*16));--kw:max(26px,calc(var(--u)*6.4));position:relative;width:var(--tw);height:var(--tap);border:0;background:none;cursor:pointer;padding:0}
 .toggle::before{content:"";position:absolute;left:0;right:0;top:50%;height:calc(var(--u)*8.4);min-height:32px;transform:translateY(-50%);background:rgba(255,255,255,.14);border-radius:99px;transition:background .2s}
-.toggle i{position:absolute;top:50%;left:calc(var(--u)*1);width:calc(var(--u)*6.4);min-width:26px;height:calc(var(--u)*6.4);min-height:26px;transform:translateY(-50%);background:#fff;border-radius:50%;box-shadow:0 1px 3px rgba(0,0,0,.5);transition:left .25s var(--ease)}
+.toggle i{position:absolute;top:50%;left:var(--u);width:var(--kw);height:var(--kw);transform:translateY(-50%);background:#fff;border-radius:50%;box-shadow:0 1px 3px rgba(0,0,0,.5);transition:transform .25s var(--ease)}
 .toggle.on::before{background:var(--brand)}
-.toggle.on i{left:calc(100% - max(26px,calc(var(--u)*6.4)) - var(--u)*1);background:#fff}
+.toggle.on i{transform:translate(calc(var(--tw) - var(--kw) - var(--u)*2),-50%)}
 
 /* ---------- toast / modal ---------- */
 .toasts{position:absolute;left:0;right:0;top:calc(var(--safe-t) + var(--pad-y) + var(--tap) + var(--u)*2);display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none;z-index:70}
@@ -178,6 +178,7 @@ html.fx .panel.glass{background:linear-gradient(180deg,rgba(27,33,45,.8),rgba(14
 .wipe .a{background:var(--wc,#ffb020)}
 .wipe .b{background:#07090e}
 .wipe .m{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;opacity:0}
-.wipe .m svg{width:calc(var(--u)*20);height:calc(var(--u)*20)}
+.wipe .m svg{width:calc(var(--u)*20);height:calc(var(--u)*20);animation:wipePulse 1.2s ease-in-out infinite}
+@keyframes wipePulse{50%{transform:scale(1.06)}}
 .fps{position:absolute;right:calc(var(--safe-r) + 6px);bottom:calc(var(--safe-b) + 4px);font:600 11px var(--f-num);color:#9fffc7;background:rgba(0,0,0,.55);padding:2px 6px;pointer-events:none;z-index:90}
 `;

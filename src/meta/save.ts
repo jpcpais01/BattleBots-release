@@ -138,7 +138,7 @@ export function freshSave(): SaveData {
   const scrap = buildFromMaker('scrapyard');
   return {
     version: SAVE_VERSION,
-    playerName: 'YOU',
+    playerName: 'ROOKIE',
     credits: 1000,
     owned: Object.values(scrap),
     build: { ...scrap },

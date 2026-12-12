@@ -95,7 +95,7 @@ export class VsScreen extends BaseScreen {
     this.root.append(
       h('div', { class: 'vs-top pass' },
         button('Back', { iconOnly: true, icon: 'back', snd: 'back', cls: 'back st l', onClick: () => app.back() }),
-        plate('l', game.d.playerName, dominantMaker(game.build), h('span', { class: 'tx3 vp-you' }, 'You'), mMe.tagline),
+        plate('l', game.d.playerName, dominantMaker(game.build), h('span', { class: 'tx3 vp-you' }, 'Your bot'), mMe.tagline),
         h('div', { class: 'vs-cup st d', 'data-i': 0 }, h('small', null, cup.city), h('b', null, cup.name), h('span', { class: 'fn' }, `Fight ${idx + 1} of ${cup.fights.length}`)),
         plate('r', opp.name, dominantMaker(opp.build), pips(opp.difficulty), `“${opp.quirk}”`, opp.build)),
       h('div', { class: 'vs-mid pass' }, h('div', { class: 'vs-big st z', 'data-i': 3 }, 'VS')),

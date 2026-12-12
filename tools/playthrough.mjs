@@ -31,7 +31,7 @@ await shot('01_title');
 console.log('title', await screen());
 await page.mouse.click(W / 2, H / 2);
 await waitScreen('home'); await shot('02_home');
-await click('.mbtn', 'PLAY');
+await click('.navbtn', 'WORLD TOUR');
 await waitScreen('map'); await shot('03_map');
 await click('.btn', 'ENTER CUP');
 await waitScreen('cup'); await shot('04_cup');
