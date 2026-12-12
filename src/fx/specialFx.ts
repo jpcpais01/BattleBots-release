@@ -971,12 +971,18 @@ export class SpecialFx {
           if (this.rnd() < dt * 14 * rate) this.smoke(_b.x, _b.y + 0.1, _b.z, 1, 0.22, 0.16, 0.9);
         }
         if (t > cm.actStart - 0.04 && t < cm.actEnd + 0.1 && this.sock(f, `foot.${this.legSide(f)}.sole`, _a)) {
-          // the flame jet: roaring fire, a hot white-yellow core, embers sprayed along it, black smoke behind and a scorch on the floor
-          const n = acc(150);
-          this.flames(_a.x, _a.y, _a.z, fx, 0.15, fz, n, 6.2, 0.55, 0.3, false, 0.42);
-          if (this.rnd() < dt * 30 * rate) this.smoke(_a.x + fx * 0.8, _a.y + 0.2, _a.z + fz * 0.8, 1, 0.3, 0.2, 0.8);
-          this.glow(_a.x + fx * 0.3, _a.y, _a.z + fz * 0.3, 0.38, 1.9, 0.7, 0.18, 0.1);
-          this.glow(_a.x + fx * 0.1, _a.y, _a.z + fz * 0.1, 0.18, 2.4, 1.8, 0.9, 0.08);
+          // the flame jet: a cone of stretched, eroded tongues (orange at the foot -> deep red mid-way) that trails off into dark smoke wisps
+          this.flames(_a.x, _a.y, _a.z, fx, 0.12, fz, acc(130), 6.6, 0.8, 0.62, false, 0.5);
+          const wn = acc(34);
+          for (let q = 0; q < wn; q++) {
+            const sp = this.rr(4.2, 6.2);
+            this.P.emit(
+              _a.x + fx * 0.5, _a.y + this.rr(-0.05, 0.1), _a.z + fz * 0.5, fx * sp + this.rr(-0.6, 0.6), this.rr(0.2, 0.9), fz * sp + this.rr(-0.6, 0.6),
+              this.rr(0.55, 0.95), 0.22, 0.6, 0.55, 0.13, 0.04, 0.75, 0.06, 0.05, 0.045, 0.5,
+              -0.5, 1.3, 0, 2.6, TILE.wisp, 0,
+            );
+          }
+          this.glow(_a.x + fx * 0.25, _a.y, _a.z + fz * 0.25, 0.4, 1.7, 0.55, 0.1, 0.1);
           const ne = acc(30);
           if (ne > 0) this.embers(_a.x + fx * 0.6, _a.y, _a.z + fz * 0.6, ne, 1.4, 1.0);
           if (this.rnd() < dt * 8 * rate) this.P.scuff(_a.x + fx * this.rr(0.6, 1.6), _a.z + fz * this.rr(0.6, 1.6), 0.3, this.rr(0, 6.28), 0, 2.2, 0.8, 0.2);
