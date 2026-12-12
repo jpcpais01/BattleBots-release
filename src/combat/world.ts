@@ -496,8 +496,8 @@ export class World {
       }
     }
     const n = hyp2(px, pz);
-    if (n < 1e-4 || worst < 0.02) return;
-    const step = Math.min(worst * 0.5, 0.045);
+    if (n < 1e-4 || worst < 0.01) return;
+    const step = Math.min(worst * 0.6, 0.06);
     o.x += (px / n) * step;
     o.z += (pz / n) * step;
   }
@@ -766,11 +766,11 @@ export class World {
       // the guard is driven back into the face and the hips give: both forearms and the pelvis rock back on their springs
       d.anim.react.kick(RS.a0X + 2, -1.1 * h.force);
       d.anim.react.kick(RS.a0X + 5, -1.1 * h.force);
-      d.anim.react.kick(RS.pvZ, -0.9 * h.force);
-      d.anim.react.kick(RS.chP, -1.4 * h.force);
+      d.anim.react.kick(RS.pvZ, -0.5 * h.force);
+      d.anim.react.kick(RS.chP, -0.7 * h.force);
       const kbm = Math.sqrt(clamp(a.mass / d.mass, 0.6, 1.6));
       // a guard soaks the blow in the arms and the torso: a short shove (a step's worth), not a slide across the ring
-      const bk = Math.min(1.1, h.kb * 0.24 * kbm);
+      const bk = Math.min(0.7, h.kb * 0.16 * kbm);
       d.kbx += dx * bk;
       d.kbz += dz * bk;
       d.noteHit();
@@ -969,6 +969,17 @@ export class World {
     const sy = Math.sin(d.yaw);
     const cy = Math.cos(d.yaw);
     d.anim.react.hit(hp, dx * cy - dz * sy, ev.dy * 0.4, dx * sy + dz * cy, force * 0.7, 0, rng.range(-0.3, 0.3));
+    if (slam) {
+      // the body slaps the canvas: the arms flop out and bounce, the head snaps, the chest and hips rebound off the floor
+      const rs = d.anim.react;
+      rs.kick(RS.a0X, rng.range(1.5, 3.0));
+      rs.kick(RS.a1X, -rng.range(1.5, 3.0));
+      rs.kick(RS.a0Y, rng.range(1.5, 3.2));
+      rs.kick(RS.a1Y, rng.range(1.5, 3.2));
+      rs.kick(RS.hdP, -4.5 * force);
+      rs.kick(RS.chP, -2.5 * force);
+      rs.kick(RS.drop, -2.0 * force);
+    }
     d.bot.hitPart(slotOf(part).slot, slotOf(part).side, clamp(0.3 + force * 0.5, 0.3, 1), tmpPoint(ev));
     d.setLastHit(dx, dz);
     this.sink.damaged?.(d, part, d.partFrac(part));

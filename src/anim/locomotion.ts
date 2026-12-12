@@ -84,7 +84,7 @@ export class Locomotion {
   private fidgetT = 0.8;
   private fidgetSeed = 12345;
   /** the other bot's feet (world x,z pairs): a landing spot is never chosen on top of them */
-  readonly avoid = new Float32Array(4);
+  readonly avoid = new Float32Array(12);
   avoidN = 0;
   avoidR = 0.3;
   private readonly _ip = { x: 0, z: 0 };

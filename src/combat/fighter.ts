@@ -896,6 +896,20 @@ export class Fighter {
         const ph = this.idx * 2.1;
         fwd += 0.28 * w * Math.sin(this.t * 3.7 + ph) + 0.12 * w * Math.sin(this.t * 1.3 + ph * 1.7);
         side += 0.22 * w * Math.sin(this.t * 2.1 + ph * 0.6);
+        // shuffle: every 0.45-0.8 s a quick step-and-drag (in, out or to the side) that actually moves the feet, as a boxer resets range
+        this.shufT -= 1 / 60;
+        if (this.shufT <= 0) {
+          this.shufT = 0.45 + 0.35 * this.rng.next();
+          const r = this.rng.next();
+          this.shufF = r < 0.35 ? 0.85 : r < 0.6 ? -0.8 : 0;
+          this.shufS = r >= 0.6 ? (this.rng.chance(0.5) ? 0.85 : -0.85) : 0.25 * this.rng.sign();
+          this.shufOn = 0.17;
+        }
+        if (this.shufOn > 0) {
+          this.shufOn -= 1 / 60;
+          fwd += this.shufF * w;
+          side += this.shufS * w;
+        }
       }
     }
     if (this.state === 'move' && r.cm) speedMul = r.cm.def.moveMul ?? (r.cm.def.kind === 'strike' || r.cm.def.kind === 'special' ? 0.12 : r.cm.def.kind === 'taunt' || r.cm.def.kind === 'victory' ? 0 : 0.1);
@@ -1037,6 +1051,10 @@ export class Fighter {
 
   private downLifeT = 0.4;
   private triedRise = false;
+  private shufT = 0.5;
+  private shufOn = 0;
+  private shufF = 0;
+  private shufS = 0;
   private paceSet = false;
   private paceX = 0;
   private paceZ = 0;
@@ -1290,6 +1308,16 @@ export class Fighter {
         lo.avoidN++;
       }
       lo.avoidR = (this.footW + opp.footW) * 0.75 + 0.06;
+    } else {
+      // a body on the floor: never plant a foot on it (head, chest, hips and both legs are keep-out discs)
+      for (const h of opp.hurt) {
+        if (!h.alive || lo.avoidN >= 6) continue;
+        if (h.part !== 'head' && h.part !== 'chest' && h.part !== 'core' && h.part !== 'legL' && h.part !== 'legR') continue;
+        lo.avoid[lo.avoidN * 2] = (h.ax + h.bx) * 0.5;
+        lo.avoid[lo.avoidN * 2 + 1] = (h.az + h.bz) * 0.5;
+        lo.avoidN++;
+      }
+      lo.avoidR = 0.42 + this.footW * 0.5;
     }
     // on the floor during the count the body is alive: heavy breathing, a leg that slides and draws up, an arm that paws at the canvas,
     // the head lifting to look for the referee, more often as the count runs (a bot that will be counted out stirs less)

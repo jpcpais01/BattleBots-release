@@ -573,7 +573,7 @@ export class GrappleSystem {
     const nl = hyp2(px, pz);
     if (nl > 0.005) {
       // the summed push overshoots when several capsule pairs share one overlap: move by the deepest one, in the summed direction
-      const step = Math.min(worst * 0.6, 0.05);
+      const step = Math.min(worst * 0.7, 0.08);
       g.sepX += (px / nl) * step;
       g.sepZ += (pz / nl) * step;
       const sl = hyp2(g.sepX, g.sepZ);
