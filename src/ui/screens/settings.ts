@@ -4,6 +4,9 @@ import { iconEl, type IconName } from '../icons';
 import { BaseScreen, type Params } from '../screen';
 import type { QualityPref, ResolutionPref } from '../../meta/save';
 import { sfx } from '../../combat/sfxEvents';
+import { RESOLUTION_MODES } from '../../render/quality';
+
+const tierName = (t: string): string => (t === 'med' ? 'Medium' : t === 'low' ? 'Low' : 'High');
 
 export class SettingsScreen extends BaseScreen {
   readonly id = 'settings' as const;
@@ -24,8 +27,22 @@ export class SettingsScreen extends BaseScreen {
         h('div', { class: 'sl-wrap' }, iconEl(ic), h('div', { class: 'col', style: 'gap:2px;min-width:0' }, h('span', { class: 'sl' }, label), note ? h('small', null, note) : null)), ctl);
     const sl = (key: 'master' | 'music' | 'sfx', ic: IconName, label: string): HTMLElement =>
       row(ic, label, slider(s[key], (v) => { s[key] = v; app.applySettings(); }, () => { commit(); sfx('sfx:ui', { kind: 'pop' }); }));
-    const resolution = row('monitor', 'Resolution', segmented<ResolutionPref>([['auto', 'Auto'], ['performance', 'Performance'], ['balanced', 'Balanced'], ['sharp', 'Sharp']], s.resolution ?? 'auto', (v) => { s.resolution = v; commit(); app.applySettings(); }), 'Sharper looks better and uses more battery', true);
-    const quality = row('gauge', 'Quality', segmented<QualityPref>([['auto', 'Auto'], ['low', 'Low'], ['med', 'Medium'], ['high', 'High']], s.quality, (v) => { s.quality = v; commit(); app.applySettings(); }), `Effects and shadows · detected ${app.gl.detection.tier}`, true);
+    const resNote = (): string => {
+      const r = app.gl.getResolutionInfo();
+      const hint = RESOLUTION_MODES.find((m) => m.id === (s.resolution ?? 'auto'))?.hint ?? '';
+      return `${hint} · ${r.renderWidth}×${r.renderHeight}`;
+    };
+    const resolution = row('monitor', 'Resolution', segmented<ResolutionPref>(RESOLUTION_MODES.map((m) => [m.id, m.id === 'auto' ? 'Auto' : m.id === 'performance' ? 'Performance' : m.id === 'balanced' ? 'Balanced' : 'Sharp'] as [ResolutionPref, string]), s.resolution ?? 'auto', (v) => {
+      s.resolution = v; commit(); app.applySettings();
+      const n = resolution.querySelector('small');
+      if (n) n.textContent = resNote();
+    }), resNote(), true);
+    const qNote = (): string => s.quality === 'auto' ? `Effects and shadows · Auto chose ${tierName(app.gl.detection.tier)}` : 'Effects and shadows';
+    const quality = row('gauge', 'Quality', segmented<QualityPref>([['auto', 'Auto'], ['low', 'Low'], ['med', 'Medium'], ['high', 'High']], s.quality, (v) => {
+      s.quality = v; commit(); app.applySettings();
+      const n = quality.querySelector('small');
+      if (n) n.textContent = qNote();
+    }), qNote(), true);
     const left = h('div', { class: 'panel set-col st r', 'data-i': 2 },
       h('div', { class: 'sec-h' }, h('b', null, 'GRAPHICS')),
       resolution, quality,

@@ -123,14 +123,22 @@ export class MapScreen extends BaseScreen {
     );
   }
 
+  /** bottom edge of the header row; pins never draw into it (they would sit on top of the chips) */
+  private band = 0;
+
   override tick(): void {
     const rect = this.root.getBoundingClientRect();
+    if (!this.band) {
+      const top = this.root.querySelector<HTMLElement>('.top');
+      if (top && top.offsetHeight) this.band = top.offsetTop + top.offsetHeight + 6;
+    }
     for (const c of CUPS) {
       const el = this.pins.get(c.id)!;
       const p = this.globe.project(c.id);
+      const ok = p.visible && p.y - rect.top > this.band;
       el.style.transform = `translate(${(p.x - rect.left).toFixed(1)}px,${(p.y - rect.top).toFixed(1)}px) translate(-50%,-50%)`;
-      el.style.opacity = p.visible ? '1' : '0';
-      el.style.pointerEvents = p.visible ? 'auto' : 'none';
+      el.style.opacity = ok ? '1' : '0';
+      el.style.pointerEvents = ok ? 'auto' : 'none';
       el.classList.toggle('sel', c.id === this.sel.id);
     }
   }
