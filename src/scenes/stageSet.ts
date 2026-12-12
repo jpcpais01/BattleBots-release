@@ -56,7 +56,7 @@ void main(){
   col += uAccent * 0.05 * exp(-y * 0.9);
   col *= mix(1.0, 0.35, smoothstep(3.5, 8.0, y));
   col *= 0.8 + 0.2 * smoothstep(0.0, 0.7, y);
-  col += (h21(gl_FragCoord.xy) - 0.5) * 0.008;
+  col += (h21(gl_FragCoord.xy) - 0.5) * 0.0012;
   gl_FragColor = vec4(col, 1.0);
 }`;
 

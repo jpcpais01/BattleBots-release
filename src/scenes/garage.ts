@@ -50,7 +50,7 @@ void main(){
   c += cGlowB * pow(max(dot(vDir, d2), 0.0), 9.0) * 1.1;
   // horizon haze band (matches the far floor colour)
   c += cHaze * exp(-pow(y * 5.5, 2.0));
-  c += (h21(gl_FragCoord.xy) - 0.5) * 0.010;
+  c += (h21(gl_FragCoord.xy) - 0.5) * 0.0015;
   gl_FragColor = vec4(c, 1.0);
 }`;
 
@@ -93,7 +93,7 @@ void main(){
   base += uAccent * 0.085 * back * (0.55 + 0.45 * sin(vP.x * 0.55)) + vec3(0.03, 0.045, 0.07) * back;
   vec3 col = base + rc * (0.8 * fade * fres);
   col = mix(col, uFar, smoothstep(4.5, 15.0, r));
-  col += (h21(gl_FragCoord.xy) - 0.5) * 0.01;
+  col += (h21(gl_FragCoord.xy) - 0.5) * 0.0015;
   gl_FragColor = vec4(col, 1.0);
 }`;
 
