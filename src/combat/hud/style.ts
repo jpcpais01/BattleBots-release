@@ -220,8 +220,8 @@ export const HUD_CSS = /* css */ `
 .bb-rc .row b.w{color:#fff}
 .bb-rc .row b+span+b{text-align:left}
 .bb-rc .row span{font:700 max(8.5px,calc(var(--u)*2.6))/1 var(--f-ui);letter-spacing:.12em;text-align:center;text-transform:uppercase;color:var(--tx3);white-space:nowrap}
-.bb-rc .row.head{padding-top:0;padding-bottom:calc(var(--u)*1.6)}
-.bb-rc .row.head b{font:800 italic calc(var(--u)*4.2)/1 var(--f-disp);text-transform:uppercase;letter-spacing:.03em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--a)}
+.bb-rc .row.head{padding-top:0;padding-bottom:calc(var(--u)*1.6);align-items:end}
+.bb-rc .row.head b{font:800 italic calc(var(--u)*4)/1.05 var(--f-disp);text-transform:uppercase;letter-spacing:.02em;white-space:normal;overflow-wrap:anywhere;color:var(--a)}
 .bb-rc .row.head b+span+b{color:var(--b)}
 .bb-rc .row.head em{font:800 max(8.5px,calc(var(--u)*2.6))/1 var(--f-ui);font-style:normal;letter-spacing:.14em;padding:calc(var(--u)*.7) calc(var(--u)*1.4);margin:0 calc(var(--u)*1.6);border-radius:2px;background:var(--brand);color:var(--ink);vertical-align:middle}
 .bb-rc .row .sp{position:absolute;left:0;right:0;bottom:calc(var(--u)*.7);height:calc(var(--u)*.7);display:flex;gap:calc(var(--u)*.6)}

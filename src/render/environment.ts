@@ -158,6 +158,10 @@ export function studioEnvConfig(rim = 0x4fd2ff): EnvConfig {
       { pos: [-6, 3, -4], size: [1.2, 6], color: 0xff8a4a, intensity: 6 }, // warm kicker
       { pos: [0, 8, 0], size: [5, 5], color: 0xdce8ff, intensity: 2.5 },
       { pos: [5, 1.5, 5], size: [4, 3], color: 0x8ab4ff, intensity: 1.8 },
+      // photo-studio strip boxes: tall vertical strips either side and a long overhead strip give the clear-coat paint crisp window highlights
+      { pos: [4.6, 2.6, 4.2], size: [0.8, 6], color: 0xffffff, intensity: 11 },
+      { pos: [-6.2, 2.2, 0.8], size: [0.8, 6], color: 0xe4eeff, intensity: 8 },
+      { pos: [0, 6.5, -2.5], size: [9, 0.7], color: 0xfff6ea, intensity: 9 },
     ],
   };
 }

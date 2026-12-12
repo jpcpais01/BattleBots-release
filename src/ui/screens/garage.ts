@@ -216,7 +216,7 @@ export class GarageUiScreen extends BaseScreen {
           h('div', { class: 'pc-main' },
             h('div', { class: 'pc-name ellip' }, p.name, game.isFresh(p.id) ? h('span', { class: 'tag good', style: 'margin-left:.6em;height:calc(var(--u)*4.4)' }, 'NEW') : null),
             h('div', { class: 'pc-sub' }, h('span', { class: 'mkn' }, m.name), stars(p.tier)),
-            sp ? h('div', { class: 'pc-sp' }, iconEl(sp.icon), h('b', null, sp.name), h('span', { class: 'ellip' }, sp.desc)) : null),
+            sp ? h('div', { class: 'pc-sp' }, iconEl(sp.icon), h('b', null, sp.name), h('span', { class: 'ellip' }, sp.short)) : null),
           h('div', { class: 'pc-end' }, state, sel ? null : (dl[0] ?? null))),
         sel ? h('div', { class: 'pc-more' },
           sp

@@ -20,7 +20,7 @@ The game saves to `localStorage` (Capacitor Preferences on Android). `?reset=1` 
 
 Fights are spectator matches: you build the bot, then your bot and the opponent fight on their own (AI against AI), shown like a televised prize fight. There are no fight controls for the player.
 
-- Before the fight, the VS screen has a **Fighting Style** picker (Balanced, Aggressor, Counter-puncher, Out-boxer, Brawler, Limb Hunter). It is saved per player and steers how your bot fights; every cup opponent has a style of its own.
+- There is no pre-fight style choice. The VS screen is a **tale of the tape**: both bots with maker, key stats and the specials of their fists and legs. During the fight you can shout **coach yells** (Attack, Defend, Head, Body, Arms, Legs, Special) from the corner panel; they nudge the AI for a few seconds without taking control.
 - During the fight: **1x / 2x** speed, **SKIP** (fast-forwards to the result), and **Pause** (`P` or `Esc`). Keyboard shortcuts: `F` cycles speed, `S` skips.
 - A fight is 3 rounds of 60 s with a 5 s corner break (stat card plus a replay of the round's best moment). A KO ends it at once, otherwise the judges decide on damage.
 
