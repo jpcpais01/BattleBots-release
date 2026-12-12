@@ -147,7 +147,7 @@ void main(){
   float ta = tx.a;
   // noise erosion: the sprite's own noise is eaten away as it ages, so smoke and fire dissolve in ragged tatters instead of fading as a ball
   if (vEr > 1.5) ta = pow(ta, 0.6); // fill the baked interior holes: plumes are dense bodies, only the rim is ragged
-  if (vEr > 0.5) { float e = vK * 0.7; ta = smoothstep(e, e + (vEr > 1.5 ? 0.3 : 0.2), ta) * ta; }
+  if (vEr > 0.5) { float e = vK * 0.7; ta = smoothstep(e, e + (vEr > 1.5 ? 0.45 : 0.2), ta) * ta; }
   float a = ta * vCol.a;
   if (a < 0.004) discard;
   vec3 c = tx.rgb * vCol.rgb;
@@ -216,7 +216,7 @@ function paintCell(g: CanvasRenderingContext2D, S: number, ox: number, oy: numbe
 }
 
 /** a billowing puff with a ragged, domain-warped silhouette: feathery edge, interior holes and baked top-lit shading */
-function smokeFn(sd: number, ax: number, ay: number, fill: number, freq: number): (u: number, v: number) => [number, number] {
+function smokeFn(sd: number, ax: number, ay: number, fill: number, freq: number, cap = 1): (u: number, v: number) => [number, number] {
   return (u, v) => {
     const wx = fbm(u * 1.5 + sd, v * 1.5, sd, 3) - 0.5, wy = fbm(u * 1.5, v * 1.5 + sd * 2, sd + 5, 3) - 0.5;
     const n = fbm(u * freq + wx * 1.6 + sd, v * freq + wy * 1.6, sd + 9, 5);
@@ -225,7 +225,8 @@ function smokeFn(sd: number, ax: number, ay: number, fill: number, freq: number)
     const al = sstep(0.05, 0.75, body * (0.3 + fill * n));
     const lit = sstep(0.28, 0.72, fbm(u * freq * 0.8 + 3.1, v * freq * 0.8 - sd, sd + 21, 3));
     // deep creases between the billows (0.3) up to lit crowns (1.0), a little lighter toward the top
-    return [(0.3 + 0.7 * lit) * (0.8 + 0.2 * al) + 0.12 * v, Math.min(1, al * 1.25)];
+    // `cap` scales the baked brightness (night-fight smoke tiles stay <= 0.35 linear so a plume never reads as a pale wall)
+    return [Math.min(1, (0.3 + 0.7 * lit) * (0.8 + 0.2 * al) + 0.12 * v) * cap, Math.min(1, al * 1.25)];
   };
 }
 /** a tongue along +x (root at the left, tip at the right) with a wavering centre line and eroded edge: flame / smoke streamer */
@@ -285,8 +286,8 @@ function buildAtlas(): CanvasTexture {
   // dot
   cell(1, (x, y) => radial(x, y, S / 2, [[0, 'rgba(255,255,255,1)'], [0.55, 'rgba(255,255,255,0.97)'], [0.85, 'rgba(255,255,255,0.3)'], [1, 'rgba(255,255,255,0)']]));
   // smoke puff A and B (different shapes so a plume does not repeat), steam wisp
-  paintCell(g, S, 2 * S, 0, smokeFn(2.1, 1.0, 1.05, 1.35, 2.6));
-  paintCell(g, S, 2 * S, 2 * S, smokeFn(7.7, 0.95, 1.0, 1.3, 3.0));
+  paintCell(g, S, 2 * S, 0, smokeFn(2.1, 1.0, 1.05, 1.35, 2.6, 0.35));
+  paintCell(g, S, 2 * S, 2 * S, smokeFn(7.7, 0.95, 1.0, 1.3, 3.0, 0.35));
   paintCell(g, S, 3 * S, 2 * S, smokeFn(4.4, 0.8, 1.0, 1.05, 3.6));
   paintCell(g, S, 0 * S, 2 * S, flameFn(3.3));
   paintCell(g, S, 1 * S, 2 * S, smokeFn(9.2, 1.15, 1.5, 1.1, 3.0));
@@ -718,12 +719,15 @@ export class Particles {
   }
 
   /**
-   * smoke plumes: a few big, long-lived, dark-cored sprites (the shader erodes their rim, stretches them with their rise and fades the ones
-   * that crowd the lens) instead of many small puffs; `n` is the old puff count, about half as many plumes are born
+   * smoke plumes: a few very big, sparse, dark, long-lived sprites (the shader erodes their rim, stretches them with their rise and fades the
+   * ones that crowd the lens). Callers still pass the legacy puff size / count / darkness: size is scaled up x2.3 (0.35 -> 0.8 m), the count
+   * is x0.7 (0.28 of n) so overdraw stays roughly flat on the dark, thin sprites, and `dark` is scaled to 0.44 (0.18 -> 0.08)
    */
   smoke(x: number, y: number, z: number, n: number, size = 0.35, life = 1.2, rise = 0.9, dark = 0.18, vx = 0, vz = 0): void {
-    const m = n * 0.4 * (this.kd < 0.7 ? 0.8 : 1);
+    const m = n * 0.4 * 0.7 * (this.kd < 0.7 ? 0.8 : 1);
     const cnt = Math.floor(m) + (this.rnd() < m - Math.floor(m) ? 1 : 0);
+    size *= 2.3;
+    dark *= 0.44;
     for (let i = 0; i < cnt; i++) {
       // freshly vented smoke is a touch warm and charcoal; it cools to soot grey while it climbs and thins out
       const b = dark * this.rr(0.5, 0.7) + 0.02;
@@ -781,10 +785,10 @@ export class Particles {
       this.emit(x, y, z, Math.cos(a) * s * (1 - e * 0.3), e * s * 0.9 + 1.2, Math.sin(a) * s * (1 - e * 0.3), this.rr(0.5, 1.1), 0.8 * scale, 1.9 * scale, 2.6, 1.5, 0.5, 0.95, 0.6, 0.12, 0.04, 0, -0.5, 2.4, this.rr(-2, 2), 0, TILE.flame, 1);
     }
     // smoke kept light (about 40% fewer, thinner, shorter-lived puffs) so the wreck and the winner read through the blast after ~0.3 s
-    for (let i = 0, nn = Math.round(8 * kd); i < nn; i++) {
+    for (let i = 0, nn = Math.round(4 * kd); i < nn; i++) {
       const a = this.rr(0, 6.283);
       const s = this.rr(0.6, 2.4) * scale;
-      this.emit(x, y, z, Math.cos(a) * s, this.rr(0.6, 2.6) * scale, Math.sin(a) * s, this.rr(0.6, 1.1), 0.6 * scale, 1.9 * scale, 0.2, 0.15, 0.12, 0.45, 0.1, 0.1, 0.1, 0, -0.9, 1.4, this.rr(-0.8, 0.8), 0, this.rnd() < 0.5 ? TILE.smoke : TILE.smoke2, 0);
+      this.emit(x, y, z, Math.cos(a) * s, this.rr(0.6, 2.6) * scale, Math.sin(a) * s, this.rr(0.6, 1.1), 1.0 * scale, 3.0 * scale, 0.09, 0.07, 0.06, 0.45, 0.05, 0.05, 0.05, 0, -0.9, 1.4, this.rr(-0.8, 0.8), 0, this.rnd() < 0.5 ? TILE.smoke : TILE.smoke2, 0);
     }
     this.sparks(x, y, z, 0, 0.5, 0, 36, 7 * scale, 1.9, 1.0, 0.4);
     this.chips(x, y, z, 14, 5.5 * scale);
