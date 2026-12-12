@@ -148,6 +148,13 @@ varying vec3 vN1;
 varying vec3 vN2;
 
 float bbHash( float n ) { return fract( sin( n ) * 43758.5453123 ); }
+float bbVN( vec2 p ) {
+  vec2 i = floor( p ); vec2 f = fract( p );
+  f = f * f * ( 3.0 - 2.0 * f );
+  float a = bbHash( i.x + i.y * 57.0 ), b = bbHash( i.x + 1.0 + i.y * 57.0 );
+  float c = bbHash( i.x + ( i.y + 1.0 ) * 57.0 ), d = bbHash( i.x + 1.0 + ( i.y + 1.0 ) * 57.0 );
+  return mix( mix( a, b, f.x ), mix( c, d, f.x ), f.y );
+}
 
 // dominant-axis box mapping; returns uv, selects plane by object-space normal
 vec2 bbBoxUV( vec3 p, vec3 n ) {
@@ -350,12 +357,50 @@ if ( dmg > 0.001 || uHitCount > 0.5 ) {
       bumpH -= crack * 0.7;
     }
   }
+  // ---- torn plating: ragged breaches near the hits (and on wrecked parts) with a bright torn rim and exposed internals:
+  // dark cavity, PCB traces, glowing nodes that arc, wire bundles
+  if ( bbI <= 3 && dmg > 0.4 ) {
+    vec2 bq = bbUV * 9.0 + uSeed.zx * 5.0;
+    float nzB = bbVN( bq ) * 0.6 + bbVN( bq * 2.3 + 7.0 ) * 0.3 + e1.r * 0.1;
+    float regB = clamp( loc * 1.25 + spread * 0.3, 0.0, 1.0 );
+    float FB = nzB * 0.85 + regB * 0.3;
+    float thrB = 0.98 - ( dmg - 0.4 ) * 0.34;
+    float breach = smoothstep( thrB, thrB + 0.025, FB );
+    float rimB = smoothstep( thrB - 0.07, thrB, FB ) * ( 1.0 - breach );
+    if ( breach > 0.001 || rimB > 0.001 ) {
+      vec2 gB = bbUV * 22.0 + uSeed.xy * 7.0;
+      vec2 cellB = floor( gB );
+      float hB = bbHash( cellB.x * 17.0 + cellB.y * 131.0 + uSeed.z * 29.0 );
+      float trace = max( step( 0.9, fract( gB.x + floor( gB.y ) * 0.37 ) ), step( 0.9, fract( gB.y + floor( gB.x * 0.5 ) * 0.21 ) ) );
+      float nodeB = step( 0.86, hB ) * smoothstep( 0.4, 0.15, length( fract( gB ) - 0.5 ) );
+      float wireW = bbUV.x * 9.0 + sin( bbUV.y * 11.0 + uSeed.x * 6.0 ) * 0.45;
+      float wire = smoothstep( 0.2, 0.0, abs( fract( wireW ) - 0.5 ) - 0.2 ) * step( 0.55, bbHash( floor( wireW ) + uSeed.y * 13.0 ) );
+      vec3 wireC = mix( vec3( 0.55, 0.06, 0.04 ), vec3( 0.04, 0.12, 0.5 ), step( 0.5, bbHash( floor( wireW ) * 3.1 ) ) );
+      float arc = step( 0.95, bbHash( floor( uTime * 9.0 ) * 1.7 + hB * 40.0 ) ) * step( 0.86, hB );
+      vec3 inner = vec3( 0.012, 0.012, 0.015 ) + wireC * wire * 0.75 + uPalC[ 4 ] * 0.12 * trace;
+      // torn rim: bright bare metal, hot when freshly hit
+      vec3 rimCol = mix( uPalC[ 2 ] * 0.9, vec3( 0.04, 0.035, 0.03 ), 0.3 * grainV );
+      base = mix( base, rimCol, rimB * 0.9 );
+      myMetal = mix( myMetal, 1.0, rimB );
+      myRough = mix( myRough, 0.3, rimB );
+      base = mix( base, inner, breach );
+      myMetal = mix( myMetal, 0.55, breach );
+      myRough = mix( myRough, 0.5, breach );
+      myEmissive = mix( myEmissive, vec3( 0.0 ), breach * 0.7 );
+      myEmissive += uPalC[ 4 ] * nodeB * breach * ( 0.8 + 0.5 * sin( uTime * 5.0 + hB * 30.0 ) ) * 1.6;
+      myEmissive += vec3( 0.5, 0.8, 1.0 ) * arc * breach * 5.0;
+      myEmissive += vec3( 1.0, 0.3, 0.05 ) * rimB * min( heat, 1.0 ) * 3.0;
+      ao *= 1.0 - breach * 0.85;
+      bumpH += rimB * 0.9 - breach * 1.6;
+    }
+  }
+  heat = min( heat, 1.0 );
   if ( bbI <= 3 ) {
     float sc = scorch * ( 0.55 + 0.45 * d1b.r );
     base = mix( base, vec3( 0.018, 0.016, 0.015 ), sc * 0.9 );
     myRough = mix( myRough, 0.9, sc );
     // exposed hot metal around the strongest hit
-    myEmissive += vec3( 1.0, 0.32, 0.05 ) * heat * ( 0.5 + 0.9 * e1.r ) * 2.4;
+    myEmissive += vec3( 1.0, 0.32, 0.05 ) * heat * ( 0.4 + 0.8 * e1.r ) * 1.7;
     base *= 1.0 - clamp( dentSum * 12.0, 0.0, 0.35 );
   }
   ao *= 1.0 - clamp( dentSum * 10.0, 0.0, 0.4 );
@@ -383,7 +428,7 @@ const FRAG_NORMAL = /* glsl */ `
       float q = exp( - dot( dv, dv ) / ( rr * rr ) );
       tilt -= dv * ( 2.0 * uHitS[ i ].x * q / ( rr * rr ) );
     }
-    tilt *= 3.2;
+    tilt *= 4.4;
     tilt -= bbN * dot( tilt, bbN );
     vec3 nO = normalize( bbN + tilt );
     vec3 nV = normalize( mat3( vN0, vN1, vN2 ) * nO );

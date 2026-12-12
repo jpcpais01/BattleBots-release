@@ -11,6 +11,9 @@ const steps = Number(flag('steps', '150'));
 const theme = flag('theme', 'rustbelt');
 const dmg = flag('dmg', '');
 const out = flag('out', '/tmp/gfx');
+const det = flag('detach', '');
+const camOff = flag('cam', '');
+const extra = Number(flag('extra', '30'));
 const [tag, query = '', W = '960', H = '540', DPR = '1'] = args;
 const PORT = Number(process.env.GFX_PORT ?? 5711);
 mkdirSync(out, { recursive: true });
@@ -24,13 +27,15 @@ await page.goto(`http://127.0.0.1:${PORT}/?scene=fight&a=talon&b=aegis&styleA=ag
 await page.waitForFunction(() => window.__bb && window.__bb.ready, null, { timeout: 240000 });
 await page.evaluate(() => { __bb.freeze(true); __bb.setTimeScale(0); __bb.skipTo('fight'); });
 await page.evaluate((n) => __bb.step(n), steps);
-if (dmg) await page.evaluate((d) => { const s = __bb.scene(); const f = s.fighters[1]; for (const k of Object.keys(f.hp)) { if (f.maxHp[k] > 0 && !f.detached[k]) { f.hp[k] = f.maxHp[k] * (1 - d); f.syncDamage(k); } } f.bot.clearHits(); for (let i = 0; i < Math.round(d * 10); i++) for (const slot of ['chest', 'head', 'core', 'arms', 'legs']) f.bot.hitPart(slot, 'both', 0.6); }, +dmg);
+if (dmg) await page.evaluate((d) => { const s = __bb.scene(); const f = s.fighters[1]; for (const k of Object.keys(f.hp)) { if (f.maxHp[k] > 0 && !f.detached[k]) { f.hp[k] = f.maxHp[k] * (1 - d); f.syncDamage(k); } } f.bot.clearHits(); for (let i = 0; i < Math.round(d * 10); i++) for (const slot of ['chest', 'head', 'core', 'arms', 'legs']) f.bot.hitPart(slot, 'both', 0.6); for (let k = 0; k < 14; k++) f.bot.update(0.5); }, +dmg);
+if (det) await page.evaluate((p) => { const s = __bb.scene(); s.world.detach(s.fighters[1], p, 0.9, 1, 0, s.fighters[0]); for (let i = 0; i < 24; i++) { __bb.step(5); if (s.replay.playing) s.endReplay(); } }, det);
 for (const sh of shots) {
+  if (camOff) { await page.evaluate((o) => { const s = __bb.scene(); s.cam.update = () => {}; const q = o.split(',').map(Number); const p = s.fighters[1].bot.root.position; s.camera.position.set(p.x + q[0], q[1], p.z + q[2]); s.camera.lookAt(p.x + q[3], q[4], p.z + q[5]); s.camera.fov = q[6] || 38; s.camera.updateProjectionMatrix(); }, camOff); await page.evaluate((n) => __bb.step(n), 6); await page.screenshot({ path: `${out}/${tag}_${sh}.png` }); continue; }
   await page.evaluate((sh) => { __bb.scene().cam.bc.pin = sh; }, sh);
-  await page.evaluate(() => __bb.step(40));
+  await page.evaluate((n) => __bb.step(n), extra);
   await page.screenshot({ path: `${out}/${tag}_${sh}.png` });
 }
-const st = await page.evaluate(() => { const s = __bb.getState(); return { dc: s.drawCalls, tri: s.triangles, mem: s.memory }; });
+const st = await page.evaluate(() => { const s = __bb.getState(); const f = __bb.scene(); return { dc: s.drawCalls, tri: s.triangles, mem: s.memory, particles: f.particles && f.particles.alive, cables: f.cables && f.cables.mesh.visible }; });
 console.log(tag, JSON.stringify(st));
 if (logs.length) console.log('LOGS', logs.slice(0, 8).join('\n'));
 await browser.close();

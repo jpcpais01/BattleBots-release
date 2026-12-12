@@ -19,6 +19,7 @@ import { Bot, assembleBot } from '../../bots/assemble';
 import { gameRng } from '../../core/rng';
 import { parseBuild } from '../../bots/data/parts';
 import type { BotBuild, Side, Slot } from '../../bots/data/types';
+import { ContactShadows } from '../../fx/contactShadow';
 import { DebrisField } from '../../fx/debris';
 import { FightRig, OrbitRig } from '../../render/cameraRigs';
 import { arenaEnvConfig, buildEnvironment } from '../../render/environment';
@@ -109,6 +110,8 @@ export class ArenaScene implements GameScene {
   private card: MatchCard;
   private structMat: BotMaterialHandle;
   private crowd: Crowd;
+  private contact = new ContactShadows();
+  private _cp = new Vector3();
   private geos: BufferGeometry[] = [];
   private mats: Material[] = [];
   private structTris = 0;
@@ -226,6 +229,8 @@ export class ArenaScene implements GameScene {
     this.crowd = createCrowd(theme, this.uniforms, geo.tiers, quality.crowd, nearBudget);
     for (const m of this.crowd.meshes) this.scene.add(m);
 
+    this.scene.add(this.contact.mesh);
+
     // ---- fighters ------------------------------------------------------------------------------
     const aSpec = opts.a ?? 'kodiak';
     const bSpec = opts.b ?? 'zephyr';
@@ -325,11 +330,29 @@ export class ArenaScene implements GameScene {
     this.debris.update(dt);
   }
 
+  /** soft AO blobs under both fighters (feet + hips), fading as a foot lifts */
+  private updateContact(): void {
+    const c = this.contact;
+    c.begin();
+    const p = this._cp;
+    for (const bot of this.bots) {
+      const J = bot.joints;
+      for (const f of [J.foot.L, J.foot.R]) {
+        f.getWorldPosition(p);
+        c.add(p.x, p.z, 0.3, Math.max(0, p.y - 0.08), 0.5, bot.root.rotation.y, 1.25);
+      }
+      bot.root.getWorldPosition(p);
+      c.add(p.x, p.z, 0.62, 0, 0.3, bot.root.rotation.y, 1.0);
+    }
+    c.end();
+  }
+
   /** advance environment animation (screens, LEDs, crowd, material flash decay); used by scenes that drive the bots themselves */
   tickEnv(dt: number, cheer?: number): void {
     this.uniforms.uTime.value += dt;
     this.bots[0].update(dt);
     this.bots[1].update(dt);
+    this.updateContact();
     this.crowd.update(dt);
     this.card.update(dt);
     this.crowd.setFx(this.ctx.gl.fxLevel);
@@ -371,6 +394,7 @@ export class ArenaScene implements GameScene {
     if (this.useFightCam) this.fight.update(dt, a.root.position, b.root.position);
     else this.orbit.update(dt);
     // crowd mood follows a slow swell
+    this.updateContact();
     this.crowd.update(dt);
     this.card.update(dt);
     this.crowd.setFx(this.ctx.gl.fxLevel);
@@ -396,6 +420,7 @@ export class ArenaScene implements GameScene {
     for (const b of this.bots) b.dispose();
     this.structMat.dispose();
     this.crowd.dispose();
+    this.contact.dispose();
     this.floorTex.dispose();
     this.atlas.dispose();
     this.strip.dispose();

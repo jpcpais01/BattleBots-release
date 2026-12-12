@@ -1,4 +1,4 @@
-import { PerspectiveCamera, Vector3, type Group, type Scene } from 'three';
+import { PerspectiveCamera, Vector3, type Group, type Object3D, type Scene } from 'three';
 import { clamp, lerp, smoothstep, hyp3 } from '../anim/curves';
 import { MOVES } from '../anim/library';
 import type { BotBuild } from '../bots/data/types';
@@ -19,6 +19,7 @@ import { haptics } from '../core/haptics';
 import { Rng } from '../core/rng';
 import type { GameLoop } from '../core/loop';
 import { DebrisField } from '../fx/debris';
+import { CableFx } from '../fx/cables';
 import { Particles } from '../fx/particles';
 import { MotionTrails } from '../fx/trail';
 import type { BcFighter } from '../render/broadcast';
@@ -100,7 +101,9 @@ export class FightScene implements GameScene {
   private jitterIdx = 1;
   private countN = 4;
   private excite = 0;
-  private stumps: Array<{ f: Fighter; part: PartKey; t: number }> = [];
+  private stumps: Array<{ f: Fighter; part: PartKey; t: number; par: Object3D | null; lp: Vector3 | null }> = [];
+  private cables = new CableFx();
+  private cableV = new Vector3();
   private lostParts: Array<{ f: Fighter; part: PartKey; holder: Group }> = [];
   private detachedByPlayer = 0;
   private finished = false;
@@ -185,6 +188,7 @@ export class FightScene implements GameScene {
     };
 
     // ---- presentation -------------------------------------------------------------------------
+    this.scene.add(this.cables.mesh);
     this.particles = new Particles(this.gl.quality.particles + (this.arena.theme.id === 'neon' ? 100 : 0), 0.02);
     this.scene.add(this.particles.mesh);
     this.trails = new MotionTrails(8);
@@ -884,7 +888,8 @@ export class FightScene implements GameScene {
     this.debris.add(holder, { vel: _v.set(vx, vy, vz), spin: _w.set(this.fxRng.range(-9, 9), this.fxRng.range(-6, 6), this.fxRng.range(-9, 9)) });
     this.lostParts.push({ f: d, part, holder });
     if (d.opp.idx === this.playerIdx) this.detachedByPlayer++;
-    this.stumps.push({ f: d, part, t: 6 });
+    const ld0 = d.bot.lastDetach;
+    this.stumps.push({ f: d, part, t: 16, par: ld0?.parent ?? null, lp: ld0 ? ld0.pos.clone() : null });
     this.comm.partOff(d.idx, part);
     if (this.skipping) return;
     // sparks + oil fountain from the stump, camera punch-in and a slice of slow motion
@@ -892,8 +897,15 @@ export class FightScene implements GameScene {
     const J = d.bot.joints;
     const joint = slot === 'head' ? J.neck : slot === 'arms' ? J.upperArm[side === 'L' ? 'L' : 'R'] : J.thigh[side === 'L' ? 'L' : 'R'];
     joint.getWorldPosition(_v);
-    this.particles.sparks(_v.x, _v.y, _v.z, 0, 1, 0, 26, 5.5);
+    this.particles.sparks(_v.x, _v.y, _v.z, 0, 1, 0, 40, 6);
+    this.particles.arcs(_v.x, _v.y, _v.z, 10, 3.4);
+    this.particles.steam(_v.x, _v.y, _v.z, 0, 1, 0, 8, 2.4, 0.3);
     this.particles.oil(_v.x, _v.y, _v.z, 0, 0.6, 0, 18);
+    const st0 = this.stumps[this.stumps.length - 1];
+    if (st0.par && st0.lp) {
+      const par = st0.par, lp = st0.lp;
+      this.cables.add(() => par.localToWorld(this.cableV.copy(lp)), 3, 16, slot === 'head' ? 0.3 : 0.26);
+    }
     this.particles.impactFlash(_v.x, _v.y, _v.z, 1.1);
     this.particles.smoke(_v.x, _v.y, _v.z, 3, 0.3, 1.4, 0.8, 0.2);
     this.cam.bc.hit(_v.x, _v.y, _v.z, 1.2, true, false, true);
@@ -1083,6 +1095,10 @@ export class FightScene implements GameScene {
     if (this.phase === 'intro' || frameDt <= 0 || this.skipping) return;
     const P = this.particles;
     const dt = Math.min(frameDt, 0.05);
+    // governor / tier effect budget: thin the continuous emitters before anything else
+    const rateK = (this.gl.fxLevel >= 2 ? 0.4 : this.gl.fxLevel >= 1 ? 0.7 : 1) * Math.min(1, this.gl.quality.particles / 1200);
+    if (this.phase === 'stretcher') this.cables.clear();
+    else this.cables.update(dt, (p) => { P.sparks(p.x, p.y, p.z, 0, -0.2, 0, 4, 2.2); P.arcs(p.x, p.y, p.z, 2, 2); });
     for (let fi = 0; fi < 2; fi++) {
       const f = this.fighters[fi];
       if (f.state === 'ko' && this.phase === 'stretcher') continue;
@@ -1090,18 +1106,23 @@ export class FightScene implements GameScene {
         const w = f.hurt[i];
         if (!w.alive) continue;
         const frac = f.partFrac(w.part);
-        if (frac < 0.4) continue;
-        const r = this.fxRng.next();
+        if (frac < 0.35) continue;
+        const sev = (frac - 0.35) / 0.65;
+        const k = rateK;
         const cx = (w.ax + w.bx) * 0.5;
         const cy = (w.ay + w.by) * 0.5;
         const cz = (w.az + w.bz) * 0.5;
-        if (frac >= 0.85) {
-          if (r < dt * 9) P.smoke(cx, cy + 0.05, cz, 1, 0.3, 1.5, 1.1, 0.12);
-          if (r < dt * 2.2) P.sparks(cx, cy, cz, 0, 0.8, 0, 3, 2.4);
-        } else if (frac >= 0.65) {
-          if (r < dt * 3.4) P.sparks(cx, cy, cz, 0, 0.6, 0, 3, 2.1);
-          if (r < dt * 5.5) P.smoke(cx, cy, cz, 1, 0.28, 1.1, 0.75, 0.22);
-        } else if (r < dt * 4.6) P.smoke(cx, cy + 0.04, cz, 1, 0.24, 1.1, 0.6, 0.3);
+        const R = this.fxRng;
+        // always: smoke wisps that darken as the part dies
+        if (R.next() < dt * (2 + 6 * sev) * k) P.smoke(cx, cy + 0.05, cz, 1, 0.2 + 0.12 * sev, 1.3, 0.9, 0.2 - 0.1 * sev, 0, 0);
+        // leaking joints: steam jets and oil drips
+        if (frac >= 0.5 && R.next() < dt * (1.2 + 3 * sev) * k) P.steam(cx, cy, cz, R.range(-0.5, 0.5), R.range(0.5, 1), R.range(-0.5, 0.5), 2, 1.5 + sev, 0.16 + 0.08 * sev);
+        if (frac >= 0.45 && R.next() < dt * (1 + 2.2 * sev) * k) P.drip(cx, cy - 0.03, cz, 1);
+        // live wiring: sparks that bounce on the floor, now and then a blue arc
+        if (frac >= 0.6 && R.next() < dt * (0.8 + 5 * sev * sev) * k) P.sparks(cx, cy, cz, R.range(-0.4, 0.4), R.range(0.2, 0.9), R.range(-0.4, 0.4), 2 + ((R.next() * 3) | 0), 2.4 + sev * 1.6);
+        if (frac >= 0.8 && R.next() < dt * 1.6 * sev * k) P.arcs(cx, cy, cz, 3, 2.4);
+        // nearly dead: the wound flickers with heat
+        if (frac >= 0.85 && R.next() < dt * 13 * k) P.glow(cx, cy, cz, 0.22 + 0.18 * R.next());
       }
     }
     for (let i = this.stumps.length - 1; i >= 0; i--) {
@@ -1111,13 +1132,18 @@ export class FightScene implements GameScene {
         this.stumps.splice(i, 1);
         continue;
       }
-      const { slot, side } = slotOf(s.part);
-      const J = s.f.bot.joints;
-      const j = slot === 'head' ? J.neck : slot === 'arms' ? J.upperArm[side === 'L' ? 'L' : 'R'] : J.thigh[side === 'L' ? 'L' : 'R'];
-      j.getWorldPosition(_v);
+      // the stump socket stays on the body (the joint itself flew off with the part)
+      if (s.par && s.lp) s.par.localToWorld(_v.copy(s.lp));
+      else continue;
+      // the stump sputters hard at first and keeps arcing, leaking and smoking for the rest of the bout
+      const hot = 0.35 + 0.65 * Math.min(1, s.t / 8);
       const r = this.fxRng.next();
-      if (r < dt * 7) this.particles.sparks(_v.x, _v.y, _v.z, 0, 0.8, 0, 3, 2.6);
-      if (r > 1 - dt * 5) this.particles.smoke(_v.x, _v.y, _v.z, 1, 0.2, 1.0, 0.9, 0.14);
+      if (r < dt * 9 * hot * rateK) this.particles.sparks(_v.x, _v.y, _v.z, 0, 0.7, 0, 3, 2.8);
+      if (this.fxRng.next() < dt * 2.4 * hot * rateK) this.particles.arcs(_v.x, _v.y, _v.z, 4, 2.6);
+      if (this.fxRng.next() < dt * 2.5 * rateK) this.particles.steam(_v.x, _v.y, _v.z, 0, 1, 0, 2, 1.4, 0.2);
+      if (this.fxRng.next() < dt * 3 * rateK) this.particles.drip(_v.x, _v.y - 0.02, _v.z, 1);
+      if (this.fxRng.next() < dt * 11 * hot * rateK) this.particles.glow(_v.x, _v.y, _v.z, 0.2 + 0.16 * this.fxRng.next(), 2.4, 1.0, 0.25);
+      if (this.fxRng.next() < dt * 4 * rateK) this.particles.smoke(_v.x, _v.y, _v.z, 1, 0.2, 1.1, 0.9, 0.14);
     }
     // reactor critical: chest flickers between damaged and blown, sparks and white light
     for (let fi = 0; fi < 2; fi++) {
@@ -1214,6 +1240,7 @@ export class FightScene implements GameScene {
     this.stretcher.dispose();
     this.particles.dispose();
     this.trails.dispose();
+    this.cables.dispose();
     this.arena.dispose();
     if (this.loop) this.loop.timeScale = 1;
     void MOVES;

@@ -44,15 +44,42 @@ void main(){
   float drag = max(aMisc.y, 0.0005);
   float f = (1.0 - exp(-drag * t)) / drag;
   vec3 p = aPos + aVel * f;
-  p.y -= 0.5 * aMisc.x * t * t * (1.0 - 0.6 * min(drag, 1.0));
+  float grav = aMisc.x * (1.0 - 0.6 * min(drag, 1.0));
+  p.y -= 0.5 * grav * t * t;
   float floorY = uFloor + 0.012;
+  float bounceFlag = step(1.5, aExtra.y);
+  float addv = aExtra.y - 2.0 * bounceFlag;
+  float vyNow = aVel.y * exp(-drag * t) - aMisc.x * t;
+  if (bounceFlag > 0.5 && grav > 0.5) {
+    // two analytic bounces off the floor (restitution .42, then .45 of that), sliding slows after the first hit
+    float y0 = aPos.y - floorY;
+    float vy = aVel.y;
+    float t0 = (vy + sqrt(max(vy * vy + 2.0 * grav * max(y0, 0.0), 0.0))) / grav;
+    if (t > t0) {
+      float vOut = (grav * t0 - vy) * 0.42;
+      float tau = t - t0;
+      float t1 = 2.0 * vOut / grav;
+      float h = 0.0;
+      vyNow = vOut - grav * tau;
+      if (tau >= t1) {
+        float tau2 = tau - t1;
+        float vOut2 = vOut * 0.45;
+        float t2 = 2.0 * vOut2 / grav;
+        h = tau2 < t2 ? vOut2 * tau2 - 0.5 * grav * tau2 * tau2 : 0.0;
+        vyNow = tau2 < t2 ? vOut2 - grav * tau2 : 0.0;
+      } else h = vOut * tau - 0.5 * grav * tau * tau;
+      float f0 = (1.0 - exp(-drag * t0)) / drag;
+      p.xz = aPos.xz + aVel.xz * (f0 + (f - f0) * 0.5);
+      p.y = floorY + h;
+    }
+  }
   if (p.y < floorY) p.y = floorY;
   float ease = 1.0 - (1.0 - k) * (1.0 - k);
   float size = mix(aLife.z, aLife.w, ease);
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   vec2 q = position.xy;
   if (aMisc.w > 0.5) {
-    vec3 v = aVel * exp(-drag * t) - vec3(0.0, aMisc.x * t, 0.0);
+    vec3 v = vec3(aVel.x * exp(-drag * t), vyNow, aVel.z * exp(-drag * t));
     vec3 vv = (viewMatrix * vec4(v, 0.0)).xyz;
     float l = length(vv.xy);
     vec2 d = l > 1e-4 ? vv.xy / l : vec2(1.0, 0.0);
@@ -72,7 +99,7 @@ void main(){
   float fadeOut = 1.0 - smoothstep(0.5, 1.0, k);
   vCol = mix(aCol0, aCol1, k);
   vCol.a *= fadeIn * fadeOut;
-  vAdd = aExtra.y;
+  vAdd = addv;
 }`;
 
 const FRAG = /* glsl */ `
@@ -290,7 +317,7 @@ export class Particles {
     life: number, size0: number, size1: number,
     r0: number, g0: number, b0: number, a0: number,
     r1: number, g1: number, b1: number, a1: number,
-    gravity: number, drag: number, spin: number, stretch: number, tile: Tile, additive: number,
+    gravity: number, drag: number, spin: number, stretch: number, tile: Tile, additive: number, bounce = 0,
   ): void {
     const i = this.head;
     this.head = (this.head + 1) % this.capacity;
@@ -309,21 +336,51 @@ export class Particles {
     const m4 = this.aMisc.array as Float32Array;
     m4[i * 4] = gravity; m4[i * 4 + 1] = drag; m4[i * 4 + 2] = spin; m4[i * 4 + 3] = stretch;
     const e2 = this.aExtra.array as Float32Array;
-    e2[i * 2] = tile; e2[i * 2 + 1] = additive;
+    e2[i * 2] = tile; e2[i * 2 + 1] = additive + 2 * bounce;
     this.dirty = true;
   }
 
   // ---- presets ---------------------------------------------------------------------------------------
 
-  /** a spray of hot sparks along (dx,dy,dz) with spread */
-  sparks(x: number, y: number, z: number, dx: number, dy: number, dz: number, n: number, power: number, r = 1.6, g = 0.85, b = 0.35): void {
+  /** a spray of hot sparks along (dx,dy,dz) with spread: bright streaks that bounce on the floor, plus a few slow embers */
+  sparks(x: number, y: number, z: number, dx: number, dy: number, dz: number, n: number, power: number, r = 2.6, g = 1.35, b = 0.45): void {
     for (let i = 0; i < n; i++) {
-      const sp = power * this.rr(0.45, 1.2);
+      const sp = power * this.rr(0.45, 1.25);
       const vx = dx * sp + this.rr(-1, 1) * power * 0.55;
       const vy = dy * sp + this.rr(-0.2, 1) * power * 0.55;
       const vz = dz * sp + this.rr(-1, 1) * power * 0.55;
-      this.emit(x, y, z, vx, vy, vz, this.rr(0.28, 0.7), 0.09, 0.03, r, g, b, 1, r * 0.6, g * 0.25, b * 0.1, 0.9, 9.8, 1.2, 0, 2.6, TILE.streak, 1);
+      if (this.rnd() < 0.22) {
+        // ember: slower, glows orange then red, bounces and lingers
+        this.emit(x, y, z, vx * 0.5, vy * 0.6 + 0.6, vz * 0.5, this.rr(0.9, 1.6), 0.05, 0.02, r, g * 0.6, b * 0.3, 1, r * 0.35, g * 0.08, 0, 0.8, 7.5, 0.8, 0, 0, TILE.dot, 1, 1);
+      } else {
+        this.emit(x, y, z, vx, vy, vz, this.rr(0.3, 0.85), 0.1, 0.035, r, g, b, 1, r * 0.55, g * 0.22, b * 0.08, 0.9, 9.8, 0.9, 0, 3.2, TILE.streak, 1, 1);
+      }
     }
+  }
+
+  /** a jet of steam / hot vapour from a damaged joint along (dx,dy,dz): pale, fast, billowing */
+  steam(x: number, y: number, z: number, dx: number, dy: number, dz: number, n: number, speed = 1.6, size = 0.22): void {
+    for (let i = 0; i < n; i++) {
+      const sp = speed * this.rr(0.6, 1.2);
+      this.emit(
+        x + this.rr(-0.02, 0.02), y, z + this.rr(-0.02, 0.02),
+        dx * sp + this.rr(-0.25, 0.25), dy * sp + this.rr(0.1, 0.5), dz * sp + this.rr(-0.25, 0.25),
+        this.rr(0.55, 1.0), size * 0.35, size * 1.9, 0.85, 0.88, 0.95, 0.5, 0.55, 0.58, 0.62, 0,
+        -0.5, 1.7, this.rr(-1.2, 1.2), 0, TILE.smoke, 0,
+      );
+    }
+  }
+
+  /** oil / coolant drops falling from a wound: slow, glossy dark with a warm edge */
+  drip(x: number, y: number, z: number, n: number): void {
+    for (let i = 0; i < n; i++) {
+      this.emit(x + this.rr(-0.03, 0.03), y, z + this.rr(-0.03, 0.03), this.rr(-0.15, 0.15), this.rr(-0.1, 0.1), this.rr(-0.15, 0.15), this.rr(0.5, 0.9), 0.045, 0.035, 0.1, 0.07, 0.035, 0.95, 0.05, 0.035, 0.02, 0.9, 9.8, 0.1, 0, 2.2, TILE.dot, 0, 1);
+    }
+  }
+
+  /** a short flickering glow at a wound (orange-white): re-emitted a few times a second for heat shimmer */
+  glow(x: number, y: number, z: number, size = 0.3, r = 2.4, g = 0.9, b = 0.2): void {
+    this.emit(x, y, z, 0, 0, 0, 0.16, size * 0.7, size, r, g, b, 0.85, r * 0.6, g * 0.3, b * 0.1, 0, 0, 0, 0, 0, TILE.glow, 1);
   }
 
   /** the contact flash: a flare and a shock ring */
