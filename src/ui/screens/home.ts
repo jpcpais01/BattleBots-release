@@ -76,14 +76,40 @@ export class HomeScreen extends BaseScreen {
       ? button('WORLD TOUR', { primary: true, lg: true, icon: 'globe', snd: 'confirm', cls: 'wide', onClick: () => void app.go('map') })
       : button('NEXT FIGHT', { primary: true, lg: true, icon: 'play', snd: 'confirm', cls: 'wide', onClick: () => void app.go('vs', { cupId: cup.id, fight: fightIdx }) });
     const quick = button('QUICK BATTLE', { lg: true, icon: 'dice', snd: 'confirm', cls: 'wide quiet', onClick: () => void app.go('vs', { quick: 'new' }) });
+    // featured event banner: the cup the UP NEXT fight belongs to (same data as before, restyled) with a pip per fight
+    const pips = h('div', { class: 'pips' }, ...cup.fights.map((_, i) => h('i', { class: i < prog.fight ? 'on' : i === fightIdx && !allDone ? 'cur' : '' })));
+    const banner = h('div', { class: 'nf-ban' },
+      h('div', { class: 'bn-top' }, h('span', { class: 'kick' }, allDone ? 'ALL CUPS CLEARED' : 'FEATURED EVENT'), h('div', { class: 'sp' }), pips, h('span', { class: 'cf num' }, `${Math.min(prog.fight, cup.fights.length)}/${cup.fights.length}`)),
+      h('b', { class: 'cn disp ellip' }, cup.name),
+      h('span', { class: 'cc ellip' }, `${cup.city}, ${cup.country}`));
     const card = h('div', { class: 'panel nf st r', 'data-i': 3, style: `--ac:${hex(cup.accent)}` },
-      h('div', { class: 'sec-h' }, h('b', null, allDone ? 'REPLAY' : 'UP NEXT'), h('span', { class: 'sp' }), h('span', { class: 'tx3', style: 'letter-spacing:.06em' }, allDone ? 'ALL CUPS CLEARED' : `${cup.name} ${fightIdx + 1}/${cup.fights.length}`)),
+      banner,
+      h('div', { class: 'sec-h' }, h('b', null, allDone ? 'REPLAY' : 'UP NEXT')),
       h('div', { class: 'row nf-opp', style: `--ac:${hex(mk.accent)}` }, port,
         h('div', { class: 'col', style: 'gap:calc(var(--u)*1);min-width:0' },
           h('div', { class: 'nm disp ellip' }, next.name),
           h('div', { class: 'ti ellip' }, next.title))),
       h('div', { class: 'nf-btns' }, cta, quick));
-    r.append(top, h('div', { class: 'hm-body fill pass' }, left, h('div', { class: 'sp pass' }), card));
+
+    // slim pilot progress strip (existing save data only): tour progress by fights won, plus the lifetime counters
+    const totalFights = CUPS.reduce((n, c) => n + c.fights.length, 0);
+    const wonFights = CUPS.reduce((n, c) => n + Math.min(game.cup(c.id).fight, c.fights.length), 0);
+    const starSum = CUPS.reduce((n, c) => n + (game.cup(c.id).completed ? game.cup(c.id).stars : 0), 0);
+    const stat = (label: string, v: string): HTMLElement => h('div', { class: 'ps-stat' }, h('span', null, label), h('b', { class: 'num' }, v));
+    const strip = h('div', { class: 'pstrip st', 'data-i': 6 },
+      h('div', { class: 'ps-tour' },
+        h('span', { class: 'ps-l' }, 'WORLD TOUR'),
+        h('div', { class: 'ps-bar' }, ...CUPS.map((c) => {
+          const n = c.fights.length;
+          const w = Math.min(game.cup(c.id).fight, n);
+          return h('i', { style: `--ac:${hex(c.accent)};--f:${n ? w / n : 0}` });
+        })),
+        h('b', { class: 'num' }, `${wonFights}/${totalFights}`)),
+      stat('WINS', fmt(game.d.stats.wins)),
+      stat('FIGHTS', fmt(game.d.stats.fights)),
+      stat('CUPS', `${doneCups}/${CUPS.length}`),
+      stat('STARS', `${starSum}/${CUPS.length * 3}`));
+    r.append(top, h('div', { class: 'hm-body fill pass' }, left, h('div', { class: 'sp pass' }), card), strip);
     stagger(r);
   }
 }
