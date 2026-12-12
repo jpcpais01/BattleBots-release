@@ -73,7 +73,7 @@ export const THEMES: Record<string, ArenaTheme> = {
     trim: 0xb04dff,
     wall: 0x15182a, steel: 0x14151f, led: 0xff2d9a, led2: 0x20e6ff, accent: 0x20e6ff,
     floorA: 0x101118, floorB: 0x1b1d2a, backTop: 0x03030a, backHorizon: 0x1d0a33, fog: 0x0a0516, fogDensity: 0.013,
-    key: 0xe9e6ff, keyIntensity: 0.88, rimA: 0xff2d9a, rimB: 0x20e6ff, spot: 0xe0dcff,
+    key: 0xe9e6ff, keyIntensity: 1.0, rimA: 0xff2d9a, rimB: 0x20e6ff, spot: 0xe0dcff,
     screenA: 0xff2d9a, screenB: 0x20e6ff, logo: 'ring', crowdTint: 0x1b1030, rust: 0.0,
     grade: grade({ shadowTint: [0.99, 0.92, 1.14], highTint: [1.03, 0.98, 1.02], saturation: 1.22, contrast: 1.17, bloom: 1.3, vignette: 1.3 }),
   },

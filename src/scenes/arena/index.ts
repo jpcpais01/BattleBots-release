@@ -155,7 +155,7 @@ export class ArenaScene implements GameScene {
     this.envTex = buildEnvironment(ctx.gl.renderer, arenaEnvConfig(softRim(theme.rimA), softRim(theme.rimB)), quality.envSize);
     this.scene.environment = this.envTex;
     // bots get the full environment (clean reflections of the overhead rig); the venue architecture only a trace of it (set below)
-    this.scene.environmentIntensity = low ? 0.9 : 0.75;
+    this.scene.environmentIntensity = low ? 0.9 : theme.id === 'neon' || theme.id === 'canal' ? 0.95 : 0.75;
     // the TV key rig: one hard shadow-casting spot over the ring + two coloured rim spots behind the fighters.
     // The cones are fit to the ring and die out (distance + penumbra) before the stands: the venue stays dark.
     const centre = new Vector3(0, 0.5, 0);

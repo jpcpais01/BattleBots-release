@@ -148,14 +148,13 @@ function neon(s: Builder, g: Builder, lite: boolean): void {
   const mag = C(0xff2d9a), cy = C(0x20e6ff);
   // neon halos hanging over the stands, and floating holographic billboards (additive panels with data bars)
   const TOR = new TorusGeometry(1, 0.025, 6, lite ? 24 : 40);
-  for (let i = 0; i < 4; i++) {
-    const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+  for (let i = 0; i < 2; i++) {
+    const a = i * Math.PI + Math.PI / 4;
     const [x, z] = polar(14.2, a);
     const rot = -a + Math.PI / 2;
     s.add(CYL6, [x, 9.4, z], [0, 0, 0], [0.02, 1.8, 0.02], C(0x14151f));
-    g.add(TOR, [x, 7.6, z], [rot, 0, 0], 2.1, mag.clone().multiplyScalar(2.6), false);
-    g.add(TOR, [x, 7.6, z], [rot, 0, 0], 1.45, cy.clone().multiplyScalar(2.6), false);
-    g.add(TOR, [x, 7.6, z], [rot, 0, 0], 0.8, mag.clone().multiplyScalar(2), false);
+    g.add(TOR, [x, 7.6, z], [rot, 0, 0], 2.1, mag.clone().multiplyScalar(1.3), false);
+    g.add(TOR, [x, 7.6, z], [rot, 0, 0], 1.45, cy.clone().multiplyScalar(1.3), false);
   }
   const rng = new Rng(9);
   const panels = lite ? 4 : 8;
@@ -366,7 +365,7 @@ function canal(s: Builder, g: Builder, lite: boolean): void {
   }
   const cols = [teal, C(0x9a3a22), C(0x7a6a22), C(0x2a4a7a)];
   for (let i = 0; i < 3; i++) {
-    const a = 0.4 + i * 2.1;
+    const a = [0.85, 2.35, 4.3][i]; // keep clear of the logo walls at 0 and PI
     const [x, z] = polar(12.6, a);
     const col = cols[i % cols.length];
     const yaw = -a + Math.PI / 2, ax = Math.cos(a + Math.PI / 2), az = Math.sin(a + Math.PI / 2);
