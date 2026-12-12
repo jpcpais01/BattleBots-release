@@ -140,9 +140,13 @@ export function ledRow(g: Geo, a: V3, b: V3, count: number, size = 0.012, v = 0)
 /** Coil winding: n tori stacked along local Y (emissive wire) around a core drum. */
 export function coil(g: Geo, p: V3, R: number, r: number, n: number, len: number, o: { m?: number; v?: number; core?: number; rot?: V3 } = {}): void {
   g.group({ p, r: o.rot }, (gg) => {
+    const glow = (o.m ?? E) === E;
+    // glowing windings get a solid brass former so the gaps between turns read as metal (not background) and a fat wire (turns nearly touch)
     if (o.core !== undefined) gg.cyl(R * 0.94, R * 0.94, len, lod() >= 1 ? 10 : 7, 0, { m: o.core });
+    else if (glow) gg.cyl(R * 0.93, R * 0.93, len * 0.99, lod() >= 1 ? 10 : 7, 0, { m: M, v: Var.B, capTop: false, capBot: false });
+    const wire = glow ? Math.max(r * 1.15, (len / n) * 0.4) : r * 1.15;
     // one continuous winding (cheaper than stacked rings, reads as a real wound coil)
-    helix(gg, [0, 0, 0], R, r * 1.15, n, len * (1 - 0.5 / n), o.m ?? E, o.v ?? 0, { seg: lod() >= 2 ? 8 : 6, radial: lod() >= 2 ? 5 : 4 });
+    helix(gg, [0, 0, 0], R, wire, n, len * (1 - 0.5 / n), o.m ?? E, o.v ?? 0, { seg: lod() >= 2 ? 8 : 6, radial: lod() >= 1 ? 5 : 4 });
   });
 }
 
@@ -296,7 +300,7 @@ export function teslaCoil(g: Geo, p: V3, r: number, h: number, o: { rot?: V3; gl
     gg.cyl(r * 0.8, r * 1.0, h * 0.04, hi ? 12 : 8, 0, { p: [0, h * 0.09, 0], m: M, v: Var.A });
     // brass-wound tapering core with a glowing winding over it
     gg.lathe(roundProfile([[r * 0.01, h * 0.1], [r * 0.82, h * 0.1], [r * 0.58, h * 0.78], [r * 0.01, h * 0.78]], 0, 1), hi ? 12 : 8, { m: M, v: Var.B });
-    helix(gg, [0, (h * 0.1 + h * 0.78) / 2, 0], r * 0.87, r * 0.13, o.rings ?? 8, h * 0.66, E, 1, { taper: 0.7, seg: hi ? 8 : 5, radial: 4 });
+    helix(gg, [0, (h * 0.1 + h * 0.78) / 2, 0], r * 0.87, Math.max(r * 0.13, (h * 0.66 / (o.rings ?? 8)) * 0.4), o.rings ?? 8, h * 0.66, E, 1, { taper: 0.7, seg: hi ? 8 : 5, radial: 4 });
     gg.torus(r * 0.98, r * 0.3, { p: [0, h * 0.84, 0], radial: hi ? 16 : 8, tube: 6, m: M, v: Var.A, s: [1, 0.75, 1] });
     gg.cyl(r * 0.05, r * 0.09, h * 0.2, 5, 0, { p: [0, h * 0.95, 0], m: M });
     if (o.glow !== false) gg.sphere(r * 0.26, { p: [0, h * 1.06, 0], radial: 8, rings: 5, m: E, v: 1 });

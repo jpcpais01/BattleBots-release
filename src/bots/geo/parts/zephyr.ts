@@ -8,9 +8,33 @@ import { buildHand } from './common';
 import { Geo, Mat, Var, type Section } from '../kit';
 import { Decal, bellows, cable, coil, label, lod, louvre, nozzle, plate, ram, servo, shellFront, shellSide, visor, ledRow, boltRing, screws } from '../detail';
 import type { PartDef } from '../../data/types';
+import { Quaternion, Vector3 } from 'three';
+type V3 = [number, number, number];
 
 const P = Mat.PRIMARY, S = Mat.SECONDARY, M = Mat.METAL, D = Mat.DARK, E = Mat.EMISSIVE, GL = Mat.GLASS;
 const CF = Var.B; // carbon weave
+
+
+type Sta = Array<[number, number, number]>;
+/** Light strip glued to a fairing's skin: follows the loft stations (y, rx, rz) at polar angle `ang` (0 = +x, PI/2 = +z) from y0 to y1, so it never floats off the body. */
+function surfBar(g: Geo, st: Sta, ang: number, y0: number, y1: number, w = 0.01, m = E, grow = 1.0): void {
+  const at = (y: number): V3 => {
+    // stations run bottom-to-top or top-to-bottom: find the bracketing pair
+    let a = st[0], b = st[st.length - 1];
+    for (let i = 0; i < st.length - 1; i++) {
+      const lo = Math.min(st[i][0], st[i + 1][0]), hi = Math.max(st[i][0], st[i + 1][0]);
+      if (y >= lo && y <= hi) { a = st[i]; b = st[i + 1]; break; }
+    }
+    const t = a[0] === b[0] ? 0 : Math.min(1, Math.max(0, (y - a[0]) / (b[0] - a[0])));
+    const rx = a[1] + (b[1] - a[1]) * t, rz = a[2] + (b[2] - a[2]) * t;
+    return [Math.cos(ang) * rx * grow, y, Math.sin(ang) * rz * grow];
+  };
+  const A = at(y0), B = at(y1);
+  const dir = new Vector3(B[0] - A[0], B[1] - A[1], B[2] - A[2]);
+  const len = dir.length();
+  const q = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), dir.normalize());
+  g.box([w, len, w], { p: [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2, (A[2] + B[2]) / 2], q, m }, 0.1);
+}
 
 /** round limb fairing along Y from y0 (bottom) to y1 (top): radii (rx, rz) per station */
 function fairing(g: Geo, st: Array<[number, number, number]>, m: number, o: { v?: number; p?: [number, number, number]; cx?: number; k?: number } = {}): void {
@@ -61,7 +85,8 @@ export function chest(part: PartDef<'chest'>): BuiltPart {
   plate(g, [w * 0.4, h * 0.2, d * 0.5], 0.02, { p: [0, h * 0.1, 0], m: D });
   g.cyl(0.11, 0.13, 0.04, 14, 0.006, { p: [0, 0.015, 0], m: M, v: Var.A });
   // lofted V-torso, gloss white
-  fairing(g, [[h * 0.06, w * 0.2, d * 0.3], [h * 0.3, w * 0.3, d * 0.4], [h * 0.62, w * 0.4, d * 0.44], [h * 0.9, w * 0.46, d * 0.4], [h * 1.0, w * 0.3, d * 0.3]], P);
+  const torsoSt: Sta = [[h * 0.06, w * 0.2, d * 0.3], [h * 0.3, w * 0.3, d * 0.4], [h * 0.62, w * 0.4, d * 0.44], [h * 0.9, w * 0.46, d * 0.4], [h * 1.0, w * 0.3, d * 0.3]];
+  fairing(g, torsoSt, P);
   // carbon chest plate with cyan underline, keel ridge
   shellFront(g, [[-w * 0.22, h * 0.52], [w * 0.22, h * 0.52], [w * 0.27, h * 0.86], [-w * 0.27, h * 0.86]], 0.04, { p: [0, 0, d * 0.45], m: S, v: CF, bevel: 0.01 });
   g.box([w * 0.46, 0.012, 0.012], { p: [0, h * 0.5, d * 0.49], m: E }, 0.1);
@@ -77,7 +102,7 @@ export function chest(part: PartDef<'chest'>): BuiltPart {
     g.box([w * 0.26, 0.009, 0.012], { p: [s * w * 0.1, h * 0.4, d * 0.5], r: [0, 0, s * 0.42], m: E, v: 1 }, 0.1);
     louvre(g, [s * w * 0.24, h * 0.7, d * 0.46], w * 0.15, h * 0.1, 3, { r: [0, s * -0.3, s * 0.12], m: M });
     plate(g, [w * 0.3, 0.02, 0.03], 0.006, { p: [s * w * 0.2, h * 0.93, d * 0.38], r: [0, s * -0.3, s * -0.25], m: S, v: CF });
-    g.box([0.008, h * 0.4, 0.012], { p: [s * w * 0.4, h * 0.55, d * 0.36], m: E }, 0.1);
+    surfBar(g, torsoSt, s > 0 ? 0.62 : Math.PI - 0.62, h * 0.34, h * 0.78, 0.012, E, 1.0);
   }
   label(g, Decal.ZEPHYR, [-w * 0.1, h * 0.8, d * 0.5], w * 0.26, w * 0.13, [0, 0.1, 1], 1, S);
   label(g, Decal.WING, [w * 0.14, h * 0.8, d * 0.5], w * 0.16, w * 0.08, [0, 0.1, 1], 1, S);
@@ -96,7 +121,7 @@ export function chest(part: PartDef<'chest'>): BuiltPart {
   shellSide(g, [[-d * 0.3, h * 0.3], [-d * 0.52, h * 0.34], [-d * 0.6, h * 0.8], [-d * 0.3, h * 0.92]], w * 0.5, { m: S, v: CF, bevel: 0.012 });
   g.both((gg, s) => {
     nozzle(gg, [s * w * 0.15, h * 0.62, -d * 0.62], [0, 0.35, -1], 0.04, 0.09, { m: D, vanes: true });
-    gg.box([0.01, h * 0.5, 0.03], { p: [s * w * 0.3, h * 0.6, -d * 0.5], m: E }, 0.1);
+    gg.box([0.01, h * 0.5, 0.02], { p: [s * w * 0.14, h * 0.6, -d * 0.575], m: E }, 0.1);
   });
   cable(g, [[-w * 0.2, h * 0.9, -d * 0.4], [0, h * 0.95, -d * 0.52], [w * 0.2, h * 0.9, -d * 0.4]], 0.008, D);
   // airbrake wings: swept gloss blades on hinge servos with a carbon insert and a glowing leading edge, plus a lit spine channel
@@ -149,10 +174,11 @@ export function arms(part: PartDef<'arms'>): BuiltPart {
   // shoulder cap: swept white fin plate
   shellFront(u, [[-0.04, 0.09], [0.16, 0.08], [0.2, -0.02], [0.02, -0.06]], 0.09, { p: [0, 0, 0], m: P, bevel: 0.014 });
   // slim biceps fairing with carbon sleeve and cyan line
-  fairing(u, [[-upper + 0.1, rU * 0.8, rU * 0.8], [-upper * 0.7, rU * 1.0, rU * 1.0], [-upper * 0.35, rU * 1.15, rU * 1.1], [-0.08, rU * 1.0, rU * 1.0]], P);
+  const upSt: Sta = [[-upper + 0.1, rU * 0.8, rU * 0.8], [-upper * 0.7, rU * 1.0, rU * 1.0], [-upper * 0.35, rU * 1.15, rU * 1.1], [-0.08, rU * 1.0, rU * 1.0]];
+  fairing(u, upSt, P);
   u.cyl(rU * 1.08, rU * 1.08, upper * 0.18, 12, 0.004, { p: [0, -upper * 0.62, 0], m: S, v: CF });
-  u.box([0.008, upper * 0.5, 0.008], { p: [rU * 1.08, -upper * 0.38, 0], m: E }, 0.1);
-  u.box([0.008, upper * 0.5, 0.008], { p: [-rU * 1.08, -upper * 0.38, 0], m: E }, 0.1);
+  surfBar(u, upSt, 0, -upper * 0.14, -upper * 0.52, 0.009);
+  surfBar(u, upSt, Math.PI, -upper * 0.14, -upper * 0.52, 0.009);
   cable(u, [[rU * 0.9, -0.06, -rU * 0.7], [rU * 1.1, -upper * 0.5, -rU * 0.9], [rU * 0.9, -upper + 0.08, -rU * 0.6]], 0.007, D);
   // elbow
   u.sphere(0.065, { p: [0, -upper, 0], m: D, radial: 12, rings: 6 });
@@ -160,10 +186,11 @@ export function arms(part: PartDef<'arms'>): BuiltPart {
   const f = new Geo();
   f.sphere(0.058, { m: D, radial: 12, rings: 6 });
   // long forearm fairing + wing fin + wrist thruster pods
-  fairing(f, [[-fore + 0.05, rF * 0.9, rF * 0.9], [-fore * 0.6, rF * 1.2, rF * 1.2], [-fore * 0.25, rF * 1.3, rF * 1.25], [-0.05, rF * 1.0, rF * 1.0]], P);
+  const foSt: Sta = [[-fore + 0.05, rF * 0.9, rF * 0.9], [-fore * 0.6, rF * 1.2, rF * 1.2], [-fore * 0.25, rF * 1.3, rF * 1.25], [-0.05, rF * 1.0, rF * 1.0]];
+  fairing(f, foSt, P);
   plate(f, [rF * 0.5, fore * 0.5, rF * 1.4], 0.012, { p: [-rF * 1.2, -fore * 0.45, 0], m: S, v: CF });
   shellFront(f, [[rF * 0.9, -0.04], [rF * 2.6, -fore * 0.5], [rF * 1.1, -fore * 0.5]], 0.012, { p: [0, 0, -rF * 0.4], m: P, bevel: 0.004 });
-  f.box([0.008, fore * 0.5, 0.008], { p: [rF * 1.22, -fore * 0.4, rF * 0.4], m: E }, 0.1);
+  surfBar(f, foSt, 0.5, -fore * 0.12, -fore * 0.62, 0.009);
   // wrist thruster pods (Jet Fist): two nozzles flanking the wrist, pointing back up the arm
   f.both((gg, s) => {
     gg.cyl(rF * 0.6, rF * 0.6, 0.1, 12, 0.006, { p: [s * rF * 1.15, -fore + 0.09, 0], m: S, v: CF });
@@ -203,9 +230,10 @@ export function legs(part: PartDef<'legs'>): BuiltPart {
   const { thigh, shin, footH, footLen, footW, rT, rS } = part.dims;
   const t = new Geo();
   t.sphere(0.085, { m: D, radial: 12, rings: 6 });
-  fairing(t, [[-thigh + 0.08, rT * 0.8, rT * 0.8], [-thigh * 0.7, rT * 1.0, rT * 1.0], [-thigh * 0.3, rT * 1.25, rT * 1.2], [-0.04, rT * 1.1, rT * 1.1]], P);
+  const thSt: Sta = [[-thigh + 0.08, rT * 0.8, rT * 0.8], [-thigh * 0.7, rT * 1.0, rT * 1.0], [-thigh * 0.3, rT * 1.25, rT * 1.2], [-0.04, rT * 1.1, rT * 1.1]];
+  fairing(t, thSt, P);
   plate(t, [rT * 1.3, thigh * 0.4, 0.03], 0.012, { p: [0, -thigh * 0.5, rT * 1.18], m: S, v: CF });
-  t.box([0.008, thigh * 0.6, 0.008], { p: [rT * 1.12, -thigh * 0.45, rT * 0.4], m: E }, 0.1);
+  surfBar(t, thSt, 0.35, -thigh * 0.12, -thigh * 0.74, 0.009);
   // spring strut along the back of the thigh
   coil(t, [0, -thigh * 0.45, -rT * 1.1], 0.026, 0.005, 9, thigh * 0.5, { m: M });
   t.cyl(0.012, 0.012, thigh * 0.6, 6, 0, { p: [0, -thigh * 0.45, -rT * 1.1], m: S });
@@ -214,9 +242,10 @@ export function legs(part: PartDef<'legs'>): BuiltPart {
   plate(t, [rT * 1.6, 0.07, 0.07], 0.02, { p: [0, -thigh + 0.02, rT * 0.9], m: P });
   const s = new Geo();
   s.sphere(0.06, { m: D, radial: 12, rings: 6 });
-  fairing(s, [[-shin + 0.04, rS * 0.9, rS * 0.9], [-shin * 0.7, rS * 1.0, rS * 1.0], [-shin * 0.3, rS * 1.3, rS * 1.25], [-0.04, rS * 1.1, rS * 1.1]], P);
+  const shSt: Sta = [[-shin + 0.04, rS * 0.9, rS * 0.9], [-shin * 0.7, rS * 1.0, rS * 1.0], [-shin * 0.3, rS * 1.3, rS * 1.25], [-0.04, rS * 1.1, rS * 1.1]];
+  fairing(s, shSt, P);
   plate(s, [rS * 1.1, shin * 0.5, 0.028], 0.01, { p: [0, -shin * 0.42, rS * 1.12], m: S, v: CF });
-  s.box([0.008, shin * 0.5, 0.008], { p: [rS * 1.05, -shin * 0.4, rS * 0.3], m: E }, 0.1);
+  surfBar(s, shSt, 0.3, -shin * 0.14, -shin * 0.66, 0.009);
   // rear knee boosters: twin pods on the back of the calf pointing down/back (Rocket Knee)
   s.both((gg, sd) => {
     gg.cyl(rS * 0.62, rS * 0.62, shin * 0.3, 12, 0.006, { p: [sd * rS * 0.85, -shin * 0.18, -rS * 1.15], m: S, v: CF });
