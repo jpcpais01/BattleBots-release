@@ -92,7 +92,18 @@ export class FightCamera {
       this.orbit = Math.asin(clamp(clamp(az0, -0.9, 0.9) / VICTORY_ARC, -1, 1)) - 0.35;
     }
     if (snap) this.snapNext = true;
+    else if (m === 'fight') {
+      // glide from wherever the previous mode left the camera into the first broadcast shot
+      this.blendFrom.copy(this.pos);
+      this.blendLook.copy(this.look);
+      this.blendFov = this.fov;
+      this.blendT = 1;
+    }
   }
+  private readonly blendFrom = new Vector3();
+  private readonly blendLook = new Vector3();
+  private blendFov = 34;
+  private blendT = 0;
   private snapNext = false;
 
   addTrauma(t: number): void {
@@ -120,6 +131,7 @@ export class FightCamera {
     const L = this.tmpL;
     let posRate = 4;
     let lookRate = 7;
+    let direct = false;
 
     switch (this.mode) {
       case 'intro': {
@@ -191,44 +203,62 @@ export class FightCamera {
       case 'free':
         return;
       default: {
-        // fight: the broadcast director picks the shot, the cuts and the framing
+        // fight: the broadcast director picks the shot, the cuts and the framing, and hands back an already smoothed camera
         this.bctx.aspect = this.aspect;
         const out = this.bcOut;
         this.bc.compute(dt, this.bfa, this.bfb, this.bctx, out);
-        P.copy(out.pos);
-        L.copy(out.look);
-        fovT = out.fov - this.punch * 3.5;
-        if (out.cut) k = 1000;
-        posRate = this.bc.shot === 'ringside' ? 5 : 6.5;
-        lookRate = 9;
+        direct = true;
+        this.pos.copy(out.pos);
+        this.look.copy(out.look);
+        this.fov = out.fov - this.punch * 1.2;
+        if (this.blendT > 0) {
+          const u = smoothstep(0, 1, 1 - this.blendT);
+          this.blendT = Math.max(0, this.blendT - dt / 1.1);
+          this.pos.lerpVectors(this.blendFrom, this.pos, u);
+          this.look.lerpVectors(this.blendLook, this.look, u);
+          this.fov = lerp(this.blendFov, this.fov, u);
+        }
         break;
       }
     }
-    // keep the camera inside the ring surroundings
-    const rr = hyp2(P.x, P.z);
-    if (rr > 8.8) {
-      P.x *= 8.8 / rr;
-      P.z *= 8.8 / rr;
+    if (!direct) {
+      // keep the camera inside the ring surroundings
+      const rr = hyp2(P.x, P.z);
+      if (rr > 8.8) {
+        P.x *= 8.8 / rr;
+        P.z *= 8.8 / rr;
+      }
+      const pk = k > 1 ? 1 : 1 - Math.exp(-posRate * dt);
+      const lk = k > 1 ? 1 : 1 - Math.exp(-lookRate * dt);
+      this.pos.lerp(P, pk);
+      this.look.lerp(L, lk);
+      this.fov = k > 1 ? fovT : damp(this.fov, fovT, 4, dt);
     }
-    const pk = k > 1 ? 1 : 1 - Math.exp(-posRate * dt);
-    const lk = k > 1 ? 1 : 1 - Math.exp(-lookRate * dt);
-    this.pos.lerp(P, pk);
-    this.look.lerp(L, lk);
-    this.fov = k > 1 ? fovT : damp(this.fov, fovT, 4, dt);
 
-    // trauma shake (noise, not random: smooth)
+    // trauma shake (noise, not random: smooth). The live broadcast camera shakes like a long lens on a tripod: a few arc-minutes of
+    // yaw / pitch, no roll and no translation; the scripted modes keep their (small) positional shake
     this.trauma = Math.max(0, this.trauma - dt * 1.7);
     this.punch = Math.max(0, this.punch - dt * 2.4);
     this.rollKick *= Math.exp(-dt * 7);
     const s = this.trauma * this.trauma;
     const t = this.modeT * 26 + this.seed;
-    this.cam.position.set(
-      this.pos.x + noise1(t) * 0.16 * s,
-      this.pos.y + noise1(t + 17.3) * 0.12 * s,
-      this.pos.z + noise1(t + 41.1) * 0.16 * s,
-    );
-    this.cam.lookAt(this.look);
-    this.cam.rotateZ(noise1(t + 77.7) * 0.03 * s + this.rollKick);
+    if (direct) {
+      this.cam.position.copy(this.pos);
+      this.cam.lookAt(this.look);
+      const amp = s * 0.011 * Math.min(1, this.fov / 34 + 0.3);
+      if (amp > 1e-5) {
+        this.cam.rotateY(noise1(t) * amp);
+        this.cam.rotateX(noise1(t + 17.3) * amp * 0.8);
+      }
+    } else {
+      this.cam.position.set(
+        this.pos.x + noise1(t) * 0.16 * s,
+        this.pos.y + noise1(t + 17.3) * 0.12 * s,
+        this.pos.z + noise1(t + 41.1) * 0.16 * s,
+      );
+      this.cam.lookAt(this.look);
+      this.cam.rotateZ(noise1(t + 77.7) * 0.03 * s + this.rollKick);
+    }
     if (Math.abs(this.cam.fov - this.fov) > 0.01) {
       this.cam.fov = this.fov;
       this.cam.updateProjectionMatrix();
