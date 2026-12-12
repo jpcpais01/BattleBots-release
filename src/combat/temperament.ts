@@ -319,7 +319,7 @@ export class Temperament {
     const dz = this.desperation;
     // second wind: a bot that is being beaten hits a little harder (adrenaline); the base multiplier is the one the scene set
     if (this.baseDmg < 0) this.baseDmg = f.dmgMul;
-    f.dmgMul = this.baseDmg * (1 + 0.2 * dz);
+    f.dmgMul = this.baseDmg * (1 + 0.28 * dz);
 
     // ---- a hurt bot covers up, backs off and looks for the clinch (and swings when there is nothing to lose)
     if (hurt > 0) {
