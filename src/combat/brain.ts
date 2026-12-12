@@ -603,7 +603,7 @@ export class Brain {
         this.guardHoldUntil = this.t + 0.25 + this.rng.next() * 0.1;
       }
     } else if (this.guardHeld) {
-      if (this.t < this.guardHoldUntil && !this.planActive && this.counterAt < 0 && (f.state === 'idle' || f.blocking) && !lying && o.state !== 'clinch' && (f.armUsable(0) || f.armUsable(1)) && f.energy > 6) inp.block = true;
+      if (this.t < this.guardHoldUntil && !this.planActive && this.counterAt < 0 && (f.state === 'idle' || f.blocking || this.inGuardMove()) && !lying && o.state !== 'clinch' && (f.armUsable(0) || f.armUsable(1)) && f.energy > 6) inp.block = true;
       else this.guardHeld = false;
     }
     // both bots stand behind their guards at range and nothing is thrown: counted for the stand-off breaker (think)
@@ -671,13 +671,22 @@ export class Brain {
    * fighter (a skilled, cautious bot rarely drops them; it always drops them while it throws and for a moment after). A strike meets whatever
    * the guard is doing at contact, nothing is decided in advance.
    */
+  /** the block / cover move is playing (the guard is going up or held) */
+  private inGuardMove(): boolean {
+    const f = this.f;
+    if (f.state !== 'move') return false;
+    const id = f.runner.cm?.def.id;
+    return id === 'block' || id === 'cover';
+  }
+
   private guardPolicy(dist: number, fwd: number, side: number): boolean {
     const f = this.f;
     const o = f.opp;
     if (this.planActive || this.counterAt >= 0) return false;
     if (!(f.armUsable(0) || f.armUsable(1)) || f.energy < 6) return false;
     if (o.state === 'down' || o.state === 'ko' || o.state === 'clinch') return false;
-    if (f.state !== 'idle' && !f.blocking) return false;
+    // (the block move is "not blocking" for its first frames: it is still the guard going up, not another action)
+    if (f.state !== 'idle' && !f.blocking && !this.inGuardMove()) return false;
     const danger = Math.max(this.reachOfFoe('cross'), this.reachOfFoe('roundhouse') * 0.9) + 0.45;
     if (dist > danger) {
       this.guardOn = false;
