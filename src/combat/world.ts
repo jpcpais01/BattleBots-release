@@ -730,11 +730,11 @@ export class World {
       // the guard is driven back into the face and the hips give: both forearms and the pelvis rock back on their springs
       d.anim.react.kick(RS.a0X + 2, -1.1 * h.force);
       d.anim.react.kick(RS.a0X + 5, -1.1 * h.force);
-      d.anim.react.kick(RS.pvZ, -0.9 * h.force);
-      d.anim.react.kick(RS.chP, -1.4 * h.force);
+      d.anim.react.kick(RS.pvZ, -0.5 * h.force);
+      d.anim.react.kick(RS.chP, -0.7 * h.force);
       const kbm = Math.sqrt(clamp(a.mass / d.mass, 0.6, 1.6));
       // a guard soaks the blow in the arms and the torso: a short shove (a step's worth), not a slide across the ring
-      const bk = Math.min(1.1, h.kb * 0.24 * kbm);
+      const bk = Math.min(0.7, h.kb * 0.16 * kbm);
       d.kbx += dx * bk;
       d.kbz += dz * bk;
       d.noteHit();
