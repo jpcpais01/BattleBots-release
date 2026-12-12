@@ -26,6 +26,7 @@ export class MapScreen extends BaseScreen {
     app.setBudget(1);
     app.setMusic('menu');
     this.root.classList.add('map');
+    this.globe.domMarkers = true;
     this.globe.viewShiftTarget = -0.045;
     this.globe.viewShift = -0.045;
     const states = this.states;
@@ -124,20 +125,29 @@ export class MapScreen extends BaseScreen {
     );
   }
 
-  /** bottom edge of the header row; pins never draw into it (they would sit on top of the chips) */
+  /** bottom edge of the header row; a pin never draws over the header chips (it would sit on top of them) */
   private band = 0;
+  private chips: HTMLElement[] = [];
 
   override tick(): void {
     const rect = this.root.getBoundingClientRect();
     if (!this.band) {
       const top = this.root.querySelector<HTMLElement>('.top');
-      if (top && top.offsetHeight) this.band = top.offsetTop + top.offsetHeight + 6;
+      if (top && top.offsetHeight) {
+        this.band = top.offsetTop + top.offsetHeight + 6;
+        this.chips = Array.from(top.children).filter((e): e is HTMLElement => e instanceof HTMLElement && !e.classList.contains('sp'));
+      }
     }
+    // pins beside the chips (not under them) stay visible even inside the header row, so a cup near the globe's top limb keeps its badge
+    const boxes = this.chips.map((e) => e.getBoundingClientRect());
     for (const c of CUPS) {
       const el = this.pins.get(c.id)!;
       const p = this.globe.project(c.id);
-      const ok = p.visible && p.y - rect.top > this.band;
-      el.style.transform = `translate(${(p.x - rect.left).toFixed(1)}px,${(p.y - rect.top).toFixed(1)}px) translate(-50%,-50%)`;
+      const px = p.x - rect.left, py = p.y - rect.top;
+      let clear = py > this.band;
+      if (!clear && py > 16) clear = !boxes.some((b) => px > b.left - rect.left - 14 && px < b.right - rect.left + 14 && py < b.bottom - rect.top + 14);
+      const ok = p.visible && clear;
+      el.style.transform = `translate(${px.toFixed(1)}px,${py.toFixed(1)}px) translate(-50%,-50%)`;
       el.style.opacity = ok ? '1' : '0';
       el.style.pointerEvents = ok ? 'auto' : 'none';
       el.classList.toggle('sel', c.id === this.sel.id);
@@ -150,5 +160,6 @@ export class MapScreen extends BaseScreen {
 
   override dispose(): void {
     this.globe.viewShiftTarget = 0;
+    this.globe.domMarkers = false;
   }
 }
