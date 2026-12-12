@@ -74,7 +74,7 @@ export interface ArenaGeometry {
   /** faint energy barrier above the ring wall */
   barrier: BufferGeometry;
   tiers: TierSpec[];
-  spots: Array<{ pos: Vector3; target: Vector3 }>;
+  spots: Array<{ pos: Vector3; target: Vector3; tint: Color }>;
   /** index count of one cone (to limit how many beams are drawn per tier) */
   coneIndexPerBeam: number;
   beamCount: number;
@@ -164,14 +164,9 @@ export function buildArenaGeometry(theme: ArenaTheme): ArenaGeometry {
       gg.bolt([x, 0.82, -A.wallT * 0.5 - 0.012], [0, 0, -1], 0.012, 0.008, { m: Ring.CHROME });
       gg.bolt([x, 0.6, -A.wallT * 0.5 - 0.012], [0, 0, -1], 0.012, 0.008, { m: Ring.CHROME });
     }
-    // polycarbonate frame above the wall: bottom + top rails and two stanchions that split each side into three panels
+    // polycarbonate frame above the wall: only the low bottom rail is geometry (a solid top rail / stanchions would block the broadcast
+    // cameras that look over the wall); the panel seams and the lit top bevel are drawn in the barrier shader
     gg.cbox([len, 0.05, 0.07], 0.01, { p: [0, 1.13, -0.1], m: Ring.STEEL });
-    gg.cbox([len, 0.07, 0.09], 0.015, { p: [0, 2.31, -0.1], m: Ring.STEEL });
-    gg.cbox([len, 0.018, 0.1], 0.005, { p: [0, 2.352, -0.1], m: Ring.CHROME });
-    for (const sx of [-1, 1]) {
-      gg.cbox([0.055, 1.18, 0.075], 0.012, { p: [sx * len / 6, 1.72, -0.1], m: Ring.STEEL });
-      for (const yy of [1.3, 1.72, 2.14]) gg.bolt([sx * len / 6, yy, -0.145], [0, 0, -1], 0.011, 0.007, { m: Ring.CHROME });
-    }
   });
   const postTeam = (k: number): number => (k === 3 || k === 4 ? 2 : k === 7 || k === 0 ? 3 : 1);
   eachVertex(rg, wallC, (gg, k) => {
@@ -632,7 +627,7 @@ export function buildArenaGeometry(theme: ArenaTheme): ArenaGeometry {
 
   return {
     structure: g.toGeometry(), ring: rg.toGeometry(), led: led.toGeometry(), screens, cones, pools, ribbons, barrier, tiers,
-    spots: spots.map((x) => ({ pos: x.pos, target: x.target })),
+    spots: spots.map((x) => ({ pos: x.pos, target: x.target, tint: x.tint })),
     coneIndexPerBeam: (rings.length - 1) * RAD * 6,
     beamCount: spots.length,
   };

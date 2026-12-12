@@ -79,11 +79,11 @@ export function createConeMaterial(theme: ArenaTheme, u: ArenaUniforms): ShaderM
     depthWrite: false,
     blending: AdditiveBlending,
     side: DoubleSide,
-    uniforms: { uTime: u.uTime, uCol: new Uniform(new Color(0xffffff)), uGain: new Uniform(0.34) },
+    uniforms: { uTime: u.uTime, uCol: new Uniform(new Color(0xffffff)), uGain: new Uniform(0.3) },
     vertexShader: /* glsl */ `
       attribute vec3 aApex; attribute vec3 aTarget; attribute float aPhase; attribute float aU; attribute vec3 aTint;
       uniform float uTime;
-      varying float vU; varying vec3 vN; varying vec3 vV; varying float vA; varying vec3 vTint;
+      varying float vU; varying vec3 vN; varying vec3 vV; varying float vA; varying vec3 vTint; varying float vWy;
       vec3 sway(float t, float ph){ return vec3(sin(t * 0.55 + ph) * 1.5 + sin(t * 1.3 + ph * 2.0) * 0.35, 0.0, cos(t * 0.47 + ph * 1.7) * 1.2); }
       void main(){
         vec3 f = normalize(aTarget + sway(uTime, aPhase) - aApex);
@@ -91,6 +91,7 @@ export function createConeMaterial(theme: ArenaTheme, u: ArenaUniforms): ShaderM
         vec3 up = cross(f, r);
         vec3 wp = aApex + r * position.x + up * position.y + f * position.z;
         vN = normalize(r * normal.x + up * normal.y + f * normal.z);
+        vWy = wp.y;
         vec4 mv = viewMatrix * vec4(wp, 1.0);
         vV = normalize(-(mv.xyz));
         vN = normalize((viewMatrix * vec4(vN, 0.0)).xyz);
@@ -101,12 +102,13 @@ export function createConeMaterial(theme: ArenaTheme, u: ArenaUniforms): ShaderM
       }`,
     fragmentShader: /* glsl */ `
       uniform vec3 uCol; uniform float uGain; uniform float uTime;
-      varying float vU; varying vec3 vN; varying vec3 vV; varying float vA; varying vec3 vTint;
+      varying float vU; varying vec3 vN; varying vec3 vV; varying float vA; varying vec3 vTint; varying float vWy;
       void main(){
         float fres = pow(abs(dot(normalize(vN), normalize(vV))), 1.7);
         float along = pow(1.0 - vU, 1.3) * smoothstep(1.0, 0.8, vU);
         float streak = 0.82 + 0.18 * sin(vA * 7.0 + uTime * 0.7 + vU * 3.0);
-        float a = fres * along * streak;
+        // the beams live up in the truss air: they fade out near the floor so the bots and the crowd behind them stay clean
+        float a = fres * along * streak * smoothstep(1.0, 5.2, vWy);
         gl_FragColor = vec4(uCol * vTint * a * uGain, a);
       }`,
   });
@@ -330,8 +332,8 @@ export function createBarrierMaterial(theme: ArenaTheme, u: ArenaUniforms): Shad
         float sheen = (0.5 * bar1 + 0.9 * bar2) * (0.3 + 0.7 * smoothstep(1.2, 2.3, vW.y)) * pEdge;
         // fine scratches
         float scr = smoothstep(0.985, 1.0, h21(floor(vec2(uAlong * 80.0 + vW.y * 11.0, vW.y * 60.0))));
-        float rim = (1.0 - pEdge) * 0.35;                               // bright bevel at the stanchions
-        v += sheen * 0.1 + fres * 0.07 + scr * 0.04 + rim * 0.08;
+        float rim = (1.0 - smoothstep(0.0, 0.018, min(pf, 1.0 - pf))) * 0.9;   // thin lit seam at the panel joints
+        v += sheen * 0.1 + fres * 0.07 + scr * 0.04 + rim * 0.1;
         v *= smoothstep(2.5, 8.0, distance(cameraPosition, vW));
         vec3 col = mix(uColA, uColB, 0.5 + 0.5 * sin(ang * 3.0 + uTime * 0.4)) * uGain;
         col = mix(col, vec3(0.78, 0.86, 1.0) * uGain, clamp(sheen * 0.8 + rim, 0.0, 1.0));

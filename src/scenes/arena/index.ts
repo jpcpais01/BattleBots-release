@@ -30,6 +30,7 @@ import type { GradeConfig } from '../../render/post';
 import type { GameScene, SceneContext } from '../types';
 import { createCrowd, type Crowd, type CrowdCue } from './crowd';
 import { createMotes, type Motes } from './motes';
+import { createHaze, type Haze } from './haze';
 import { buildFloorTextures, type FloorTextures } from './floorTex';
 import { MatchCard, buildScreenAtlas2, buildSponsorStrip, type ScreenInfo } from './signage';
 import {
@@ -124,6 +125,7 @@ export class ArenaScene implements GameScene {
   private ray = new Raycaster();
   private crowd: Crowd;
   private motes: Motes | null = null;
+  private haze: Haze | null = null;
   private contact = new ContactShadows();
   private _cp = new Vector3();
   private geos: BufferGeometry[] = [];
@@ -231,6 +233,11 @@ export class ArenaScene implements GameScene {
     cones.frustumCulled = false;
     cones.renderOrder = 5;
     this.scene.add(cones);
+    if (quality.haze && quality.beams) {
+      this.haze = createHaze(theme, this.uniforms, geo.spots, quality.tier === 'high');
+      this.haze.setBeams(Math.min(beamsN, 12));
+      this.scene.add(this.haze.mesh);
+    }
     const poolMat = createPoolMaterial(theme, this.uniforms);
     const pools = new Mesh(geo.pools, poolMat);
     pools.frustumCulled = false;
@@ -454,6 +461,7 @@ export class ArenaScene implements GameScene {
     this.card.update(dt);
     this.motes?.setViewHeight(this.ctx.gl.size.height * this.ctx.gl.pixelRatio);
     this.crowd.setFx(this.ctx.gl.fxLevel);
+    if (this.haze) this.haze.mesh.visible = this.ctx.gl.fxLevel < 2;
     this.crowd.setCheer(0.2 + 0.18 * Math.sin(this.uniforms.uTime.value * 0.23));
   }
 
@@ -478,6 +486,7 @@ export class ArenaScene implements GameScene {
     this.ringMat.dispose();
     this.crowd.dispose();
     this.motes?.dispose();
+    this.haze?.dispose();
     this.contact.dispose();
     this.floorTex.dispose();
     this.atlas.dispose();

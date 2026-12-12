@@ -128,7 +128,7 @@ float rRough = 0.5; float rMetal = 0.0; float rH = 0.0; float rAO = 1.0; vec3 rE
     float stitchP = smoothstep(0.05, 0.015, abs(sd - 0.22)) * rdash(P.y, 0.02, 0.58, far);
     rH = puff * 0.01 + (grainN - 0.5) * 0.0006 * (1.0 - far) - stitchP * 0.001 * (1.0 - far);
     vec3 base = vc * (0.8 + 0.4 * puff) * (1.0 - 0.5 * seamG) * (1.0 - 0.25 * band);
-    base = mix(base, uAccent * 0.5 + vec3(0.1), stitchP * 0.7 * (1.0 - far));
+    base = mix(base, uAccent * 0.5 + vec3(0.1), stitchP * 0.45 * (1.0 - far));
     base *= 0.9 + 0.2 * grainN;
     base *= 1.0 - grime * 0.5;
     diffuseColor.rgb = base;
@@ -182,7 +182,7 @@ const FRAG_NORMAL = /* glsl */ `
 `;
 const FRAG_AO = /* glsl */ `
 #include <lights_fragment_end>
-reflectedLight.indirectDiffuse *= rAO;
+reflectedLight.indirectDiffuse = reflectedLight.indirectDiffuse * rAO + diffuseColor.rgb * 0.045 * rAO * (1.0 - rMetal);
 reflectedLight.directDiffuse *= mix(1.0, rAO, 0.5);
 `;
 
