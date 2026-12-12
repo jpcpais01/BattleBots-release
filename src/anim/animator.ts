@@ -42,6 +42,8 @@ export const MAX_JOINT_STEP = (36 * Math.PI) / 180;
 const _ql = new Quaternion();
 /** end-effector target speed limits: hands in arm lengths per second, pose-owned feet in leg lengths per second */
 const HAND_SLEW = 7.6;
+/** the hand direction (seen from the shoulder) may turn this fast (rad/s): a hand swept across the body passes close to the shoulder, where the arm would otherwise whip */
+const HAND_TURN = 24;
 const AX_REF = 0.47;
 const FOOT_SLEW = 8.5;
 
@@ -416,6 +418,8 @@ export class Animator {
     // ---- locomotion
     this.loco.suppress[0] = !free && out[CH.fw0] > 0.02;
     this.loco.suppress[1] = !free && out[CH.fw1] > 0.02;
+    const ck = this.runner.cm && !this.runner.done ? this.runner.cm.def.kind : '';
+    this.loco.airAllowed = ck === 'dodge' || ck === 'strike';
     this.loco.update(dt, root, free, Math.max(2, bot.stats.speed));
 
     // ---- pelvis orientation
@@ -674,6 +678,28 @@ export class Animator {
         } else hs.set(tx, ty, tz);
       }
       _v1.copy(hs);
+      // turn-rate limit on the hand direction around the shoulder (the radius is free): a straight-line hand path that crosses the shoulder would flip the arm
+      _v3.subVectors(_v1, _v2);
+      const hr = _v3.length();
+      if (hr > 1e-4) {
+        _v3.multiplyScalar(1 / hr);
+        const pd = this.polarDir[i];
+        if (!this.polarOk[i] || instant) {
+          pd.copy(_v3);
+          this.polarOk[i] = true;
+        } else {
+          const ang = Math.acos(clamp(pd.dot(_v3), -1, 1));
+          const mxA = HAND_TURN * dt;
+          if (ang > mxA) {
+            if (ang > 3.05) _v4.set(0, 1, 0).cross(pd);
+            else _v4.crossVectors(pd, _v3);
+            if (_v4.lengthSq() < 1e-8) _v4.set(1, 0, 0);
+            pd.applyAxisAngle(_v4.normalize(), mxA);
+            this.slewed++;
+          } else pd.copy(_v3);
+        }
+        _v1.copy(_v2).addScaledVector(pd, hr);
+      }
       _pole.set(side * out[CHI.aex[i]], out[CHI.aey[i]], -0.15);
       if (this.armPerpOk[i] && !instant) limitPoleTwist(_v2, _v1, _pole, this.armPerp[i], 0.42);
       solveTwoBone(_v2, _v1, r.upper, r.fore, _pole, _res, 1);
@@ -698,6 +724,8 @@ export class Animator {
   private readonly armPerpOk = [false, false];
   private readonly handS = [new Vector3(), new Vector3()];
   private readonly handSOk = [false, false];
+  private readonly polarDir = [new Vector3(0, 0, 1), new Vector3(0, 0, 1)];
+  private readonly polarOk = [false, false];
   private readonly footS = [new Vector3(), new Vector3()];
   private readonly footSOk = [false, false];
   /** diagnostics: how often an end-effector target had to be slewed */

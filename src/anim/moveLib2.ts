@@ -24,21 +24,22 @@ const cues = (act: number, heavy = true): MoveDef['cues'] => [
 add({
   id: 'flinch', kind: 'react', blendIn: 0.04,
   segs: [
-    seg(REC, 0.07, E.out2, { pDrop: 0.11, sPitch: 0.27, nPitch: 0.24, ay0: 0.2, az0: 0.3, ay1: 0.22, az1: 0.26, aex0: 0.55, aex1: 0.5, sYaw: -0.3 }),
-    seg(REC, 0.2, E.io2),
+    seg(REC, 0.09, E.out2, { pDrop: 0.11, sPitch: 0.27, nPitch: 0.24, ax0: 0.4, ay0: 0.2, az0: 0.34, ax1: 0.34, ay1: 0.22, az1: 0.3, aex0: 0.55, aex1: 0.5, sYaw: -0.3 }),
+    seg(REC, 0.22, E.io2),
   ],
 });
 
 // Heavy-hit reactions (force >= 0.85 or a crit): the torso whips around against the planted hips, the knees buckle, the arms flare and the
 // body gives a step back. A = twist one way, B = the other (chosen from which of the attacker's hands landed).
 for (const [id, sg] of [['hitHeavyA', 1], ['hitHeavyB', -1]] as const) {
-  const arms = (o: number): SparsePose => ({ ax0: 0.46 + o, ay0: 0.02, az0: 0.16, aex0: 0.9, aey0: -0.4, ax1: 0.5 + o, ay1: 0.04, az1: 0.1, aex1: 0.9, aey1: -0.4 });
+  // the arms are thrown out and back (hands >= 0.4 arm lengths from the shoulders, so the elbow never folds shut and the IK stays stable)
+  const arms = (wide: number, up: number, fwd: number): SparsePose => ({ ax0: wide, ay0: up, az0: fwd, aex0: 0.9, aey0: -0.5, ax1: wide - 0.06, ay1: up - 0.04, az1: fwd + 0.04, aex1: 0.9, aey1: -0.5 });
   add({
-    id, kind: 'react', blendIn: 0.03, turnMul: 0.35,
+    id, kind: 'react', blendIn: 0.05, turnMul: 0.35,
     segs: [
-      sp(REC, 0.07, { ...arms(0), pDrop: 0.2, pYaw: -0.22 + 0.3 * sg, sYaw: -0.2 + 0.5 * sg, cYaw: 0.2 * sg, sPitch: -0.12, sRoll: 0.1 * sg, nPitch: -0.2, look: 0.6 }),
-      sp(REC, 0.14, { ...arms(0.08), pDrop: 0.25, pYaw: -0.22 + 0.48 * sg, sYaw: -0.2 + 0.7 * sg, cYaw: 0.32 * sg, sPitch: 0.12, sRoll: -0.16 * sg, nPitch: 0.1, nYaw: -0.25 * sg, look: 0.45 }),
-      sp(REC, 0.15, { ...arms(0.04), pDrop: 0.17, pYaw: -0.22 + 0.2 * sg, sYaw: -0.2 + 0.32 * sg, cYaw: 0.12 * sg, sPitch: 0.18, sRoll: 0.06 * sg, nPitch: 0.12, look: 0.7 }),
+      sp(REC, 0.1, { ...arms(0.78, 0.18, 0.2), pDrop: 0.2, pYaw: -0.22 + 0.3 * sg, sYaw: -0.2 + 0.5 * sg, cYaw: 0.2 * sg, sPitch: -0.12, sRoll: 0.1 * sg, nPitch: -0.2, look: 0.6 }),
+      sp(REC, 0.14, { ...arms(0.98, 0.08, -0.06), pDrop: 0.25, pYaw: -0.22 + 0.48 * sg, sYaw: -0.2 + 0.7 * sg, cYaw: 0.32 * sg, sPitch: 0.12, sRoll: -0.16 * sg, nPitch: 0.1, nYaw: -0.25 * sg, look: 0.45 }),
+      sp(REC, 0.15, { ...arms(0.84, 0.02, 0.1), pDrop: 0.17, pYaw: -0.22 + 0.2 * sg, sYaw: -0.2 + 0.32 * sg, cYaw: 0.12 * sg, sPitch: 0.18, sRoll: 0.06 * sg, nPitch: 0.12, look: 0.7 }),
       sp(REC, 0.18, { pDrop: 0.1, sYaw: -0.22, sPitch: 0.14 }),
       sp(REC, 0.14),
     ],
@@ -49,8 +50,8 @@ for (const [id, sg] of [['hitHeavyA', 1], ['hitHeavyB', -1]] as const) {
 add({
   id: 'stagger', kind: 'react', blendIn: 0.05, noTurn: false, turnMul: 0.3,
   segs: [
-    seg(REC, 0.14, E.out2, { ax0: 0.5, ay0: -0.05, az0: 0.25, aex0: 0.9, ax1: 0.55, ay1: 0, az1: 0.12, aex1: 0.9, pDrop: 0.14, sPitch: -0.14, nPitch: -0.12, pYaw: -0.1, sYaw: -0.1, sRoll: 0.15, look: 0.8 }),
-    seg(REC, 0.34, E.io2, { ax0: 0.42, ay0: -0.2, az0: 0.1, aex0: 0.9, ax1: 0.48, ay1: -0.15, az1: 0.06, aex1: 0.9, pDrop: 0.1, sPitch: 0.02, sRoll: -0.12, pYaw: -0.3, nPitch: 0.15, look: 0.9 }),
+    seg(REC, 0.16, E.out2, { ax0: 0.74, ay0: 0.1, az0: 0.14, aex0: 0.9, ax1: 0.8, ay1: 0.14, az1: 0.04, aex1: 0.9, pDrop: 0.14, sPitch: -0.14, nPitch: -0.12, pYaw: -0.1, sYaw: -0.1, sRoll: 0.15, look: 0.8 }),
+    seg(REC, 0.34, E.io2, { ax0: 0.66, ay0: -0.1, az0: 0.1, aex0: 0.9, ax1: 0.7, ay1: -0.06, az1: 0.0, aex1: 0.9, pDrop: 0.1, sPitch: 0.02, sRoll: -0.12, pYaw: -0.3, nPitch: 0.15, look: 0.9 }),
     seg(REC, 0.34, E.io2),
   ],
   root: [{ t0: 0, t1: 0.5, z: -0.45, ease: E.out2 }],
@@ -82,7 +83,7 @@ function fall(id: string, dir: 1 | -1, lie: number, getup: boolean, ko: boolean)
   const segs: SegDef[] = dir === 1
     ? [
       // 0 recoil: the chest takes the hit, knees give
-      sp(REC, 0.12, { free: 1, pPitch: -0.34, pDrop: 0.1, sPitch: -0.1, nPitch: -0.4, look: 0.4, fw0: 1, fw1: 1, fx0: 0.2, fx1: 0.24, fy0: 0.0, fy1: 0.0, fz0: 0.1, fz1: -0.12, fp0: 0, fp1: 0, ax0: 0.55, ay0: 0.05, az0: 0.05, aex0: 0.9, ax1: 0.55, ay1: 0.05, az1: 0.05, aex1: 0.9 }),
+      sp(REC, 0.12, { free: 1, pPitch: -0.34, pDrop: 0.1, sPitch: -0.1, nPitch: -0.4, look: 0.4, fw0: 1, fw1: 1, fx0: 0.2, fx1: 0.24, fy0: 0.0, fy1: 0.0, fz0: 0.1, fz1: -0.12, fp0: 0, fp1: 0, ax0: 0.72, ay0: 0.12, az0: 0.12, aex0: 0.9, ax1: 0.72, ay1: 0.12, az1: 0.12, aex1: 0.9 }),
       // 1 topple: tips over the heels, legs kick up and forward, arms fling out
       sp(REC, 0.3, { free: 1, look: 0.3, pPitch: -0.95, pY: 0.42, pZ: -0.3, nPitch: -0.3, sPitch: -0.05, fw0: 1, fw1: 1, fx0: 0.22, fx1: 0.26, fy0: 0.42, fy1: 0.3, fz0: 0.5, fz1: 0.36, fp0: 0.2, fp1: 0.2, fk0: 0.2, fk1: 0.2, ax0: 0.75, ay0: 0.25, az0: -0.1, aex0: 0.9, ax1: 0.7, ay1: 0.2, az1: -0.1, aex1: 0.9, hand0: 1, hand1: 1 }),
       // 2 land: back plate slams the floor, legs follow down
@@ -93,7 +94,7 @@ function fall(id: string, dir: 1 | -1, lie: number, getup: boolean, ko: boolean)
       sp(REC, lie, { ...base, nPitch: base.nPitch! - 0.04 }),
     ]
     : [
-      sp(REC, 0.12, { free: 1, pPitch: 0.3, pDrop: 0.1, sPitch: 0.1, nPitch: 0.1, look: 0.4, fw0: 1, fw1: 1, fx0: 0.2, fx1: 0.24, fy0: 0.0, fy1: 0.0, fz0: 0.1, fz1: -0.1, fp0: 0, fp1: 0, ax0: 0.55, ay0: 0.05, az0: 0.05, aex0: 0.9, ax1: 0.55, ay1: 0.05, az1: 0.05, aex1: 0.9 }),
+      sp(REC, 0.12, { free: 1, pPitch: 0.3, pDrop: 0.1, sPitch: 0.1, nPitch: 0.1, look: 0.4, fw0: 1, fw1: 1, fx0: 0.2, fx1: 0.24, fy0: 0.0, fy1: 0.0, fz0: 0.1, fz1: -0.1, fp0: 0, fp1: 0, ax0: 0.72, ay0: 0.12, az0: 0.12, aex0: 0.9, ax1: 0.72, ay1: 0.12, az1: 0.12, aex1: 0.9 }),
       sp(REC, 0.3, { free: 1, look: 0.3, pPitch: 0.9, pY: 0.45, pZ: 0.25, nPitch: -0.2, fw0: 1, fw1: 1, fx0: 0.22, fx1: 0.24, fy0: 0.3, fy1: 0.25, fz0: -0.4, fz1: -0.45, fp0: 0.5, fp1: 0.5, ax0: 0.45, ay0: 0.0, az0: 0.5, aex0: 0.6, aex1: 0.6, ax1: 0.5, ay1: 0.0, az1: 0.4, hand0: 1, hand1: 1 }),
       sp(REC, 0.2, { ...base, pPitch: 1.4, pY: 0.1 }),
       sp(REC, 0.16, { ...base, pPitch: 1.34, pY: 0.07 }),
@@ -121,7 +122,7 @@ function fall(id: string, dir: 1 | -1, lie: number, getup: boolean, ko: boolean)
   }
   const landT = 0.12 + 0.3 + 0.2;
   return {
-    id, kind: 'react', blendIn: 0.08, freeBody: true,
+    id, kind: 'react', blendIn: 0.11, freeBody: true,
     segs,
     // the body slides away from the attacker while it topples, then stays put
     root: [{ t0: 0, t1: 0.52, z: away * (dir === 1 ? 0.55 : 0.35), ease: E.out2 }],
