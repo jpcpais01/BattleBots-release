@@ -749,6 +749,15 @@ export class Broadcast {
       if (SHOTS[want] && this.kind !== want) this.enter(want, true);
       return;
     }
+    // a bot has stepped into the sight line of the camera on air: cut to another clear shot (a cut reads as TV, a slide does not)
+    if (this.blockedT > 0.2 && this.noPlaceT === 0) {
+      const k = this.pick(ctx, true);
+      if (k) {
+        this.tele.fixes++;
+        this.enter(k, true);
+        return;
+      }
+    }
     const minLen = Math.max(1.5, this.shotLen);
     const phaseWant = this.phaseOverride(ctx);
     const blind = this.noPlaceT > 0.25;
