@@ -158,11 +158,12 @@ export const HUD_CSS = /* css */ `
 .bb-vs.out{display:flex;animation:bb-fade .4s ease-in forwards}
 .bb-vs-lab{flex:0 0 auto;margin:0 auto;padding:calc(var(--u)*1.2) calc(var(--u)*4);clip-path:var(--hs);background:rgba(8,10,16,.72);text-align:center;font:700 var(--t-xs)/1 var(--f-ui);letter-spacing:.22em;text-indent:.22em;text-transform:uppercase;color:var(--tx2);animation:bb-rise .4s .1s both}
 .bb-vs-row{display:flex;align-items:center;justify-content:center;gap:calc(var(--u)*3);flex:0 0 100%}
-.bb-card{position:relative;flex:0 1 calc(var(--u)*62);min-width:0;padding:calc(var(--u)*2.4) calc(var(--u)*4);background:linear-gradient(165deg,rgba(26,32,46,.88),rgba(6,8,13,.88));clip-path:var(--hcut);box-shadow:inset 0 -3px 0 var(--ac),inset 0 1px 0 rgba(255,255,255,.12);animation:bb-cardL .45s cubic-bezier(.2,.9,.2,1) both}
+.bb-card{position:relative;flex:0 1 calc(var(--u)*72);min-width:0;padding:calc(var(--u)*2.4) calc(var(--u)*4);background:linear-gradient(165deg,color-mix(in srgb,var(--ac) 30%,#0b0e16),rgba(6,8,13,.9) 70%);clip-path:var(--hcut);box-shadow:inset 0 -3px 0 var(--ac),inset 0 1px 0 rgba(255,255,255,.12);animation:bb-cardL .45s cubic-bezier(.2,.9,.2,1) both}
 .bb-card.r{text-align:right;animation-name:bb-cardR}
 .bb-card b{display:block;font:800 italic calc(var(--u)*8.4)/.95 var(--f-disp);text-transform:uppercase;letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:.06em}
-.bb-card i{display:block;margin-top:calc(var(--u)*1.4);font:700 var(--t-xs)/1 var(--f-ui);font-style:normal;letter-spacing:.14em;text-transform:uppercase;color:var(--tx2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.bb-card i em{font-style:normal;margin:0 .6em;opacity:.6}
+.bb-card i{display:block;margin-top:calc(var(--u)*1.4);font:700 var(--t-xs)/1 var(--f-ui);font-style:normal;letter-spacing:.09em;text-transform:uppercase;color:var(--tx2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bb-card i em{font-style:normal;margin:0 .45em;opacity:.6}
+.bb-card i{color:color-mix(in srgb,var(--ac) 55%,#fff)}
 .bb-vstxt{flex:0 0 auto;font:900 italic calc(var(--u)*16)/.8 var(--f-disp);color:var(--brand-hi);padding-right:.08em;text-shadow:0 3px 0 rgba(120,50,0,.7),0 0 calc(var(--u)*5) rgba(255,150,20,.5);animation:bb-vs .5s cubic-bezier(.2,1,.4,1) .25s both}
 
 /* ---------- result banner / caption ---------- */

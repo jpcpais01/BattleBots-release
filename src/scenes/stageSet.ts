@@ -180,7 +180,7 @@ export class StageSet {
   private names: { mesh: Mesh; tex: CanvasTexture; mat: ShaderMaterial } | null = null;
   private disposables: Array<{ dispose(): void }> = [];
   private time = 0;
-  private logoLevel = 0.45;
+  private logoLevel = 0.22;
 
   constructor(accent: number) {
     this.tex = paintWall();
@@ -197,7 +197,7 @@ export class StageSet {
         uTintR: { value: new Color(0xff6a2a) },
         uVs: { value: 0 },
         uTime: { value: 0 },
-        uLogo: { value: 0.45 },
+        uLogo: { value: 0.22 },
       },
     });
     const wg = new CylinderGeometry(WALL_R, WALL_R, WALL_H, 40, 1, true, Math.PI - WALL_ARC / 2, WALL_ARC);

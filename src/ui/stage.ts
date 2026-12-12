@@ -87,7 +87,7 @@ export class Stage {
     r.autoSpin = f.spin ?? 0.2;
     g.spinBase = r.autoSpin;
     g.heroYaw = f.yaw ?? 0.5;
-    g.setWallLogo(preset === 'title' || preset === 'settings' ? 0 : 0.4);
+    g.setWallLogo(preset === 'title' || preset === 'settings' ? 0 : 0.22);
     r.pitchTarget = f.pitch ?? 0.1;
     // wide-and-short screens (a phone in landscape): the title block takes the top of the screen, so the bot is framed smaller and lower
     const wideShort = preset === 'title' && this.gl.size.width / Math.max(1, this.gl.size.height) > 1.9;
