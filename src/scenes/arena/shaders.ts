@@ -280,7 +280,11 @@ export function createRibbonMaterial(theme: ArenaTheme, u: ArenaUniforms, strip:
   });
 }
 
-/** Faint hexagonal energy barrier above the ring walls (additive; brightens at the rim, pulses round the ring). */
+/**
+ * Glossy polycarbonate panels above the ring walls (additive, so no sorting trouble): a faint hex energy grid, soft light-bar
+ * reflections that slide across the panels as the camera moves, a fresnel sheen at grazing angles, tiny scratches and a lit
+ * bevel along the top. Fades out with distance to the camera so the nearest sheet never washes out the frame.
+ */
 export function createBarrierMaterial(theme: ArenaTheme, u: ArenaUniforms): ShaderMaterial {
   return new ShaderMaterial({
     transparent: true,
@@ -305,11 +309,32 @@ export function createBarrierMaterial(theme: ArenaTheme, u: ArenaUniforms): Shad
         float ang = atan(vW.z, vW.x);
         float travel = pow(0.5 + 0.5 * sin(ang * 5.0 - uTime * 1.1), 6.0);
         float top = smoothstep(0.93, 1.0, vUv.y) * 0.6 + smoothstep(0.08, 0.0, vUv.y) * 0.4;
-        float v = edge * (0.02 + 0.12 * travel) * 0.8 + tw * edge * 0.04 + top * 0.22;
+        float v = edge * (0.02 + 0.1 * travel) * 0.7 + tw * edge * 0.035 + top * 0.2;
         v *= 0.55 + 0.45 * smoothstep(0.0, 0.25, vUv.y);
-        // the sheet nearest the camera would wash the whole frame: fade it out by distance
+
+        // polycarbonate: panel-local coordinates from the octagon edge this fragment is on
+        float kk = floor(ang * 1.2732395 + 0.5);
+        float thc = kk * 0.7853982;
+        vec2 tn = vec2(cos(thc), sin(thc)); vec2 tt = vec2(-tn.y, tn.x);
+        float uAlong = dot(vW.xz, tt);
+        float panel = 5.09 * 0.8284271 / 3.0;                         // panel width (metres): one third of an edge
+        float pf = fract((uAlong + panel * 1.5) / panel);
+        float pEdge = smoothstep(0.0, 0.05, min(pf, 1.0 - pf));       // 0 at the stanchions
+        vec3 V = normalize(cameraPosition - vW);
+        float facing = abs(dot(V.xz, tn)) / max(length(V.xz), 1e-3);
+        float fres = pow(1.0 - clamp(abs(dot(normalize(vec3(tn.x, 0.0, tn.y)), V)), 0.0, 1.0), 2.2);
+        // light-bar reflections: bands in view-dependent coordinates (the truss rows mirrored in the glass), two sizes
+        float vp = (dot(V.xz, tt) / max(abs(dot(V.xz, tn)), 0.2)) * 0.5 + vW.y * 0.1;
+        float bar1 = smoothstep(0.1, 0.0, abs(fract(uAlong * 0.31 + vp * 1.7 + vW.y * 0.42) - 0.5) - 0.06);
+        float bar2 = smoothstep(0.05, 0.0, abs(fract(uAlong * 0.7 - vp * 2.3 - vW.y * 0.9 + 0.3) - 0.5) - 0.015);
+        float sheen = (0.5 * bar1 + 0.9 * bar2) * (0.3 + 0.7 * smoothstep(1.2, 2.3, vW.y)) * pEdge;
+        // fine scratches
+        float scr = smoothstep(0.985, 1.0, h21(floor(vec2(uAlong * 80.0 + vW.y * 11.0, vW.y * 60.0))));
+        float rim = (1.0 - pEdge) * 0.35;                               // bright bevel at the stanchions
+        v += sheen * 0.1 + fres * 0.07 + scr * 0.04 + rim * 0.08;
         v *= smoothstep(2.5, 8.0, distance(cameraPosition, vW));
         vec3 col = mix(uColA, uColB, 0.5 + 0.5 * sin(ang * 3.0 + uTime * 0.4)) * uGain;
+        col = mix(col, vec3(0.78, 0.86, 1.0) * uGain, clamp(sheen * 0.8 + rim, 0.0, 1.0));
         gl_FragColor = vec4(col, clamp(v, 0.0, 1.0));
       }`,
   });
