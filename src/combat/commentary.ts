@@ -1,0 +1,132 @@
+/**
+ * Commentary ticker: short broadcast lines driven by what the director and the world report (DESIGN 7.1c).
+ * Variety memory: a line is never repeated inside the last RECENT lines of its pool, a pool is not reused back to back, and lines are spaced
+ * out (a big moment - knockdown, limb off, KO - may cut in front of a quiet one but never of another big one).
+ */
+
+type Say = (tag: string, text: string) => void;
+
+/** `{a}` is the subject bot, `{b}` the other one, `{m}` the move */
+const POOLS: Record<string, string[]> = {
+  openFirst: ['{a} and {b} touch gloves and the first round is on.', 'Round one. Both bots feeling for the range.', 'Here we go. {a} against {b}, three rounds, no mercy.'],
+  openLater: ['Round {r}. {a} looks fresh, {b} will want this one.', 'Round {r} is underway, and somebody has to take it.', 'Back to the center for round {r}.'],
+  feel: ['{a} is probing with the jab.', '{a} measures {b} from the outside.', 'Feeling out the distance, {a} tests the guard.', '{a} keeps {b} honest with the lead hand.'],
+  exch: ['{a} lets the hands go!', 'Here comes a flurry from {a}!', '{a} steps in and throws a combination.', '{a} commits, {b} has to answer!', 'Heavy traffic in the middle, {a} swinging.'],
+  counter: ['{a} counters the moment {b} opens up!', 'Beautiful counter by {a}.', '{b} walks into it, {a} was waiting.', '{a} slips and fires right back!'],
+  swingFor: ['{a} takes over the round.', 'The momentum is all {a} now.', '{b} is on the back foot, {a} smells it.'],
+  pressure: ['{a} has {b} pinned in the corner.', '{b} is backed into the ropes, {a} walks him down.', 'No room to run for {b}.'],
+  clinch: ['They tie up in the clinch.', '{a} grabs hold, the ref is watching.', 'Clinch! Both bots catch their breath.'],
+  shove: ['{a} shoves {b} off and resets.', 'Pushed away. Back to the outside.'],
+  stalemate: ['Not much happening. The crowd wants action.', 'Both bots circling, waiting for a mistake.', 'A staring contest in the center of the ring.'],
+  taunt: ['{a} is showing off now.', '{a} taunts {b}, that is confidence.', 'Disrespect from {a}, and {b} does not like it.'],
+  hitHead: ['{m} to the head! {b} rocks back.', 'That {m} snapped the head of {b} around!', 'A clean {m} on the helmet of {b}.'],
+  hitBody: ['{m} to the body, you can hear the plating ring.', '{a} lands the {m} on the chest plate.', 'Solid {m} to the midsection.'],
+  hitLeg: ['{a} chops the leg with a {m}.', '{b} is wobbling after that {m} to the leg.', "Low {m}! The knee of {b} buckles."],
+  hitArm: ['{a} goes after the arm with a {m}.', 'The {m} lands on the arm of {b}, that guard is getting weaker.'],
+  crit: ['CRITICAL! {a} found the weak spot.', 'That one hurt. {a} lands a crushing {m}!', 'Huge {m} from {a}!'],
+  combo3: ['{a} strings together a {n} hit combination!', '{n} straight from {a}, {b} cannot get out!'],
+  block: ['{b} absorbs it on the guard.', 'Blocked cleanly by {b}.', '{b} soaks up the {m}, slides back.'],
+  evade: ['{b} slips it, the {m} whistles past.', 'Nothing there, {b} was gone.', '{b} reads it perfectly.'],
+  parry: ['Parried! {b} turns the {m} aside!', '{b} deflects it, wide open now.'],
+  knock: ['DOWN! {b} goes down!', 'And {b} hits the canvas!', '{a} drops {b} with that {m}!'],
+  count: ['The ref is counting over {b}.', '{b} is trying to get up.'],
+  getup: ['{a} beats the count and is back up.', 'Back on its feet, {a} is still in this.', '{a} climbs up, wobbling.'],
+  head: ['HEAD OFF! The crowd goes wild!', 'The head goes flying!'],
+  limb: ['{p} OFF! {b} is missing a piece.', 'That {p} is gone! Somebody get a wrench.', '{p} torn away, {b} is in trouble.'],
+  reactor: ['The reactor of {b} is going critical!', 'Reactor alarm on {b}, this is it!'],
+  hurt: ['{a} is badly hurt, covering up.', '{a} is in survival mode.', '{a} is running on fumes.'],
+  roundEnd: ['End of round {r}.', 'The bell saves a few circuits. Round {r} is done.'],
+  ko: ['It is over! {a} wins by knockout!', 'That is the fight! {a} stands victorious.'],
+  koCount: ['The ten count! {a} wins it!', '{b} could not beat the count.'],
+  decision: ['Going to the judges.', 'Three rounds in the books, the cards will decide it.'],
+};
+
+const MOVE_NAME: Record<string, string> = {
+  jab: 'jab', cross: 'cross', hook: 'hook', uppercut: 'uppercut', haymaker: 'haymaker', frontKick: 'front kick', lowKick: 'low kick', roundhouse: 'roundhouse kick',
+  jet: 'jet punch', piston: 'piston strike', buzzsaw: 'buzzsaw', tesla: 'tesla coil', parryCounter: 'counter', shove: 'shove',
+};
+const PART_NAME: Record<string, string> = { armL: 'ARM', armR: 'ARM', legL: 'LEG', legR: 'LEG', head: 'HEAD' };
+
+const RECENT = 6;
+/** line weights: bigger = may interrupt a quiet line; 0 = filler */
+const PRIO: Record<string, number> = {
+  openFirst: 2, openLater: 2, feel: 0, exch: 1, counter: 2, swingFor: 1, pressure: 1, clinch: 1, shove: 0, stalemate: 1, taunt: 1, hitHead: 1, hitBody: 0, hitLeg: 1, hitArm: 1,
+  crit: 2, combo3: 2, block: 0, evade: 0, parry: 2, knock: 4, count: 1, getup: 2, head: 5, limb: 4, reactor: 4, hurt: 1, roundEnd: 3, ko: 5, koCount: 5, decision: 3,
+};
+
+export class Commentator {
+  private last: Record<string, number[]> = {};
+  private lastPool = '';
+  private cooldown = 0;
+  private curPrio = 0;
+  private tag = 0;
+  /** lines said, for the tools */
+  said = 0;
+  readonly log: string[] = [];
+  muted = false;
+
+  constructor(private readonly names: [string, string], private readonly out: Say, private readonly pick: () => number) {}
+
+  /** a new beat of the show: whatever was being said is over */
+  cooldown0(): void {
+    this.cooldown = 0;
+    this.curPrio = 0;
+    this.lastPool = '';
+  }
+
+  update(dt: number): void {
+    if (this.cooldown > 0) this.cooldown -= dt;
+  }
+
+  /** the pool tag shown in front of a line */
+  private tagOf(pool: string): string {
+    if (pool === 'knock' || pool === 'count' || pool === 'getup' || pool === 'ko' || pool === 'koCount' || pool === 'decision' || pool === 'roundEnd') return 'REF';
+    if (pool === 'stalemate' || pool === 'swingFor' || pool === 'pressure' || pool === 'hurt' || pool === 'counter') return 'ANALYSIS';
+    return this.tag++ % 5 === 4 ? 'ANALYSIS' : 'CALL';
+  }
+
+  /** a = the bot the line is about (index), vars fill the placeholders */
+  say(pool: string, a: number, vars: { m?: string; n?: number; r?: number; p?: string } = {}): boolean {
+    if (this.muted) return false;
+    const prio = PRIO[pool] ?? 0;
+    if (this.cooldown > 0 && !(prio >= 3 && prio > this.curPrio)) return false;
+    if (pool === this.lastPool && prio < 3) return false;
+    const lines = POOLS[pool];
+    if (!lines) return false;
+    const mem = (this.last[pool] ??= []);
+    let i = Math.floor(this.pick() * lines.length) % lines.length;
+    for (let k = 0; k < lines.length && mem.includes(i) && mem.length < lines.length; k++) i = (i + 1) % lines.length;
+    mem.push(i);
+    if (mem.length > Math.min(RECENT, lines.length - 1)) mem.shift();
+    const A = this.names[a === 0 ? 0 : 1], B = this.names[a === 0 ? 1 : 0];
+    const line = lines[i]
+      .replace(/\{a\}/g, A)
+      .replace(/\{b\}/g, B)
+      .replace(/\{m\}/g, vars.m ? (MOVE_NAME[vars.m] ?? vars.m) : 'strike')
+      .replace(/\{n\}/g, String(vars.n ?? 3))
+      .replace(/\{r\}/g, String(vars.r ?? 1))
+      .replace(/\{p\}/g, vars.p ? (PART_NAME[vars.p] ?? vars.p.toUpperCase()) : 'PART');
+    this.lastPool = pool;
+    this.curPrio = prio;
+    this.cooldown = 2.1 + prio * 0.35;
+    this.said++;
+    if (this.log.length < 40) this.log.push(line);
+    this.out(this.tagOf(pool), line);
+    return true;
+  }
+
+  /** a clean hit: choose a pool from where it landed */
+  hit(att: number, part: string, moveId: string, crit: boolean, combo: number): void {
+    const m = moveId;
+    if (combo >= 3 && this.say('combo3', att, { n: combo })) return;
+    if (crit && this.say('crit', att, { m })) return;
+    const pool = part === 'head' ? 'hitHead' : part === 'legL' || part === 'legR' ? 'hitLeg' : part === 'armL' || part === 'armR' ? 'hitArm' : 'hitBody';
+    this.say(pool, att, { m });
+  }
+
+  partOff(owner: number, part: string): void {
+    // lines are written from the attacker's side
+    const att = owner === 0 ? 1 : 0;
+    this.say(part === 'head' ? 'head' : 'limb', att, { p: part });
+  }
+}

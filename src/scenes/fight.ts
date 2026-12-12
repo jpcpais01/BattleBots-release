@@ -3,6 +3,7 @@ import { clamp, lerp, smoothstep, hyp3 } from '../anim/curves';
 import { MOVES } from '../anim/library';
 import type { BotBuild } from '../bots/data/types';
 import { Brain } from '../combat/brain';
+import { Commentator } from '../combat/commentary';
 import { ReplaySystem, type ReplayClip, type ReplayDetach } from '../combat/replay';
 import { FightDirector, type DirectorEvent } from '../combat/director';
 import { isStyleId, MAKER_STYLE, type StyleId } from '../combat/styles';
@@ -61,6 +62,7 @@ export class FightScene implements GameScene {
   readonly fighters: [Fighter, Fighter];
   readonly director: FightDirector;
   readonly replay: ReplaySystem;
+  readonly comm: Commentator;
   readonly styles: [StyleId, StyleId];
   readonly particles: Particles;
   readonly trails: MotionTrails;
@@ -186,6 +188,7 @@ export class FightScene implements GameScene {
     this.trails = new MotionTrails(8);
     this.scene.add(this.trails.mesh);
     this.cam = new FightCamera(this.camera, this.rng.fork('cam'));
+    this.comm = new Commentator(this.names, (t, x) => { if (!this.skipping) this.hud.say(t, x); }, (() => { const r = this.rng.fork('comm'); return () => r.next(); })());
     this.director.onEvent = (e) => this.onDirEvent(e);
     const host = init.container ?? ctx.canvas.parentElement ?? document.body;
     this.ownsRoot = true;
@@ -325,9 +328,13 @@ export class FightScene implements GameScene {
 
   private simStep(dt: number): void {
     // an instant replay owns the screen: the sim waits
-    if (this.replay.playing) return;
+    if (this.replay.playing) {
+      this.replayDebt += dt;
+      return;
+    }
     this.simT += dt;
     this.phaseT += dt;
+    this.comm.update(dt);
     this.stepPhase(dt);
     this.director.update(dt);
     this.world.update(dt);
@@ -342,6 +349,7 @@ export class FightScene implements GameScene {
   // ---- instant replays ---------------------------------------------------------------------------------------------
 
   private replayMode: '' | 'live' | 'break' | 'ko' = '';
+  private replayDebt = 0;
   private lastReplayEnd = -99;
   private koReplayDone = false;
   private skippedKo = false;
@@ -389,8 +397,12 @@ export class FightScene implements GameScene {
     if (this.disposed) return;
     this.arena.fitCamera();
     this.cam.aspect = this.camera.aspect;
+    let rdt = frameDt;
     if (this.replay.playing) {
-      if (!this.paused && this.replay.render(frameDt)) this.endReplay();
+      // tools step the sim in bursts between two renders: the replay clock follows the steps that were skipped
+      rdt = Math.max(frameDt, this.replayDebt);
+      this.replayDebt = 0;
+      if (!this.paused && this.replay.render(rdt)) this.endReplay();
     } else for (let fi = 0; fi < 2; fi++) this.fighters[fi].anim.applyRender(alpha);
     // victim jitter while the sim is frozen on an impact
     if (this.jitterT > 0) {
@@ -439,7 +451,7 @@ export class FightScene implements GameScene {
     // the camera clock follows the sim when many steps run between two renders (tools / fast-forward), real time otherwise
     const simDelta = this.simT - this.lastRenderSim;
     this.lastRenderSim = this.simT;
-    this.cam.update(Math.min(4, Math.max(frameDt, simDelta / this.speed)));
+    this.cam.update(Math.min(4, Math.max(frameDt, simDelta / this.speed, rdt)));
     this.particles.flush();
     this.hud.update(frameDt, this.world, this.phase);
     this.applyTimeScale(frameDt);
@@ -461,6 +473,20 @@ export class FightScene implements GameScene {
 
   private onDirEvent(e: DirectorEvent): void {
     if (e.kind === 'knockdown') this.cam.bc.knockdown(e.who === 0 ? 1 : -1);
+    const c = this.comm;
+    switch (e.kind) {
+      case 'exchange': c.say('exch', e.who); break;
+      case 'probe': c.say('feel', e.who); break;
+      case 'counter': c.say('counter', e.who); break;
+      case 'swing': c.say('swingFor', e.who); break;
+      case 'pressure': c.say('pressure', e.who); break;
+      case 'clinch': c.say('clinch', 0); break;
+      case 'shove': c.say('shove', e.who); break;
+      case 'stalemate': c.say('stalemate', 0); break;
+      case 'taunt': c.say('taunt', e.who); break;
+      case 'getup': c.say('getup', e.who); break;
+      default: break;
+    }
   }
 
   /** smear ribbons behind the striking fist / foot (render-time, interpolated positions) */
@@ -625,6 +651,8 @@ export class FightScene implements GameScene {
     this.world.setLive(true);
     this.world.time = 0;
     this.director.startRound(this.world.round);
+    this.comm.cooldown0();
+    this.comm.say(this.world.round <= 1 ? 'openFirst' : 'openLater', this.world.round % 2, { r: this.world.round });
     this.cam.bc.begin();
     this.hud.setRound(this.world.round);
   }
@@ -647,6 +675,8 @@ export class FightScene implements GameScene {
     sfx('sfx:bell', { kind: 'end' });
     sfx('sfx:crowd', { kind: 'cheer', intensity: 0.9 });
     if (!this.skipping) this.hud.callout(`END OF ROUND ${r}`, 'info', false);
+    this.comm.cooldown0();
+    this.comm.say('roundEnd', 0, { r });
   }
 
   private onCount(f: Fighter, n: number): void {
@@ -771,6 +801,7 @@ export class FightScene implements GameScene {
     const mine = a.idx === this.playerIdx || d.idx === this.playerIdx;
     this.excite = Math.min(1.2, this.excite + 0.25 + force * 0.3);
     if (e.parried) {
+      this.comm.say('parry', a.idx, { m: e.moveId });
       P.impactFlash(e.x, e.y, e.z, 0.9, 0.7, 1.3, 2.0);
       P.sparks(e.x, e.y, e.z, -e.dx, 0.3, -e.dz, 14, 4.5, 0.6, 1.2, 2.2);
       this.cam.addTrauma(0.35);
@@ -779,6 +810,7 @@ export class FightScene implements GameScene {
       return;
     }
     if (e.blocked) {
+      this.comm.say('block', a.idx, { m: e.moveId });
       P.impactFlash(e.x, e.y, e.z, 0.35 + force * 0.25, 0.9, 1.1, 1.6);
       P.sparks(e.x, e.y, e.z, -e.dx, 0.2, -e.dz, 6 + ((force * 8) | 0), 3.2, 0.9, 1.0, 1.4);
       this.cam.addTrauma(0.1 + force * 0.12);
@@ -790,6 +822,8 @@ export class FightScene implements GameScene {
     }
     // clean hit: flash, sparks, chips, shake, hit-stop, haptics
     this.cam.bc.hit(e.x, e.y, e.z, force, e.crit, e.knockdown, e.detached);
+    if (e.knockdown) this.comm.say('knock', a.idx, { m: e.moveId });
+    else if (!e.detached) this.comm.hit(a.idx, e.part, e.moveId, e.crit, a.comboCount);
     if (e.knockdown) this.replayEvent('knockdown', 70 + force * 10, e.x, e.y, e.z, e.dx, e.dz, 'KNOCKDOWN');
     else if (e.crit && force >= 0.85) this.replayEvent('crit', 40 + force * 20, e.x, e.y, e.z, e.dx, e.dz, 'BIG HIT');
     const big = force >= 0.85;
@@ -827,6 +861,7 @@ export class FightScene implements GameScene {
     this.lostParts.push({ f: d, part, holder });
     if (d.opp.idx === this.playerIdx) this.detachedByPlayer++;
     this.stumps.push({ f: d, part, t: 6 });
+    this.comm.partOff(d.idx, part);
     if (this.skipping) return;
     // sparks + oil fountain from the stump, camera punch-in and a slice of slow motion
     const { slot, side } = slotOf(part);
@@ -866,6 +901,8 @@ export class FightScene implements GameScene {
     this.endSkip();
     if (m !== 'DECISION') this.replayEvent('ko', 120, l.x, 1.3, l.z, l.x - w.x, l.z - w.z, 'K.O.');
     this.koTarget = l.idx;
+    this.comm.cooldown0();
+    this.comm.say(m === 'KO_COUNT' ? 'koCount' : m === 'DECISION' ? 'decision' : 'ko', w.idx);
     this.cam.koSide = this.fxRng.sign();
     sfx('sfx:ko', { fighter: l.idx, method: m });
     sfx('sfx:bell', { kind: 'end' });
@@ -884,6 +921,7 @@ export class FightScene implements GameScene {
   }
 
   private onReactor(f: Fighter): void {
+    this.comm.say('reactor', f.opp.idx);
     if (this.skipping) {
       f.input.block = false;
       return;
@@ -917,7 +955,7 @@ export class FightScene implements GameScene {
   }
 
   private onEvade(f: Fighter, a: Fighter): void {
-    void a;
+    this.comm.say('evade', a.idx, { m: a.runner.cm?.id });
     if (this.skipping) return;
     f.energy = Math.min(f.energyMax, f.energy + 8);
     sfx('sfx:whoosh', { speed: 1.2, fighter: f.idx, x: f.x, y: 1.2, z: f.z });
@@ -1119,6 +1157,7 @@ export class FightScene implements GameScene {
       camera: { shotT: +this.cam.bc.shotT.toFixed(2), ...this.cam.bc.tele, lengths: this.cam.bc.tele.lengths.slice(-40), history: this.cam.bc.tele.history.slice(-30) },
       replay: this.replay.playing,
       replays: this.replay.played,
+      commentary: { said: this.comm.said, lines: this.comm.log.slice(-8) },
       timer: +Math.max(0, TUNE.roundSeconds - this.world.time).toFixed(1),
       time: +this.world.time.toFixed(2),
       difficulty: this.difficulty,

@@ -1,12 +1,12 @@
 /** Combat tunables in one typed table (DESIGN 3: all tunables in typed constant tables). */
 export const TUNE = {
   /** global damage multiplier on top of move damage x fighter power */
-  dmgScale: 1.6,
+  dmgScale: 1.25,
   /** heads are protected by the helmet: more HP, less damage */
   headHpMul: 2.0,
   headDmgMul: 0.85,
   /** the reactor housing is the biggest target on the bot: more HP keeps REACTOR OVERLOAD from being the default ending */
-  chestHpMul: 1.35,
+  chestHpMul: 1.7,
   /** legs are slimmer than the torso: kicks to the shins hurt more (makes leg KOs reachable) */
   legDmgMul: 1.45,
   /** neck bolts hold: scales the detach chance of the head */
