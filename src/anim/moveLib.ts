@@ -195,7 +195,7 @@ for (const dir of [1, -1] as const) {
       { pDrop: 0.12, sRoll: 0.1 * dir, pX: -0.04 * dir, ay0: 0.2, az0: 0.36 },
       { pDrop: 0.18, sRoll: -0.42 * dir, pRoll: 0.14 * dir, pX: 0.17 * dir, sPitch: 0.24, nRoll: 0.3 * dir, ay0: 0.24, az0: 0.38, ay1: 0.24, az1: 0.3 },
     ),
-    root: [{ t0: 0.03, t1: 0.24, x: 1.15 * dir, ease: E.out3 }],
+    root: [{ t0: 0.02, t1: 0.3, x: 0.85 * dir, ease: E.io2 }],
     iframes: [0.03, 0.27],
     cues: [{ t: 0.03, type: 'whoosh', arg: 0.6 }, { t: 0.2, type: 'stomp', arg: 0.4 }],
     cancel: { from: 0.28, to: 0.36, chain: { jab: 'jab', heavy: 'hook', kick: 'frontKick', block: 'block' } },
