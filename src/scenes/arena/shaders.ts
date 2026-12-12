@@ -291,17 +291,17 @@ export function createBarrierMaterial(theme: ArenaTheme, u: ArenaUniforms): Shad
       float h21(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
       float hexd(vec2 p){ p = abs(p); return max(dot(p, vec2(0.8660254, 0.5)), p.y); }
       void main(){
-        vec2 p = vec2(vUv.x * 2.6, vUv.y * 2.6 * 1.2);
+        vec2 p = vec2(vUv.x * 4.6, vUv.y * 4.6 * 1.2);
         vec2 r = vec2(1.0, 1.7320508); vec2 h = r * 0.5;
         vec2 a = mod(p, r) - h; vec2 b = mod(p - h, r) - h;
         vec2 g = dot(a, a) < dot(b, b) ? a : b;
         vec2 id = p - g;
-        float edge = smoothstep(0.38, 0.49, hexd(g));
+        float edge = smoothstep(0.455, 0.495, hexd(g));
         float tw = pow(0.5 + 0.5 * sin(uTime * 1.3 + h21(floor(id * 2.0)) * 6.28), 8.0);
         float ang = atan(vW.z, vW.x);
         float travel = pow(0.5 + 0.5 * sin(ang * 5.0 - uTime * 1.1), 6.0);
         float top = smoothstep(0.9, 1.0, vUv.y) * 0.8 + smoothstep(0.08, 0.0, vUv.y) * 0.5;
-        float v = edge * (0.035 + 0.16 * travel) + tw * 0.03 + 0.004 + top * 0.3;
+        float v = edge * (0.02 + 0.12 * travel) * 0.8 + tw * edge * 0.04 + top * 0.22;
         v *= 0.55 + 0.45 * smoothstep(0.0, 0.25, vUv.y);
         // the sheet nearest the camera would wash the whole frame: fade it out by distance
         v *= smoothstep(2.5, 8.0, distance(cameraPosition, vW));
