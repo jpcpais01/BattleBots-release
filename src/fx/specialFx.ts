@@ -194,6 +194,7 @@ export class SpecialFx {
   private readonly discs: Mesh[] = [];
   private readonly shieldMat: MeshBasicMaterial[] = [];
   private readonly disposables: Array<{ dispose(): void }> = [];
+  private readonly warmTex: CanvasTexture[] = [];
   /** quality: 1 = full rate; the scene passes `gl.fxLevel` mapped to a rate multiplier */
   rate = 1;
   /** seeds the little randomness (own xorshift: nothing here may touch the sim rng) */
@@ -228,6 +229,7 @@ export class SpecialFx {
     const t0 = ringTexture(false);
     const t1 = ringTexture(true);
     this.disposables.push(t0, t1);
+    this.warmTex.push(t0, t1);
     for (let i = 0; i < RINGS; i++) this.rings.push(mkRing(t0));
     this.crack = mkRing(t1);
     // the wrecking ball: a scrap iron sphere on a short chain
@@ -249,6 +251,7 @@ export class SpecialFx {
     const hx = hexTexture();
     const sg = new PlaneGeometry(0.9, 0.9);
     this.disposables.push(hx, sg);
+    this.warmTex.push(hx);
     for (let i = 0; i < 2; i++) {
       const m = new MeshBasicMaterial({ map: hx, transparent: true, blending: AdditiveBlending, depthWrite: false, side: DoubleSide, fog: false, opacity: 0 });
       const mesh = new Mesh(sg, m);
@@ -271,6 +274,7 @@ export class SpecialFx {
     const dt = sawTexture();
     const dm = new MeshStandardMaterial({ map: dt, alphaTest: 0.03, transparent: true, depthWrite: false, roughness: 0.3, metalness: 0.9, emissive: 0x5a2200, emissiveIntensity: 0.9, side: DoubleSide });
     this.disposables.push(dg, dt, dm);
+    this.warmTex.push(dt);
     for (let i = 0; i < 2; i++) {
       const rod = new Mesh(rg, rm);
       rod.position.set(0, PARK, 0);
@@ -283,6 +287,15 @@ export class SpecialFx {
       scene.add(disc);
       this.discs.push(disc);
     }
+  }
+
+  /**
+   * Optional warm-up (call once while the loading screen is up, e.g. `spfx.warm(gl.renderer)`): every special program is already compiled by the
+   * scene precompile (all pooled meshes live in the scene, parked), but their canvas textures would only be uploaded to the GPU at the first
+   * special of the fight; this uploads them up front so that first move does not hitch.
+   */
+  warm(renderer: { initTexture(t: CanvasTexture): void }): void {
+    for (const t of this.warmTex) renderer.initTexture(t);
   }
 
   dispose(): void {

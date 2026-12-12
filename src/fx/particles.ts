@@ -205,8 +205,9 @@ function smokeFn(sd: number, ax: number, ay: number, fill: number, freq: number)
     const r = Math.hypot(u * ax, v * ay) + (n - 0.5) * 0.55;
     const body = 1 - sstep(0.12, 0.92, r);
     const al = sstep(0.05, 0.75, body * (0.3 + fill * n));
-    const lit = 0.5 + 0.5 * fbm(u * freq * 0.8 + 3.1, v * freq * 0.8 - sd, sd + 21, 3);
-    return [(0.5 + 0.5 * lit) * (0.82 + 0.18 * al) + 0.1 * v, Math.min(1, al * 1.25)];
+    const lit = sstep(0.28, 0.72, fbm(u * freq * 0.8 + 3.1, v * freq * 0.8 - sd, sd + 21, 3));
+    // deep creases between the billows (0.3) up to lit crowns (1.0), a little lighter toward the top
+    return [(0.3 + 0.7 * lit) * (0.8 + 0.2 * al) + 0.12 * v, Math.min(1, al * 1.25)];
   };
 }
 /** a tongue along +x (root at the left, tip at the right) with a wavering centre line and eroded edge: flame / smoke streamer */
@@ -707,7 +708,7 @@ export class Particles {
       this.emit(
         x + this.rr(-0.08, 0.08), y, z + this.rr(-0.08, 0.08),
         vx + this.rr(-0.25, 0.25), rise * this.rr(0.6, 1.2), vz + this.rr(-0.25, 0.25),
-        life * this.rr(0.8, 1.35), size * 0.45, size * 1.7, dark * 1.5 * warm + 0.2, dark * 1.05 * warm + 0.085, dark * 0.62 + 0.05, 0.82, dark * 0.5, dark * 0.43, dark * 0.38, 0.55,
+        life * this.rr(0.8, 1.35), size * 0.45, size * 1.7, dark * 1.3 * warm + 0.1, dark * 0.95 * warm + 0.055, dark * 0.62 + 0.03, 0.88, dark * 0.5 + 0.02, dark * 0.45 + 0.015, dark * 0.42 + 0.01, 0.6,
         -0.45, 1.1, this.rr(-0.8, 0.8), 0, this.rnd() < 0.5 ? TILE.smoke : TILE.smoke2, 0,
       );
     }
