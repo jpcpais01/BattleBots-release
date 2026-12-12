@@ -115,6 +115,8 @@ export class GlobeScene implements GameScene {
   private moonMat: ShaderMaterial;
   private orbitMat!: ShaderMaterial;
   private lastShift = NaN;
+  private lastDrop = NaN;
+  private lastSize = '';
   private tmp = new Vector3();
   private tmp2 = new Vector3();
   private tq = new Quaternion();
@@ -179,8 +181,8 @@ export class GlobeScene implements GameScene {
 
     // ---- pins --------------------------------------------------------------------------------
     const discGeo = new CircleGeometry(0.092, 48);
-    const beamGeo = new CylinderGeometry(0.004, 0.011, 0.36, 10, 1, true);
-    beamGeo.translate(0, 0.18, 0);
+    const beamGeo = new CylinderGeometry(0.004, 0.011, 0.3, 10, 1, true);
+    beamGeo.translate(0, 0.15, 0);
     const headGeo = new OctahedronGeometry(0.02, 0);
     this.disposables.push(discGeo, beamGeo, headGeo);
     const pinMat = (mode: number): ShaderMaterial =>
@@ -199,7 +201,7 @@ export class GlobeScene implements GameScene {
       disc.position.y = 0.003;
       const beam = new Mesh(beamGeo, beamMat);
       const core = new Mesh(headGeo, headMat);
-      core.position.y = 0.34;
+      core.position.y = 0.28;
       core.scale.set(0.8, 1.3, 0.8);
       const badgeCanvas = document.createElement('canvas');
       badgeCanvas.width = badgeCanvas.height = 128;
@@ -208,7 +210,7 @@ export class GlobeScene implements GameScene {
       const badgeMat = new SpriteMaterial({ map: badgeTex, transparent: true, depthWrite: false, toneMapped: false });
       const badge = new Sprite(badgeMat);
       badge.scale.set(0.125, 0.125, 1);
-      badge.position.y = 0.4;
+      badge.position.y = 0.34;
       badge.renderOrder = 6;
       g.add(disc, beam, core, badge);
       this.disposables.push(badgeMat, badgeTex);
@@ -230,7 +232,7 @@ export class GlobeScene implements GameScene {
     this.moon.add(new Mesh(moonGeo, this.moonMat));
     const moonPin = this.pins.find((p) => p.id === 'orbital')!;
     moonPin.group.position.set(0, 0.19, 0);
-    this.moon.position.set(1.5, 0.66, 0.3);
+    this.moon.position.set(1.5, 0.52, 0.3);
     this.scene.add(this.moon);
     this.disposables.push(moonGeo, this.moonMat, moonTex);
 
@@ -484,7 +486,7 @@ export class GlobeScene implements GameScene {
       p.discMat.uniforms.uPulse.value = pulse;
       p.beamMat.uniforms.uPulse.value = this.time * 0.8;
       p.core.rotation.y = this.time * 1.8 + p.lon;
-      p.core.position.y = 0.34 + (p.vis === 'locked' ? -0.28 : Math.sin(this.time * 2.4 + p.lat) * 0.008);
+      p.core.position.y = 0.28 + (p.vis === 'locked' ? -0.28 : Math.sin(this.time * 2.4 + p.lat) * 0.008);
       p.core.scale.set(0.8, p.vis === 'locked' ? 0.8 : 1.3, 0.8);
       p.badge.position.y = p.core.position.y + 0.07;
     }
@@ -503,10 +505,15 @@ export class GlobeScene implements GameScene {
       this.camera.updateProjectionMatrix();
     }
     this.viewShift += (this.viewShiftTarget - this.viewShift) * (1 - Math.exp(-7 * dt));
-    if (Math.abs(this.viewShift - this.lastShift) > 1e-4 || !Number.isFinite(this.lastShift)) {
+    // the whole picture sits a little lower in the frame so the tallest pins (beam + badge, and the moon's) never touch the top edge
+    // under the map screen's header band
+    const dropY = this.camera.aspect < 1.5 ? 0.02 : 0.055;
+    const sz = width + 'x' + height;
+    if (Math.abs(this.viewShift - this.lastShift) > 1e-4 || dropY !== this.lastDrop || sz !== this.lastSize || !Number.isFinite(this.lastShift)) {
+      this.lastSize = sz;
       this.lastShift = this.viewShift;
-      if (Math.abs(this.viewShift) < 1e-3) this.camera.clearViewOffset();
-      else this.camera.setViewOffset(width, height, -this.viewShift * width, 0, width, height);
+      this.lastDrop = dropY;
+      this.camera.setViewOffset(width, height, -this.viewShift * width, -dropY * height, width, height);
     }
   }
 

@@ -275,14 +275,17 @@ export function createRibbonMaterial(theme: ArenaTheme, u: ArenaUniforms, strip:
       varying vec2 vUv; varying vec4 vInfo;
       void main(){
         vec2 uv = vUv;
-        // logos hop one cell every 9 s (a short slide), so at rest each name sits centred in its panel and never under a corner post
-        float ph = uTime / 9.0;
-        float slide = floor(ph) + smoothstep(0.93, 1.0, fract(ph));
-        uv.x += sign(vInfo.x) * slide / 8.0;
+        // every LED panel (one strip cell) swaps its logo on its own staggered 9 s clock: a quick dip to black, the content changes while dark
+        // and fades back in. Content only ever moves by whole cells and never slides, so no name crosses a panel boundary
+        float cell = floor(vUv.x * 8.0);
+        float ph = uTime / 9.0 - cell * 0.043;
+        float fp = fract(ph);
+        uv.x += sign(vInfo.x) * floor(ph) / 8.0;
+        float dip = smoothstep(0.0, 0.03, fp) * (1.0 - smoothstep(0.965, 1.0, fp));
         vec3 c = texture2D(tStrip, uv).rgb;
         // gentle breathing + a bright sweep that passes now and then
         float sweep = smoothstep(0.1, 0.0, abs(fract(uTime * 0.07) - (vInfo.z + vInfo.w) * 0.125) - 0.02);
-        c *= uGain * vInfo.y * (0.92 + 0.08 * sin(uTime * 2.1 + vInfo.z)) * (1.0 + 0.5 * sweep);
+        c *= dip * uGain * vInfo.y * (0.92 + 0.08 * sin(uTime * 2.1 + vInfo.z)) * (1.0 + 0.5 * sweep);
         c += uColA * 0.025;
         c *= 0.7 + 0.3 * smoothstep(0.0, 0.14, min(vUv.y, 1.0 - vUv.y));
         gl_FragColor = vec4(c, 1.0);

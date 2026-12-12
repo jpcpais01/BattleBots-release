@@ -71,15 +71,15 @@ export const THEMES: Record<string, ArenaTheme> = {
     screenA: 0xff2d9a, screenB: 0x20e6ff, logo: 'ring', crowdTint: 0x1b1030, rust: 0.0,
     grade: grade({ shadowTint: [0.99, 0.92, 1.14], highTint: [1.03, 0.98, 1.02], saturation: 1.22, contrast: 1.17, bloom: 1.3, vignette: 1.3 }),
   },
-  /** Dubai: warm gold light through dusty air, sand-stone floor */
+  /** Dubai: warm gold light through dusty air, sand-stone floor, bronze steel, a thick sand haze that lifts the blacks to warm brown */
   sandstorm: {
     id: 'sandstorm', name: 'Sandstorm Grand Prix',
     trim: 0x2fd0c4,
-    wall: 0x3a3128, steel: 0x2d2a26, led: 0xffc24a, led2: 0xfff1d6, accent: 0xffc24a,
-    floorA: 0x2a2520, floorB: 0x3b342b, backTop: 0x06050a, backHorizon: 0x2c1809, fog: 0x160e07, fogDensity: 0.016,
-    key: 0xffe6bd, keyIntensity: 1.04, rimA: 0xffa23a, rimB: 0x4fb4c9, spot: 0xffe9c4,
-    screenA: 0xffc24a, screenB: 0xfff1d6, logo: 'star', crowdTint: 0x2a1d10, rust: 0.06,
-    grade: grade({ shadowTint: [1.04, 0.97, 0.9], highTint: [1.08, 1.0, 0.86], saturation: 1.1, contrast: 1.15, bloom: 1.12, vignette: 1.3 }),
+    wall: 0x5d4a33, steel: 0x4b3b29, led: 0xffc24a, led2: 0xfff1d6, accent: 0xffc24a,
+    floorA: 0x3d3328, floorB: 0x5a4b38, backTop: 0x2a1608, backHorizon: 0x7a4818, fog: 0x4d3620, fogDensity: 0.018,
+    key: 0xffe2b0, keyIntensity: 1.06, rimA: 0xffa23a, rimB: 0x4fb4c9, spot: 0xffe2b4,
+    screenA: 0xffc24a, screenB: 0xfff1d6, logo: 'star', crowdTint: 0x4a3520, rust: 0.0,
+    grade: grade({ shadowTint: [1.16, 0.98, 0.76], highTint: [1.1, 1.0, 0.82], saturation: 1.12, contrast: 1.1, bloom: 1.14, vignette: 1.25, lift: 1.1 }),
   },
   /** Reykjavik: cold steel-blue light, frosty haze, deep blue shadows */
   ice: {

@@ -36,6 +36,11 @@ export const C8 = Math.cos(Math.PI / 8);
 export const T8 = Math.tan(Math.PI / 8);
 const HP = Math.PI / 2;
 
+/** whole LED panels (cells of the sponsor strip, ~4:1) that fit along one octagon edge of a ribbon ring */
+export function ribbonCells(apothem: number, h: number): number {
+  return Math.max(1, Math.round((2 * apothem * T8) / (h * 4)));
+}
+
 const P = Mat.PRIMARY, S = Mat.SECONDARY, M = Mat.METAL, D = Mat.DARK, E = Mat.EMISSIVE;
 
 /** run `fn` once per octagon edge in a frame where +X runs along the edge and +Z points outwards. */
@@ -98,10 +103,10 @@ export function buildArenaGeometry(theme: ArenaTheme): ArenaGeometry {
    */
   const ribbonRing = (apothem: number, yMid: number, h: number, speed: number, gain: number, seed: number): void => {
     const L = 2 * apothem * T8;
-    const cells = Math.max(1, Math.round(L / (h * 4)));
+    const cells = ribbonCells(apothem, h);
     for (let k = 0; k < 8; k++) {
       const th = k * (Math.PI / 4);
-      const trim = 0.045;
+      const trim = 0.07;
       const len = L * (1 - trim);
       const cx = Math.cos(th) * apothem, cz = Math.sin(th) * apothem;
       const tx = -Math.sin(th), tz = Math.cos(th);
@@ -149,10 +154,14 @@ export function buildArenaGeometry(theme: ArenaTheme): ArenaGeometry {
   });
 
   const wallC = A.wallA + A.wallT / 2;
+  // the wall's sponsor ribbon is cut into `wallCells` LED panels per edge; the steel stiles stand exactly on the panel boundaries (so no
+  // logo is ever split by one) and the padded panels below are two per LED panel, so every stile has a pad seam under it
+  const wallCells = ribbonCells(A.wallA - 0.004, 0.36);
+  const wallRibL = 2 * (A.wallA - 0.004) * T8;
   eachEdge(rg, wallC, (gg, len) => {
     gg.cbox([len + 0.14, 0.16, A.wallT + 0.12], 0.025, { p: [0, 0.08, 0], m: Ring.RUBBER });
     // lower padded panels (rounded, quilted-looking, stitched in the shader)
-    const n = 5;
+    const n = wallCells * 2;
     const pw = (len - 0.05) / n;
     for (let i = 0; i < n; i++) {
       const x = -len / 2 + 0.025 + pw * (i + 0.5);
@@ -167,9 +176,12 @@ export function buildArenaGeometry(theme: ArenaTheme): ArenaGeometry {
     gg.cbox([len * 0.94, 0.04, 0.05], 0.01, { p: [0, 1.1, -A.wallT * 0.22], m: Ring.STEEL });
     // under-rail grille + bolts on every stile
     for (let i = 0; i <= n; i++) {
-      const x = -len / 2 + 0.025 + pw * i;
-      gg.box([0.07, 0.4, A.wallT + 0.02], { p: [x, 0.71, 0], m: Ring.STEEL }, 0.15);
-      gg.box([0.026, 0.026, 0.012], { p: [x, 0.82, -A.wallT * 0.5 - 0.016], m: Ring.CHROME });
+      if (i % 2 === 0) {
+        const xs = (i / 2 / wallCells - 0.5) * wallRibL;     // LED panel boundary (the ends sit behind the corner posts)
+        gg.box([0.07, 0.4, A.wallT + 0.02], { p: [xs, 0.71, 0], m: Ring.STEEL }, 0.15);
+        gg.box([0.026, 0.026, 0.012], { p: [xs, 0.9, -A.wallT * 0.5 - 0.016], m: Ring.CHROME });
+        gg.box([0.026, 0.026, 0.012], { p: [xs, 0.52, -A.wallT * 0.5 - 0.016], m: Ring.CHROME });
+      }
     }
     // polycarbonate frame above the wall: only the low bottom rail is geometry (a solid top rail / stanchions would block the broadcast
     // cameras that look over the wall); the panel seams and the lit top bevel are drawn in the barrier shader
@@ -228,6 +240,24 @@ export function buildArenaGeometry(theme: ArenaTheme): ArenaGeometry {
     gg.box([len * 0.97, 0.05, 0.03], { p: [0, A.apronY + 0.38, -0.175], m: E, v: 6 }, 0.1);
     gg.box([len * 0.97, 0.022, 0.03], { p: [0, A.apronY + 0.96, -0.175], m: E, v: 6 }, 0.1);
   });
+  if (theme.id === 'sandstorm') {
+    // Sandstorm identity that survives the low tier (no props there): a crenellated sandstone parapet along the media barrier and a row of
+    // glowing turquoise zellige diamonds on its face
+    eachEdge(g, A.barrierA, (gg, len) => {
+      const n = Math.floor(len / 0.55);
+      for (let i = 0; i < n; i++) {
+        const x = -len / 2 + (len * (i + 0.5)) / n;
+        gg.cbox([len / n * 0.56, 0.17, 0.3], 0.02, { p: [x, A.apronY + 1.17, 0.0], m: S, v: Var.C });
+      }
+    });
+    eachEdge(led, A.barrierA, (gg, len) => {
+      const n = Math.floor(len / 0.34);
+      for (let i = 0; i < n; i++) {
+        const x = -len / 2 + (len * (i + 0.5)) / n;
+        gg.box([0.085, 0.085, 0.02], { p: [x, A.apronY + 0.78, -0.176], r: [0, 0, Math.PI / 4], m: E, v: 6 }, 0.1);
+      }
+    });
+  }
   eachVertex(g, A.barrierA, (gg) => gg.cyl(0.2, 0.22, 1.2, 8, 0.02, { p: [0, A.apronY + 0.6, 0], m: S, v: Var.B, facet: true }));
   ribbonRing(A.barrierA - 0.186, A.apronY + 0.62, 0.34, -0.4, 0.7, 3);
 
