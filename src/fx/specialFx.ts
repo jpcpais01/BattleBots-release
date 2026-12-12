@@ -393,10 +393,10 @@ export class SpecialFx {
   private gash(x: number, y: number, z: number, dx: number, dz: number, r: number, g: number, b: number): void {
     for (let i = 0; i < 3; i++) {
       const a = -0.7 + i * 0.7 + this.rr(-0.12, 0.12);
-      const s = 9 * this.rr(0.9, 1.2);
+      const s = 12 * this.rr(0.9, 1.2);
       const ux = -dz;
       const uz = dx;
-      this.P.emit(x - ux * Math.cos(a) * 0.2, y - Math.sin(a) * 0.2, z - uz * Math.cos(a) * 0.2, ux * Math.cos(a) * s, Math.sin(a) * s, uz * Math.cos(a) * s, 0.16, 0.18, 0.04, 2.6, 2.2, 2.2, 1, r, g, b, 0, 0, 3.2, 0, 5.5, TILE.streak, 1);
+      this.P.emit(x - ux * Math.cos(a) * 0.2, y - Math.sin(a) * 0.2, z - uz * Math.cos(a) * 0.2, ux * Math.cos(a) * s, Math.sin(a) * s, uz * Math.cos(a) * s, 0.2, 0.26, 0.05, 2.6, 2.2, 2.2, 1, r, g, b, 0, 0, 3.2, 0, 5.5, TILE.streak, 1);
     }
   }
   /** a jagged bolt of stretched streaks: bright white core with a coloured glow, lives one flicker */
@@ -920,7 +920,8 @@ export class SpecialFx {
       }
       case 'blade': {
         if (t > cm.actStart - 0.12 && t < cm.actEnd + 0.16 && this.legSock(f, this.legSide(f), 'heel', _a)) {
-          this.slash(f.idx, _a, dt, 2.6, 0.55, 0.3, 0.34);
+          this.slash(f.idx, _a, dt, 2.8, 0.4, 0.25, 0.5);
+          this.glow(_a.x, _a.y, _a.z, 0.45, 2.6, 0.35, 0.2, 0.08);
           if (this.rnd() < dt * 30 * rate) this.P.sparks(_a.x, _a.y, _a.z, 0, 0.2, 0, 1, 2.4, 2.6, 0.6, 0.25);
         } else this.prevOk[f.idx] = false;
         break;
@@ -959,8 +960,8 @@ export class SpecialFx {
           const n = acc(150);
           this.flames(_a.x, _a.y, _a.z, fx, 0.15, fz, n, 6.2, 0.55, 0.3, false, 0.42);
           if (this.rnd() < dt * 30 * rate) this.smoke(_a.x + fx * 0.8, _a.y + 0.2, _a.z + fz * 0.8, 1, 0.3, 0.2, 0.8);
-          this.glow(_a.x + fx * 0.3, _a.y, _a.z + fz * 0.3, 0.6, 2.6, 1.0, 0.25, 0.1);
-          this.glow(_a.x + fx * 0.1, _a.y, _a.z + fz * 0.1, 0.28, 2.8, 2.2, 1.2, 0.08);
+          this.glow(_a.x + fx * 0.3, _a.y, _a.z + fz * 0.3, 0.38, 1.9, 0.7, 0.18, 0.1);
+          this.glow(_a.x + fx * 0.1, _a.y, _a.z + fz * 0.1, 0.18, 2.4, 1.8, 0.9, 0.08);
           const ne = acc(30);
           if (ne > 0) this.embers(_a.x + fx * 0.6, _a.y, _a.z + fz * 0.6, ne, 1.4, 1.0);
           if (this.rnd() < dt * 8 * rate) this.P.scuff(_a.x + fx * this.rr(0.6, 1.6), _a.z + fz * this.rr(0.6, 1.6), 0.3, this.rr(0, 6.28), 0, 2.2, 0.8, 0.2);
