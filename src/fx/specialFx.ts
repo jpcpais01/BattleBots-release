@@ -10,10 +10,13 @@ import {
   PlaneGeometry,
   SphereGeometry,
   BoxGeometry,
+  BufferGeometry,
+  RepeatWrapping,
   SRGBColorSpace,
   Vector3,
   type Scene,
 } from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp } from '../anim/curves';
 import { SPECIALS, specialOfMove, type SpecialId } from '../bots/data/specials';
 import type { Fighter } from '../combat/fighter';
@@ -33,6 +36,8 @@ import { TILE, type Particles } from './particles';
 const _a = new Vector3();
 const _b = new Vector3();
 const _c = new Vector3();
+const _d = new Vector3();
+const Y_AXIS = new Vector3(0, 1, 0);
 const PARK = -200;
 const Z_AXIS = new Vector3(0, 0, 1);
 
@@ -89,6 +94,110 @@ function ringTexture(cracks: boolean): CanvasTexture {
   const tex = new CanvasTexture(c);
   tex.colorSpace = SRGBColorSpace;
   return tex;
+}
+
+/** a crisp shock ring (hard bright rim, thin faint inner disc, a few spokes) for the oriented impact rings */
+function shockTexture(): CanvasTexture {
+  const S = 256;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d')!;
+  const cx = S / 2;
+  const grad = g.createRadialGradient(cx, cx, 0, cx, cx, S * 0.5);
+  grad.addColorStop(0, 'rgba(255,255,255,0)');
+  grad.addColorStop(0.5, 'rgba(255,255,255,0.05)');
+  grad.addColorStop(0.78, 'rgba(255,255,255,0.22)');
+  grad.addColorStop(0.88, 'rgba(255,255,255,1)');
+  grad.addColorStop(0.925, 'rgba(255,255,255,0.9)');
+  grad.addColorStop(0.97, 'rgba(255,255,255,0.12)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, S, S);
+  g.strokeStyle = 'rgba(255,255,255,0.5)';
+  g.lineWidth = 2;
+  for (let i = 0; i < 24; i++) {
+    const a = (i / 24) * 6.283 + (i % 3) * 0.05;
+    const r0 = S * (0.5 * 0.62), r1 = S * 0.5 * (0.8 + (i % 2) * 0.1);
+    g.beginPath();
+    g.moveTo(cx + Math.cos(a) * r0, cx + Math.sin(a) * r0);
+    g.lineTo(cx + Math.cos(a) * r1, cx + Math.sin(a) * r1);
+    g.stroke();
+  }
+  const tex = new CanvasTexture(c);
+  tex.colorSpace = SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * chrome look of the piston ram, painted over the cylinder uv: v 0..0.45 polished chrome (a studio-reflection gradient round the circumference:
+ * dark horizon, soft white band, dark core, hard specular), 0.45..0.55 dark steel collars, 0.55..1 the hot amber band. The emissive map lights the hot band and adds a faint self-lit chrome sheen.
+ */
+function pistonTextures(): { map: CanvasTexture; glow: CanvasTexture } {
+  const W = 64, H = 64;
+  const mk = (paint: (u: number, v: number) => [number, number, number]): CanvasTexture => {
+    const c = document.createElement('canvas');
+    c.width = W;
+    c.height = H;
+    const g = c.getContext('2d')!;
+    const img = g.createImageData(W, H);
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const [r, gg, b] = paint((x + 0.5) / W, 1 - (y + 0.5) / H);
+        const o = (y * W + x) * 4;
+        img.data[o] = r;
+        img.data[o + 1] = gg;
+        img.data[o + 2] = b;
+        img.data[o + 3] = 255;
+      }
+    }
+    g.putImageData(img, 0, 0);
+    const t = new CanvasTexture(c);
+    t.colorSpace = SRGBColorSpace;
+    t.wrapS = RepeatWrapping;
+    return t;
+  };
+  const prof = (u: number): number => {
+    // piecewise reflection profile, wraps at u=1
+    const k: Array<[number, number]> = [[0, 0.22], [0.12, 0.62], [0.2, 0.98], [0.3, 0.5], [0.45, 0.1], [0.58, 0.38], [0.72, 0.8], [0.8, 1.0], [0.9, 0.55], [1, 0.22]];
+    for (let i = 1; i < k.length; i++) if (u <= k[i][0]) { const a = k[i - 1], b = k[i]; const t = (u - a[0]) / (b[0] - a[0]); return a[1] + (b[1] - a[1]) * t * t * (3 - 2 * t); }
+    return 0.22;
+  };
+  const map = mk((u, v) => {
+    if (v < 0.45) { const l = 255 * Math.min(1, (0.3 + 0.7 * prof(u)) * (0.92 + 0.08 * Math.sin(v * 90)) * 1.15); return [l * 0.97, l, l * 1.05 > 255 ? 255 : l * 1.05]; }
+    if (v < 0.55) { const l = 255 * (0.2 + 0.14 * prof(u)); return [l, l, l * 1.05]; }
+    const l = 0.75 + 0.25 * prof(u);
+    return [255 * l, 190 * l, 90 * l];
+  });
+  const glow = mk((u, v) => (v < 0.45 ? [105 * (0.1 + 0.9 * prof(u)), 112 * (0.1 + 0.9 * prof(u)), 124 * (0.1 + 0.9 * prof(u))] : v < 0.55 ? [0, 0, 0] : [255 * (0.8 + 0.2 * prof(u)), 120 * (0.8 + 0.2 * prof(u)), 25]));
+  return { map, glow };
+}
+
+/** the telescoping ram along +Z (unit length, scaled in z by the extension): housing, three nested stages with collars, a hot-banded head */
+function pistonGeometry(): BufferGeometry {
+  const parts: BufferGeometry[] = [];
+  // [z0, z1, radius at z0, radius at z1, uv band start]
+  const spec: Array<[number, number, number, number, number]> = [
+    [0.0, 0.12, 0.108, 0.1, 0.5], // housing collar (dark steel)
+    [0.12, 0.42, 0.082, 0.08, 0.0], // stage 1
+    [0.42, 0.46, 0.1, 0.1, 0.5], // collar
+    [0.46, 0.72, 0.064, 0.062, 0.0], // stage 2
+    [0.72, 0.755, 0.08, 0.08, 0.5], // collar
+    [0.755, 0.93, 0.05, 0.048, 0.0], // stage 3
+    [0.93, 1.0, 0.072, 0.075, 0.55], // head with the hot band
+  ];
+  for (const [z0, z1, r0, r1, band] of spec) {
+    const g = new CylinderGeometry(r1, r0, z1 - z0, 14, 1, false);
+    g.translate(0, (z0 + z1) / 2, 0);
+    g.rotateX(Math.PI / 2);
+    const uv = g.getAttribute('uv');
+    // remap the side's v (0..1) into the texture band, the caps into the dark-steel band
+    const span = band === 0 ? 0.45 : band === 0.5 ? 0.1 : 0.45;
+    for (let i = 0; i < uv.count; i++) uv.setY(i, band + 0.02 + (uv.getY(i) * 0.96 * span));
+    parts.push(g);
+  }
+  const merged = mergeGeometries(parts, false)!;
+  for (const p of parts) p.dispose();
+  return merged;
 }
 
 function hexTexture(): CanvasTexture {
@@ -184,6 +293,8 @@ export class SpecialFx {
   private readonly f: [Fighter, Fighter];
   private readonly rings: Ring[] = [];
   private readonly crack: Ring;
+  /** crisp oriented shock ring of the Piston Punch impact */
+  private readonly shock: Ring;
   private readonly ball: Mesh;
   private readonly links: Mesh[] = [];
   private readonly shield: Mesh[] = [];
@@ -232,6 +343,10 @@ export class SpecialFx {
     this.warmTex.push(t0, t1);
     for (let i = 0; i < RINGS; i++) this.rings.push(mkRing(t0));
     this.crack = mkRing(t1);
+    const ts = shockTexture();
+    this.disposables.push(ts);
+    this.warmTex.push(ts);
+    this.shock = mkRing(ts);
     // the wrecking ball: a scrap iron sphere on a short chain
     const bm = new MeshStandardMaterial({ color: 0x4a4038, roughness: 0.55, metalness: 0.85 });
     const bg = new SphereGeometry(0.2, 18, 12);
@@ -264,11 +379,11 @@ export class SpecialFx {
       this.disposables.push(m);
     }
     // the piston ram: a chrome rod along +Z with a hot tip
-    const rg = new CylinderGeometry(0.07, 0.085, 1, 14);
-    rg.translate(0, 0.5, 0);
-    rg.rotateX(Math.PI / 2);
-    const rm = new MeshStandardMaterial({ color: 0xc8ccd2, roughness: 0.22, metalness: 0.95, emissive: 0x4a2200, emissiveIntensity: 1.0 });
-    this.disposables.push(rg, rm);
+    const rg = pistonGeometry();
+    const pt = pistonTextures();
+    const rm = new MeshStandardMaterial({ color: 0xffffff, map: pt.map, roughness: 0.3, metalness: 0.4, emissive: 0xffffff, emissiveMap: pt.glow, emissiveIntensity: 1.4 });
+    this.disposables.push(rg, rm, pt.map, pt.glow);
+    this.warmTex.push(pt.map, pt.glow);
     // the saw blade: a toothed disc cut out by its alpha, facing sideways so the teeth run into the target
     const dg = new CircleGeometry(0.28, 28);
     const dt = sawTexture();
@@ -303,6 +418,7 @@ export class SpecialFx {
     for (const m of this.discs) this.scene.remove(m);
     for (const r of this.rings) this.scene.remove(r.mesh);
     this.scene.remove(this.crack.mesh);
+    this.scene.remove(this.shock.mesh);
     this.scene.remove(this.ball);
     for (const l of this.links) this.scene.remove(l);
     for (const s of this.shield) this.scene.remove(s);
@@ -389,7 +505,7 @@ export class SpecialFx {
     for (let i = 0; i < n; i++) {
       this.P.emit(
         x + this.rr(-0.06, 0.06), y, z + this.rr(-0.06, 0.06), this.rr(-1, 1) * spread, rise * this.rr(0.5, 1.4), this.rr(-1, 1) * spread,
-        this.rr(0.8, 1.7), 0.055, 0.012, 2.8, 1.25, 0.3, 1, 0.8, 0.1, 0.02, 0.2, -1.4, 0.8, 0, 0, TILE.dot, 1,
+        this.rr(0.8, 1.7), 0.1, 0.03, 2.8, 1.25, 0.3, 1, 0.8, 0.1, 0.02, 0.2, -1.4, 0.8, 0, 2.2, TILE.streak, 1,
       );
     }
   }
@@ -488,6 +604,35 @@ export class SpecialFx {
     ring.mesh.scale.setScalar(r0);
   }
 
+  /**
+   * a crisp shock ring standing at the contact point, its plane perpendicular to the strike direction (dx,dz) but tilted 37 degrees about the
+   * vertical so it still reads as an ellipse from a side or an end-on camera
+   */
+  private startShock(x: number, y: number, z: number, dx: number, dz: number, r0: number, r1: number, life: number, r: number, g: number, b: number): void {
+    const ring = this.shock;
+    ring.active = true;
+    ring.t = 0;
+    ring.life = life;
+    ring.r0 = r0;
+    ring.r1 = r1;
+    ring.a = 1;
+    ring.mat.color.setRGB(r, g, b);
+    ring.mesh.position.set(x, y, z);
+    ring.mesh.scale.setScalar(r0);
+    _d.set(dx * 0.8 + dz * 0.6, 0.04, dz * 0.8 - dx * 0.6).normalize();
+    ring.mesh.quaternion.setFromUnitVectors(Y_AXIS, _d);
+  }
+  /** dust thrown off the target along the strike: soft brown-grey blobs kicked forward and up */
+  private impactDust(x: number, y: number, z: number, dx: number, dz: number, n: number): void {
+    for (let i = 0; i < n; i++) {
+      const s = this.rr(0.8, 2.6);
+      this.P.emit(
+        x + this.rr(-0.08, 0.08), y + this.rr(-0.15, 0.1), z + this.rr(-0.08, 0.08), dx * s + this.rr(-0.8, 0.8), this.rr(0.1, 0.9), dz * s + this.rr(-0.8, 0.8),
+        this.rr(0.6, 1.0), 0.2, 0.7, 0.5, 0.45, 0.4, 0.55, 0.32, 0.3, 0.28, 0, -0.1, 2.2, this.rr(-1, 1), 0, TILE.dust, 0,
+      );
+    }
+  }
+
   private sock(f: Fighter, key: string, out: Vector3): boolean {
     const s = f.bot.sockets[key];
     if (!s) return false;
@@ -527,11 +672,17 @@ export class SpecialFx {
             this.glow(_a.x, _a.y, _a.z, 0.3, 2.4, 1.2, 0.3, 0.2);
           }
         } else if (stage === 'fire' && this.sock(f, `fist.${this.fistSide(f)}.strike`, _a)) {
-          this.flare(_a.x, _a.y, _a.z, 0.9, 2.6, 1.7, 0.7, 0.18);
-          this.discBurst(_a.x, _a.y, _a.z, fx, fz, this.n(16), 7.5, 2.6, 1.7, 0.6, 0.3, 0.15);
+          this.flare(_a.x, _a.y, _a.z, 0.45, 2.6, 1.7, 0.7, 0.1);
+          this.discBurst(_a.x, _a.y, _a.z, fx, fz, this.n(12), 7.5, 2.6, 1.7, 0.6, 0.3, 0.15);
           this.streaks(_a.x, _a.y, _a.z, fx, 0, fz, this.n(10), 11, 0.6, 2.6, 1.6, 0.5, 0.3, 0.14);
-          this.P.steam(_a.x, _a.y, _a.z, fx * 0.5, 0.2, fz * 0.5, this.n(8), 3.2, 0.3);
-          this.vapor(_a.x, _a.y, _a.z, this.n(2), 0.25, 0.9, 0.9, 0.92, 0.6, 0.35);
+          this.P.steam(_a.x, _a.y, _a.z, fx * 0.5, 0.2, fz * 0.5, this.n(6), 3.2, 0.3);
+          // the pressure valve blows: hard steam jets out of both sides and up from the housing
+          if (this.sock(f, `fist.${this.fistSide(f)}.device`, _c)) {
+            this.P.steam(_c.x, _c.y, _c.z, -fz, 0.35, fx, this.n(8), 3.4, 0.3);
+            this.P.steam(_c.x, _c.y, _c.z, fz, 0.35, -fx, this.n(8), 3.4, 0.3);
+            this.P.steam(_c.x, _c.y, _c.z, -fx * 0.4, 1, -fz * 0.4, this.n(5), 2.4, 0.32);
+            this.glow(_c.x, _c.y, _c.z, 0.35, 2.4, 1.3, 0.4, 0.12);
+          }
         }
         break;
       case 'jet':
@@ -687,9 +838,10 @@ export class SpecialFx {
     switch (e.id) {
       case 'piston':
         // a telescoping blast: an expanding disc of streaks, a billboard ring, steam venting back, dust shockwave on the floor
-        this.flare(x, y, z, 1.0, 2.6, 1.8, 0.8, 0.14);
-        this.ringBb(x, y, z, 0.2, 2.6, 2.4, 1.4, 0.5, 0.42);
-        this.discBurst(x, y, z, dx, dz, this.n(22), 8, 2.6, 1.6, 0.5, 0.34, 0.16);
+        this.flare(x, y, z, 0.5, 2.8, 2.0, 1.0, 0.09);
+        this.startShock(x, y, z, dx, dz, 0.12, 1.3, 0.34, 2.4, 1.9, 1.3);
+        this.impactDust(x, y, z, dx, dz, this.n(7));
+        this.discBurst(x, y, z, dx, dz, this.n(18), 8, 2.6, 1.6, 0.5, 0.34, 0.16);
         this.streaks(x, y, z, dx, 0.15, dz, this.n(14), 11, 0.9, 2.6, 1.5, 0.5, 0.34, 0.15);
         this.P.sparks(x, y, z, dx, 0.3, dz, this.n(22), 6);
         this.P.chips(x, y, z, this.n(8), 3.4);
@@ -1075,6 +1227,7 @@ export class SpecialFx {
     };
     for (const r of this.rings) upd(r);
     upd(this.crack);
+    upd(this.shock);
   }
 
   /** the wrecking ball, the chain and the hex shields follow the fighters' moves */
