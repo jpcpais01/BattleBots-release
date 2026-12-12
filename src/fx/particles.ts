@@ -780,10 +780,11 @@ export class Particles {
       const s = this.rr(1.2, 4.6) * scale;
       this.emit(x, y, z, Math.cos(a) * s * (1 - e * 0.3), e * s * 0.9 + 1.2, Math.sin(a) * s * (1 - e * 0.3), this.rr(0.5, 1.1), 0.8 * scale, 1.9 * scale, 2.6, 1.5, 0.5, 0.95, 0.6, 0.12, 0.04, 0, -0.5, 2.4, this.rr(-2, 2), 0, TILE.flame, 1);
     }
-    for (let i = 0, nn = Math.round(14 * kd); i < nn; i++) {
+    // smoke kept light (about 40% fewer, thinner, shorter-lived puffs) so the wreck and the winner read through the blast after ~0.3 s
+    for (let i = 0, nn = Math.round(8 * kd); i < nn; i++) {
       const a = this.rr(0, 6.283);
       const s = this.rr(0.6, 2.4) * scale;
-      this.emit(x, y, z, Math.cos(a) * s, this.rr(0.6, 2.6) * scale, Math.sin(a) * s, this.rr(1.3, 2.4), 0.6 * scale, 2.3 * scale, 0.2, 0.15, 0.12, 0.8, 0.1, 0.1, 0.1, 0, -0.9, 1.4, this.rr(-0.8, 0.8), 0, this.rnd() < 0.5 ? TILE.smoke : TILE.smoke2, 0);
+      this.emit(x, y, z, Math.cos(a) * s, this.rr(0.6, 2.6) * scale, Math.sin(a) * s, this.rr(0.6, 1.1), 0.6 * scale, 1.9 * scale, 0.2, 0.15, 0.12, 0.45, 0.1, 0.1, 0.1, 0, -0.9, 1.4, this.rr(-0.8, 0.8), 0, this.rnd() < 0.5 ? TILE.smoke : TILE.smoke2, 0);
     }
     this.sparks(x, y, z, 0, 0.5, 0, 36, 7 * scale, 1.9, 1.0, 0.4);
     this.chips(x, y, z, 14, 5.5 * scale);
