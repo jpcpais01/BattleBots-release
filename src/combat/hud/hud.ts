@@ -88,6 +88,9 @@ export class FightHud {
   private timerEl: HTMLElement;
   private callEls: HTMLElement[] = [];
   private callI = 0;
+  private critAt = -9999;
+  /** true from the moment the fight is decided (ko / victory / stretcher / done): fight-time banners stay off */
+  private ended = false;
   private numEls: HTMLElement[] = [];
   private numI = 0;
   private comboEl: HTMLElement;
@@ -288,6 +291,12 @@ export class FightHud {
   }
 
   callout(text: string, kind: CalloutKind, mine: boolean): void {
+    const now = performance.now();
+    // a 'warn' that lands right after a 'crit' is the same moment told twice: the crit owns it
+    if (kind === 'warn' && now - this.critAt < 400) return;
+    if (kind === 'crit') this.critAt = now;
+    // one callout at a time: the earlier ones leave before the new one pops
+    for (const o of this.callEls) o.classList.remove('pop');
     const e = this.callEls[this.callI++ % this.callEls.length];
     e.innerHTML = `<span>${escapeHtml(text)}</span>`;
     e.className = `bb-call ${kind}${mine ? ' mine' : ''}`;
@@ -297,6 +306,7 @@ export class FightHud {
 
   /** a special attack was used: a banner on the user's side of the screen (name, the device it comes from) */
   special(who: number, slot: string, name: string): void {
+    if (this.ended) return;
     const i = who === 1 ? 1 : 0;
     const now = performance.now();
     if (now - this.spcLast[i] < 700) return;
@@ -346,6 +356,7 @@ export class FightHud {
   }
 
   combo(n: number, mine: boolean): void {
+    if (this.ended) return;
     const e = this.comboEl;
     e.className = `bb-combo ${mine ? 'l' : 'r'}`;
     e.innerHTML = `<b>${n}</b><span>HIT COMBO</span>`;
@@ -392,6 +403,23 @@ export class FightHud {
     void this.capEl.offsetWidth;
     this.capEl.classList.add('in');
     this.capT = 4.2;
+  }
+
+  /** the fight is decided: drop the special banners, the combo counter and any commentary caption so the KO is clean */
+  private clearFightChrome(): void {
+    for (let i = 0; i < 2; i++) {
+      this.spcT[i] = 0;
+      this.spcEls[i].classList.remove('pop');
+      const pend = this.spcPending[i];
+      if (pend !== null) {
+        clearTimeout(pend);
+        this.spcPending[i] = null;
+      }
+    }
+    this.comboT = 0;
+    this.comboEl.classList.remove('pop');
+    this.capT = 0;
+    this.hideCaption();
   }
 
   hideCaption(): void {
@@ -491,6 +519,11 @@ export class FightHud {
       this.numsOn = nums;
       this.root.classList.toggle('nonum', !nums);
       if (!nums) for (const e of this.numEls) e.classList.remove('pop');
+    }
+    const over = phase === 'ko' || phase === 'victory' || phase === 'stretcher' || phase === 'done';
+    if (over !== this.ended) {
+      this.ended = over;
+      if (over) this.clearFightChrome();
     }
     this.coach.setAvailable(phase === 'fight' || phase === 'break' || phase === 'roundEnd');
     this.coach.update(dt, world.matchTime);
