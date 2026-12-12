@@ -19,7 +19,8 @@
     "@capacitor/preferences": "^9.0.2",
     "@capacitor/screen-orientation": "^9.0.2",
     "@capacitor/status-bar": "^9.0.2",
-    "@fontsource/chakra-petch": "^5.3.1",
+    "@fontsource/barlow": "^5.3.1",
+    "@fontsource/barlow-condensed": "^5.3.1",
     "@fontsource/oxanium": "^5.3.1",
     "postprocessing": "^6.39.6",
     "three": "^0.187.0"

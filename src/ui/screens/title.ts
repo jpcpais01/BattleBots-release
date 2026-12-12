@@ -3,8 +3,18 @@ import { sfx } from '../../combat/sfxEvents';
 import { haptics } from '../../core/haptics';
 import { accentOf } from '../kit';
 import { h, stagger } from '../dom';
+import { iconEl, LOGO_MARK } from '../icons';
 import { BaseScreen, type Params } from '../screen';
 import { audio } from '../../audio/engine';
+
+/** brand lockup: emblem + two-tone italic wordmark + tagline (also used by the boot screen markup in index.html) */
+export function logoLockup(): HTMLElement {
+  const t = document.createElement('template');
+  t.innerHTML = LOGO_MARK;
+  return h('div', { class: 'lockup' },
+    h('div', { class: 'lk-row' }, t.content.firstElementChild as SVGSVGElement, h('div', { class: 'wm' }, h('span', { class: 'w1' }, 'BATTLE'), h('span', { class: 'w2' }, 'BOTS'))),
+    h('div', { class: 'tagline' }, h('i'), 'ROBOT PRIZE FIGHTING', h('i')));
+}
 
 export class TitleScreen extends BaseScreen {
   readonly id = 'title' as const;
@@ -19,16 +29,19 @@ export class TitleScreen extends BaseScreen {
     app.stage.frame('title', true);
     app.setBudget(1);
     app.setMusic('menu');
-    this.accent = 0xffb21a;
+    this.accent = 0xffb020;
     const r = this.root;
     r.classList.add('title');
     r.style.cursor = 'pointer';
+    const lock = logoLockup();
+    lock.classList.add('st', 'z');
     r.append(
-      h('div', { class: 'logo st z' }, h('div', { class: 'logo-a' }, 'BATTLE'), h('div', { class: 'logo-b' }, 'BOTS')),
-      h('div', { class: 'tag-line st', style: 'text-align:center' }, 'ROBOT PRIZE FIGHTING'),
+      h('i', { class: 'lbx t' }),
+      h('i', { class: 'lbx b' }),
+      lock,
       h('div', { class: 'sp pass' }),
-      h('div', { class: 'tap st', 'data-i': 6 }, h('span', null, 'TAP TO START')),
-      h('div', { class: 'ver st', 'data-i': 7 }, 'v0.1 · EARLY ACCESS'),
+      h('div', { class: 'tap st f', 'data-i': 7 }, iconEl('chevR'), h('span', null, 'TAP TO START'), iconEl('chevR')),
+      h('div', { class: 'ver st f', 'data-i': 8 }, h('span', null, 'EARLY ACCESS'), h('b', { class: 'num' }, 'V0.1')),
     );
     stagger(r);
     const start = (): void => {

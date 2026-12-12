@@ -10,7 +10,7 @@ export type Params = Record<string, any>;
 export abstract class BaseScreen {
   abstract readonly id: ScreenId;
   readonly root: HTMLElement;
-  accent = 0xffb21a;
+  accent = 0xffb020;
   accent2?: number;
   private cleanups: Array<() => void> = [];
 
@@ -35,11 +35,11 @@ export abstract class BaseScreen {
     this.root.remove();
   }
 
-  /** standard top bar: optional back button, kicker + title, spacer, credits chip and extra controls */
+  /** standard header: back button, kicker + title, spacer, extra controls, credits chip */
   protected topbar(title: string, kicker: string, o: { back?: boolean; credits?: boolean; extra?: Array<HTMLElement | null> } = {}): HTMLElement {
     const kids: Array<HTMLElement | null> = [];
-    if (o.back !== false) kids.push(button('❮', { icon: true, snd: 'back', cls: 'st l', title: 'Back', onClick: () => this.app.back() }));
-    kids.push(h('h1', { class: 'st d' }, h('small', null, kicker), title));
+    if (o.back !== false) kids.push(button('Back', { iconOnly: true, icon: 'back', snd: 'back', cls: 'back st l', onClick: () => this.app.back() }));
+    kids.push(h('div', { class: 'ttl st d' }, h('span', { class: 'kicker' }, kicker), h('h1', null, title)));
     kids.push(h('div', { class: 'sp' }));
     if (o.extra) kids.push(...o.extra);
     if (o.credits !== false) {
@@ -48,6 +48,6 @@ export abstract class BaseScreen {
       this.track(this.app.game.save.onChange((d) => c.set(d.credits)));
       kids.push(c.el);
     }
-    return h('div', { class: 'topbar' }, ...kids);
+    return h('div', { class: 'top' }, ...kids);
   }
 }

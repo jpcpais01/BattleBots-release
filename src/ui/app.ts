@@ -6,6 +6,7 @@ import { crowdBed, crowdTick, installSfx } from '../audio/sfx';
 import { music, type TrackName } from '../audio/music';
 import { CUP_BY_ID, CUPS, type Cup } from '../meta/cups';
 import { Game, type Settlement } from '../meta/game';
+import type { ResolutionPref } from '../meta/save';
 import { pauseMatch, quitMatch, startMatch, type MatchResult } from '../combat/matchApi';
 import { sfx } from '../combat/sfxEvents';
 import { isStyleId } from '../combat/styles';
@@ -13,6 +14,7 @@ import { getPart } from '../bots/data/parts';
 import { SLOTS } from '../bots/data/types';
 import type { GameRenderer } from '../render/renderer';
 import type { SceneRouter } from '../scenes/router';
+import { LOGO_MARK } from './icons';
 import { h, hex, wait } from './dom';
 import { confirmDialog, installPressFeedback, setToastHost } from './kit';
 import { Stage } from './stage';
@@ -43,6 +45,7 @@ export class App {
   private wipeEl: HTMLElement;
   private wipeA: HTMLElement;
   private wipeB: HTMLElement;
+  private wipeM: HTMLElement;
   private busy = false;
   private fpsEl: HTMLElement;
   private fpsT = 0;
@@ -61,7 +64,9 @@ export class App {
     this.layer = h('div', { class: 'layer', style: 'position:absolute;inset:0' });
     this.wipeA = h('i', { class: 'a' });
     this.wipeB = h('i', { class: 'b' });
-    this.wipeEl = h('div', { class: 'wipe' }, this.wipeA, this.wipeB);
+    this.wipeM = h('div', { class: 'm' });
+    this.wipeM.innerHTML = LOGO_MARK;
+    this.wipeEl = h('div', { class: 'wipe' }, this.wipeA, this.wipeB, this.wipeM);
     const toasts = h('div', { class: 'toasts' });
     this.fpsEl = h('div', { class: 'fps hidden' });
     this.host.append(this.layer, toasts, this.wipeEl, this.fpsEl);
@@ -110,12 +115,22 @@ export class App {
     audio.setVolumes({ master: s.master, music: s.music, sfx: s.sfx });
     haptics.enabled = s.haptics;
     this.fpsEl.classList.toggle('hidden', !s.showFps);
+    this.applyResolution(s.resolution ?? 'auto');
     const want = s.quality === 'auto' ? this.gl.detection.tier : s.quality;
     if (this.lastTier !== want) {
       this.lastTier = want;
       if (this.gl.quality.tier !== want && !new URLSearchParams(location.search).get('quality')) this.gl.setTier(want);
     }
     document.documentElement.classList.toggle('fx', this.gl.quality.tier !== 'low');
+  }
+
+  private lastRes = '';
+  /** Settings > Resolution (auto / performance / balanced / sharp) drives the renderer's resolution mode; `?res=` still wins for testing. */
+  private applyResolution(pref: ResolutionPref): void {
+    if (pref === this.lastRes) return;
+    this.lastRes = pref;
+    if (new URLSearchParams(location.search).get('res')) return;
+    if (this.gl.resolutionMode !== pref) this.gl.setResolutionMode(pref);
   }
 
   // ---- frame hook (called from the main loop with the real frame time) ------------------------------
@@ -233,13 +248,17 @@ export class App {
       const a = this.wipeA.animate([{ transform: T('-130%') }, { transform: T('0%') }], { duration: D, easing: ease, fill: 'forwards' });
       const b = this.wipeB.animate([{ transform: T('-130%') }, { transform: T('0%') }], { duration: D, delay: 70, easing: ease, fill: 'forwards' });
       await Promise.all([a.finished, b.finished]);
+      // the emblem holds the screen while the next one loads
+      this.wipeM.animate([{ opacity: 0, transform: 'scale(.8)' }, { opacity: 1, transform: 'scale(1)' }], { duration: 220, easing: ease, fill: 'forwards' });
     } else {
+      this.wipeM.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140, fill: 'forwards' });
       const b = this.wipeB.animate([{ transform: T('0%') }, { transform: T('130%') }], { duration: D, easing: ease, fill: 'forwards' });
       const a = this.wipeA.animate([{ transform: T('0%') }, { transform: T('130%') }], { duration: D, delay: 80, easing: ease, fill: 'forwards' });
       await Promise.all([a.finished, b.finished]);
       el.classList.remove('on');
       this.wipeA.getAnimations().forEach((x) => x.cancel());
       this.wipeB.getAnimations().forEach((x) => x.cancel());
+      this.wipeM.getAnimations().forEach((x) => x.cancel());
     }
   }
 
@@ -287,6 +306,7 @@ export class App {
           playerStyle: isStyleId(this.game.d.playerStyle) ? this.game.d.playerStyle : 'balanced',
           enemyStyle: opp.styleId,
           skipVsCards: false,
+          label: `${cup.name} · Fight ${fightIndex + 1} of ${cup.fights.length}`,
         },
       );
       await readyP;

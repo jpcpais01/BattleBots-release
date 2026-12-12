@@ -1,9 +1,12 @@
 import { button, confirmDialog, segmented, slider, toast, toggle } from '../kit';
 import { h, stagger } from '../dom';
+import { iconEl, type IconName } from '../icons';
 import { BaseScreen, type Params } from '../screen';
-import type { QualityPref } from '../../meta/save';
+import type { QualityPref, ResolutionPref } from '../../meta/save';
 import { sfx } from '../../combat/sfxEvents';
-import { music } from '../../audio/music';
+import { RESOLUTION_MODES } from '../../render/quality';
+
+const tierName = (t: string): string => (t === 'med' ? 'Medium' : t === 'low' ? 'Low' : 'High');
 
 export class SettingsScreen extends BaseScreen {
   readonly id = 'settings' as const;
@@ -17,31 +20,47 @@ export class SettingsScreen extends BaseScreen {
     app.stage.frame('settings', true);
     app.setBudget(2);
     app.setMusic('menu');
+    this.root.classList.add('settings');
     const commit = (): void => game.save.commit();
-    const row = (label: string, ctl: HTMLElement, note?: string, stack = false): HTMLElement =>
-      h('div', { class: 'setrow' + (stack ? ' stack' : '') }, h('div', { class: 'col', style: 'gap:2px' }, h('span', { class: 'sl' }, label), note ? h('small', { class: 'dim' }, note) : null), ctl);
-    const sl = (key: 'master' | 'music' | 'sfx', label: string): HTMLElement =>
-      row(label, slider(s[key], (v) => { s[key] = v; app.applySettings(); }, () => { commit(); sfx('sfx:ui', { kind: 'pop' }); }));
-    const quality = row('GRAPHICS', segmented<QualityPref>([['auto', 'AUTO'], ['low', 'LOW'], ['med', 'MED'], ['high', 'HIGH']], s.quality, (v) => { s.quality = v; commit(); app.applySettings(); }), `DETECTED: ${app.gl.detection.tier.toUpperCase()}`, true);
-    const left = h('div', { class: 'panel glass set-col st r', 'data-i': 2 },
-      h('div', { class: 'panel-h' }, h('b', null, 'GAMEPLAY & VIDEO')),
-      quality,
-      row('HAPTICS', toggle(s.haptics, (v) => { s.haptics = v; commit(); app.applySettings(); }), 'VIBRATION ON HITS AND TAPS'),
-      row('SHOW FPS', toggle(s.showFps, (v) => { s.showFps = v; commit(); app.applySettings(); })));
-    const right = h('div', { class: 'panel glass set-col st r', 'data-i': 3 },
-      h('div', { class: 'panel-h' }, h('b', null, 'AUDIO')),
-      sl('master', 'MASTER'), sl('music', 'MUSIC'), sl('sfx', 'EFFECTS'),
-      h('div', { class: 'row', style: 'margin-top:auto;justify-content:flex-end' }, button('RESET PROGRESS', { sm: true, warn: true, snd: 'back', onClick: async () => {
-        const ok = await confirmDialog(app.host, 'RESET PROGRESS?', 'This erases your parts, credits and cup progress. It cannot be undone.', 'RESET', 'CANCEL', true);
-        if (!ok) return;
-        await game.reset();
-        game.save.commit();
-        toast('PROGRESS RESET');
-        void app.go('home');
-      } })));
-    this.root.append(this.topbar('SETTINGS', 'OPTIONS'), h('div', { class: 'set-body fill pass' }, h('div', { class: 'sp pass' }), left, right));
+    const row = (ic: IconName, label: string, ctl: HTMLElement, note?: string, stack = false): HTMLElement =>
+      h('div', { class: 'setrow' + (stack ? ' stack' : '') },
+        h('div', { class: 'sl-wrap' }, iconEl(ic), h('div', { class: 'col', style: 'gap:2px;min-width:0' }, h('span', { class: 'sl' }, label), note ? h('small', null, note) : null)), ctl);
+    const sl = (key: 'master' | 'music' | 'sfx', ic: IconName, label: string): HTMLElement =>
+      row(ic, label, slider(s[key], (v) => { s[key] = v; app.applySettings(); }, () => { commit(); sfx('sfx:ui', { kind: 'pop' }); }));
+    const resNote = (): string => {
+      const r = app.gl.getResolutionInfo();
+      const hint = RESOLUTION_MODES.find((m) => m.id === (s.resolution ?? 'auto'))?.hint ?? '';
+      return `${hint} · ${r.renderWidth}×${r.renderHeight}`;
+    };
+    const resolution = row('monitor', 'Resolution', segmented<ResolutionPref>(RESOLUTION_MODES.map((m) => [m.id, m.id === 'auto' ? 'Auto' : m.id === 'performance' ? 'Performance' : m.id === 'balanced' ? 'Balanced' : 'Sharp'] as [ResolutionPref, string]), s.resolution ?? 'auto', (v) => {
+      s.resolution = v; commit(); app.applySettings();
+      const n = resolution.querySelector('small');
+      if (n) n.textContent = resNote();
+    }), resNote(), true);
+    const qNote = (): string => s.quality === 'auto' ? `Effects and shadows · Auto chose ${tierName(app.gl.detection.tier)}` : 'Effects and shadows';
+    const quality = row('gauge', 'Quality', segmented<QualityPref>([['auto', 'Auto'], ['low', 'Low'], ['med', 'Medium'], ['high', 'High']], s.quality, (v) => {
+      s.quality = v; commit(); app.applySettings();
+      const n = quality.querySelector('small');
+      if (n) n.textContent = qNote();
+    }), qNote(), true);
+    const left = h('div', { class: 'panel set-col st r', 'data-i': 2 },
+      h('div', { class: 'sec-h' }, h('b', null, 'GRAPHICS')),
+      resolution, quality,
+      row('gauge', 'Show FPS', toggle(s.showFps, (v) => { s.showFps = v; commit(); app.applySettings(); })));
+    const right = h('div', { class: 'panel set-col st r', 'data-i': 3 },
+      h('div', { class: 'sec-h' }, h('b', null, 'AUDIO AND FEEL')),
+      sl('master', 'volume', 'Master'), sl('music', 'music', 'Music'), sl('sfx', 'bolt', 'Effects'),
+      row('vibrate', 'Haptics', toggle(s.haptics, (v) => { s.haptics = v; commit(); app.applySettings(); })));
+    const reset = button('Reset progress', { ghost: true, icon: 'reset', snd: 'back', cls: 'st d resetbtn', onClick: async () => {
+      const ok = await confirmDialog(app.host, 'Reset progress?', 'This erases your parts, credits and cup progress. It cannot be undone.', 'RESET', 'CANCEL', true);
+      if (!ok) return;
+      await game.reset();
+      game.save.commit();
+      toast('Progress reset');
+      void app.go('home');
+    } });
+    this.root.append(this.topbar('SETTINGS', 'Options', { credits: false, extra: [reset] }), h('div', { class: 'set-body fill pass' }, h('div', { class: 'sp pass' }), left, right));
     stagger(this.root);
-    void music;
   }
 
   override dispose(): void {

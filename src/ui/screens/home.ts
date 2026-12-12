@@ -1,17 +1,12 @@
 import { MANUFACTURERS } from '../../bots/data/manufacturers';
 import { CUPS } from '../../meta/cups';
-import { accentOf, button, dominantMaker, promptDialog } from '../kit';
+import { button, creditsChip, dominantMaker, iconButton, accentOf, promptDialog } from '../kit';
 import { fmt, h, hex, stagger } from '../dom';
+import { iconEl, type IconName } from '../icons';
 import { BaseScreen, type Params } from '../screen';
 import type { GarageScene } from '../../scenes/garage';
 import { ensurePortraits, portraitEl } from '../portraits';
-
-const ICONS = {
-  play: '<svg viewBox="0 0 24 24" width="1em" height="1em"><path d="M7 4l13 8-13 8z" fill="currentColor"/></svg>',
-  garage: '<svg viewBox="0 0 24 24" width="1em" height="1em"><path d="M12 8.5a3.5 3.5 0 100 7 3.5 3.5 0 000-7zm8.4 5.2l1.6 1.3-2 3.4-2-.8a7.8 7.8 0 01-1.9 1.1l-.3 2.1h-4l-.3-2.1a7.8 7.8 0 01-1.9-1.1l-2 .8-2-3.4 1.6-1.3a7.800 7.800 0 010-2.200L2 10.200l2-3.400 2 .8a7.800 7.800 0 011.900-1.100L8.200 4.400h4l.3 2.100a7.800 7.800 0 011.900 1.100l2-.8 2 3.400-1.600 1.300c.1.700.1 1.500 0 2.200z" fill="currentColor" transform="translate(0 -.5)"/></svg>',
-  shop: '<svg viewBox="0 0 24 24" width="1em" height="1em"><path d="M4 8h16l-1.500 11h-13zM8 8a4 4 0 018 0" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></svg>',
-  gear: '<svg viewBox="0 0 24 24" width="1em" height="1em"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M12 2.5v3M12 18.500v3M2.500 12h3M18.500 12h3M5.300 5.300l2.100 2.100M16.600 16.600l2.100 2.100M18.700 5.300l-2.100 2.100M7.400 16.600l-2.100 2.100" stroke="currentColor" stroke-width="2.200" stroke-linecap="round"/></svg>',
-};
+import { pips } from './cup';
 
 export class HomeScreen extends BaseScreen {
   readonly id = 'home' as const;
@@ -21,78 +16,93 @@ export class HomeScreen extends BaseScreen {
     const game = app.game;
     const g = (await app.stage.use('garage')) as GarageScene;
     g.reset();
+    const cup = app.recommendedCup();
+    const prog = game.cup(cup.id);
+    const fightIdx = Math.min(prog.fight, cup.fights.length - 1);
+    const next = cup.fights[fightIdx];
     // the next opponent's portrait is rendered first (it borrows the studio), then the player's bot goes back on the turntable
-    const nextCup = app.recommendedCup();
-    ensurePortraits(g, [nextCup.fights[Math.min(game.cup(nextCup.id).fight, nextCup.fights.length - 1)].build]);
+    ensurePortraits(g, [next.build]);
     g.setBuild({ ...game.build });
     g.setAccent(accentOf(game.build));
     app.stage.frame('home', true);
     app.setBudget(1);
     app.setMusic('menu');
-    const maker = MANUFACTURERS[dominantMaker(game.build)];
-    this.accent = 0xffb21a;
-    void maker;
-    const cup = app.recommendedCup();
-    const prog = game.cup(cup.id);
-    const next = cup.fights[Math.min(prog.fight, cup.fights.length - 1)];
+    this.accent = 0xffb020;
     const doneCups = CUPS.filter((c) => game.cup(c.id).completed).length;
+    const totalStars = CUPS.reduce((a, c) => a + game.cup(c.id).stars, 0);
     const fresh = game.d.fresh.length;
+    const allDone = doneCups === CUPS.length;
+    const r = this.root;
+    r.classList.add('home');
 
-    const menu = (label: string, sub: string, icon: string, o: { primary?: boolean; click: () => void; badge?: string; cls?: string }): HTMLElement => {
-      const b = h('button', { class: `mbtn st l ${o.primary ? 'primary' : ''} ${o.cls ?? ''}`, type: 'button', data: { snd: o.primary ? 'confirm' : 'click' } },
-        h('span', { class: 'ic', html: icon }),
-        h('span', { class: 'tx' }, h('b', null, label), h('small', null, sub)),
-        o.badge ? h('span', { class: 'badge' }, o.badge) : null,
-        h('span', { class: 'ar' }, '❯'));
-      b.classList.add('btn-like', 'pressable');
-      b.addEventListener('click', o.click);
+    // ---- header: pilot + currency + settings
+    const initial = (game.d.playerName[0] ?? 'Y').toUpperCase();
+    const pilotName = h('div', { class: 'pn disp' }, game.d.playerName);
+    const pilot = h('button', { class: 'pilot st l pressable', type: 'button', 'aria-label': 'Rename pilot', data: { snd: 'tick' } },
+      h('span', { class: 'av' }, initial),
+      h('span', { class: 'col', style: 'gap:2px;align-items:flex-start' }, pilotName, h('span', { class: 'ps' }, h('b', { class: 'num' }, fmt(game.d.stats.wins)), ' WINS')));
+    pilot.addEventListener('click', () => {
+      void promptDialog(app.host, 'PILOT NAME', game.d.playerName).then((v) => {
+        if (!v) return;
+        game.d.playerName = v;
+        game.save.commit();
+        pilotName.textContent = v;
+        (pilot.querySelector('.av') as HTMLElement).textContent = v[0];
+      });
+    });
+    const chip = creditsChip(game.credits);
+    chip.el.classList.add('st', 'd');
+    this.track(game.save.onChange((d) => chip.set(d.credits)));
+    const gear = iconButton('gear', 'Settings', () => void app.go('settings'), 'st d');
+    const top = h('div', { class: 'top' }, pilot, h('div', { class: 'sp' }), chip.el, gear);
+
+    // ---- left: career + navigation
+    const segs = h('div', { class: 'segs' });
+    CUPS.forEach((c) => {
+      const p = game.cup(c.id);
+      segs.appendChild(h('i', { class: p.completed ? 'on' : p.unlocked ? 'cur' : '', style: `--ac:${hex(c.accent)}` }));
+    });
+    const career = h('div', { class: 'panel career st l', 'data-i': 2 },
+      h('div', { class: 'row', style: 'align-items:flex-end;gap:calc(var(--u)*2.5)' },
+        h('div', { class: 'big disp' }, h('b', { class: 'num' }, `${doneCups}`), h('small', null, `/${CUPS.length}`)),
+        h('div', { class: 'col', style: 'gap:2px;padding-bottom:3px' }, h('span', { class: 'kicker' }, 'World tour'), h('span', { class: 'cl' }, 'CUPS WON')),
+        h('div', { class: 'sp' }),
+        h('div', { class: 'row', style: 'gap:6px;color:var(--brand);padding-bottom:3px' }, iconEl('star'), h('b', { class: 'num', style: 'font-size:var(--t-l)' }, String(totalStars)))),
+      segs);
+    const nav = (label: string, sub: string, ic: IconName, click: () => void, badge?: string, i = 3): HTMLElement => {
+      const b = h('button', { class: 'navbtn st l pressable', type: 'button', data: { snd: 'click', i } },
+        h('span', { class: 'ni' }, iconEl(ic)),
+        h('span', { class: 'nt' }, h('b', null, label), h('small', null, sub)),
+        badge ? h('span', { class: 'tag good' }, badge) : null,
+        iconEl('chevR', 'ar'));
+      b.addEventListener('click', click);
       return b;
     };
+    const left = h('div', { class: 'hm-left' }, career,
+      nav('GARAGE', 'Build and tune your bot', 'nut', () => void app.go('garage'), fresh ? `${fresh} NEW` : undefined, 3),
+      nav('SHOP', 'Buy new parts', 'bag', () => void app.go('shop'), undefined, 4),
+      nav('WORLD TOUR', `${doneCups} of ${CUPS.length} cups cleared`, 'globe', () => void app.go('map'), undefined, 5));
 
-    const left = h('div', { class: 'home-menu' },
-      menu('PLAY', `WORLD TOUR · ${doneCups}/${CUPS.length} CUPS`, ICONS.play, { primary: true, click: () => void app.go('map') }),
-      menu('GARAGE', 'BUILD & TUNE YOUR BOT', ICONS.garage, { click: () => void app.go('garage'), badge: fresh ? `${fresh} NEW` : undefined }),
-      menu('SHOP', 'NEW PARTS', ICONS.shop, { click: () => void app.go('shop') }),
-      menu('SETTINGS', 'AUDIO · GRAPHICS', ICONS.gear, { click: () => void app.go('settings'), cls: 'sm' }),
-    );
-
-    const bar = this.topbar(game.d.playerName, 'PILOT', {
-      back: false,
-      extra: [
-        h('div', { class: 'chip st d' }, h('span', { class: 'dim' }, 'WINS'), h('span', { class: 'num' }, fmt(game.d.stats.wins))),
-      ],
-    });
-
-    // tap the pilot name to rename it
-    const nameEl = bar.querySelector('h1');
-    if (nameEl) {
-      nameEl.style.cursor = 'pointer';
-      nameEl.title = 'Rename pilot';
-      nameEl.addEventListener('click', () => {
-        void promptDialog(this.app.host, 'PILOT NAME', game.d.playerName).then((v) => {
-          if (!v) return;
-          game.d.playerName = v;
-          game.save.commit();
-          nameEl.replaceChildren(h('small', null, 'PILOT · TAP TO RENAME'), v);
-        });
-      });
-      nameEl.replaceChildren(h('small', null, 'PILOT · TAP TO RENAME'), game.d.playerName);
-    }
-
-    const cont = h('div', { class: 'panel next-card st r', style: `--ac:${hex(cup.accent)}` },
-      h('div', { class: 'panel-h' }, h('b', null, 'NEXT'), `${cup.name}`),
-      h('div', { class: 'nc-row' },
-        (() => {
-          const p = portraitEl(next.build, next.name, true);
-          p.style.setProperty('--ac', hex(MANUFACTURERS[dominantMaker(next.build)].accent));
-          return p;
-        })(),
-        h('div', { class: 'col', style: 'gap:2px;min-width:0' },
-          h('div', { class: 'nc-name' }, next.name),
-          h('div', { class: 'dim nc-sub' }, `FIGHT ${Math.min(prog.fight, cup.fights.length - 1) + 1} / ${cup.fights.length} · ${cup.city.toUpperCase()}`))),
-      button('CONTINUE', { sm: true, primary: true, snd: 'confirm', cls: 'wide', onClick: () => void app.go('cup', { cupId: cup.id }) }));
-
-    this.root.append(bar, h('div', { class: 'home-body fill pass' }, left, h('div', { class: 'sp pass' }), cont));
-    stagger(this.root);
+    // ---- right: next fight
+    const mk = MANUFACTURERS[dominantMaker(next.build)];
+    const port = portraitEl(next.build, next.name, true);
+    port.style.setProperty('--ac', hex(mk.accent));
+    const cta = allDone
+      ? button('WORLD TOUR', { primary: true, lg: true, icon: 'globe', snd: 'confirm', cls: 'wide', onClick: () => void app.go('map') })
+      : button('NEXT FIGHT', { primary: true, lg: true, icon: 'play', snd: 'confirm', cls: 'wide pulse', onClick: () => void app.go('vs', { cupId: cup.id, fight: fightIdx }) });
+    const cupRow = h('button', { class: 'cuprow pressable', type: 'button', data: { snd: 'tick' } },
+      h('span', { class: 'ellip' }, allDone ? 'ALL CUPS CLEARED' : `${cup.name} · FIGHT ${fightIdx + 1}/${cup.fights.length}`), iconEl('chevR'));
+    cupRow.addEventListener('click', () => void app.go('cup', { cupId: cup.id }));
+    const card = h('div', { class: 'panel nf st r', 'data-i': 3, style: `--ac:${hex(cup.accent)}` },
+      h('div', { class: 'sec-h' }, h('b', null, allDone ? 'REPLAY' : 'UP NEXT'), h('span', { class: 'sp' }), h('span', { class: 'tx3', style: 'letter-spacing:.06em' }, cup.city.toUpperCase())),
+      h('div', { class: 'row nf-opp', style: `--ac:${hex(mk.accent)}` }, port,
+        h('div', { class: 'col', style: 'gap:calc(var(--u)*1.2);min-width:0' },
+          h('div', { class: 'nm disp ellip' }, next.name),
+          h('div', { class: 'ti ellip' }, next.title),
+          pips(next.difficulty))),
+      cupRow,
+      cta);
+    r.append(top, h('div', { class: 'hm-body fill pass' }, left, h('div', { class: 'sp pass' }), card));
+    stagger(r);
   }
 }

@@ -3,8 +3,9 @@ import { getPart } from '../../bots/data/parts';
 import { SLOTS } from '../../bots/data/types';
 import { CUP_BY_ID, CUPS, type Opponent } from '../../meta/cups';
 import type { GarageScene } from '../../scenes/garage';
-import { button, dominantMaker, stars } from '../kit';
+import { button, dominantMaker, price, stars } from '../kit';
 import { fmt, h, hex, stagger } from '../dom';
+import { iconEl } from '../icons';
 import { SLOT_ICON } from './garage';
 import { BaseScreen, type Params } from '../screen';
 import { sfx } from '../../combat/sfxEvents';
@@ -13,7 +14,7 @@ import { ensurePortraits, portraitEl } from '../portraits';
 export const initials = (n: string): string => n.split(/\s+/).map((w) => w[0]).slice(0, 2).join('');
 
 export function pips(d: number): HTMLElement {
-  return h('span', { class: 'pips' }, ...[1, 2, 3, 4, 5].map((i) => h('i', { class: i <= d ? 'on' : '' })));
+  return h('span', { class: 'pips' }, ...[1, 2, 3, 4, 5].map((i) => h('i', { class: i <= d ? `on${i >= 4 ? ' hot' : ''}` : '' })));
 }
 
 export class CupScreen extends BaseScreen {
@@ -34,6 +35,7 @@ export class CupScreen extends BaseScreen {
     app.stage.frame('cup', true);
     app.setBudget(1);
     app.setMusic('menu');
+    this.root.classList.add('cup');
     const prog = game.cup(cup.id);
     const current = prog.completed && prog.fight === 0 ? 0 : prog.fight;
     this.selected = current;
@@ -43,20 +45,22 @@ export class CupScreen extends BaseScreen {
     cup.fights.forEach((o, i) => {
       const state = prog.completed || i < prog.fight ? 'done' : i === prog.fight ? 'next' : 'locked';
       const mk = MANUFACTURERS[dominantMaker(o.build)];
-      const row = h('button', { class: `brow st l ${state}`, type: 'button', style: `--ac:${hex(mk.accent)}`, data: { snd: 'tab', i: 2 + i } },
-        h('span', { class: 'bn' }, String(i + 1).padStart(2, '0')),
+      const status = state === 'done' ? h('span', { class: 'tag good' }, iconEl('check'), 'Cleared')
+        : state === 'next' ? h('span', { class: 'tag brand' }, o.boss ? 'Boss' : 'Next')
+          : o.boss ? h('span', { class: 'tag dim' }, 'Boss') : h('span', { class: 'tag icon' }, iconEl('lock'));
+      const row = h('button', { class: `brow st l pressable ${state}`, type: 'button', style: `--ac:${hex(mk.accent)}`, data: { snd: 'tab', i: 2 + i } },
+        h('span', { class: 'bn num' }, String(i + 1)),
         portraitEl(o.build, o.name),
-        h('span', { class: 'col', style: 'gap:1px;min-width:0;flex:1' }, h('b', { class: 'bname' }, o.name), h('small', null, o.title.toUpperCase())),
-        h('span', { class: 'col', style: 'align-items:flex-end;gap:3px' }, pips(o.difficulty), state === 'done' ? h('span', { class: 'tag good' }, 'CLEARED') : state === 'next' ? h('span', { class: 'tag ac' }, o.boss ? 'BOSS' : 'NEXT') : o.boss ? h('span', { class: 'tag bad' }, 'BOSS') : h('span', { class: 'tag' }, 'LOCKED')));
+        h('span', { class: 'col', style: 'gap:2px;min-width:0;flex:1' }, h('b', { class: 'bname ellip' }, o.name), h('small', { class: 'ellip' }, o.title)),
+        status);
       row.addEventListener('click', () => this.pick(i));
       this.rows.push(row);
       list.appendChild(row);
-      if (i < cup.fights.length - 1) list.appendChild(h('span', { class: `blink ${state === 'done' ? 'done' : ''}` }));
     });
-    this.panel = h('div', { class: 'panel glass cup-detail st r', 'data-i': 3 });
-    const lead = h('div', { class: 'cup-lead st l', 'data-i': 1 }, h('b', null, `${prog.fight}/${cup.fights.length}`), h('span', { class: 'dim' }, ' FIGHTS WON'), prog.completed ? stars(prog.stars) : null);
+    this.panel = h('div', { class: 'panel cup-detail st r', 'data-i': 3 });
+    const lead = h('div', { class: 'cup-lead st l', 'data-i': 1 }, h('b', { class: 'num' }, `${prog.fight}/${cup.fights.length}`), h('span', null, 'fights won'), prog.completed ? stars(prog.stars) : null);
     this.root.append(
-      this.topbar(cup.name, `${cup.city.toUpperCase()} · CUP ${cup.index + 1}`, {}),
+      this.topbar(cup.name, `${cup.city} · cup ${cup.index + 1}`, {}),
       h('div', { class: 'cup-body fill pass' }, h('div', { class: 'col cup-left' }, lead, list), h('div', { class: 'sp pass' }), this.panel),
     );
     stagger(this.root);
@@ -81,21 +85,25 @@ export class CupScreen extends BaseScreen {
     const chips = SLOTS.map((s) => {
       const part = getPart(o.build[s]);
       const m = MANUFACTURERS[part.maker];
-      return h('span', { class: 'pchip', style: `--ac:${hex(m.accent)}`, title: part.name, html: `<svg viewBox="0 0 24 24" width="1.15em" height="1.15em">${SLOT_ICON[s]}</svg>` });
+      return h('span', { class: 'pchip', style: `--ac:${hex(m.accent)}`, title: part.name }, iconEl(SLOT_ICON[s]));
     });
     const fightable = state === 'next' || (prog.completed && state === 'done');
     const act = fightable
-      ? button(state === 'done' ? 'REMATCH' : 'FIGHT', { primary: true, big: true, cls: 'wide', snd: 'confirm', onClick: () => void this.app.go('vs', { cupId: cup.id, fight: i }) })
-      : button('LOCKED', { big: true, cls: 'wide disabled', snd: 'none', sub: 'WIN THE PREVIOUS FIGHT' });
+      ? button(state === 'done' ? 'REMATCH' : 'FIGHT', { primary: true, lg: true, icon: 'play', cls: 'wide', snd: 'confirm', onClick: () => void this.app.go('vs', { cupId: cup.id, fight: i }) })
+      : button('Locked', { lg: true, icon: 'lock', cls: 'wide disabled', snd: 'none', sub: 'Win the previous fight' });
     this.panel.style.setProperty('--ac', hex(mk.accent));
     this.panel.replaceChildren(
-      h('div', { class: 'cd-top' }, h('div', { class: 'cd-name' }, o.name), h('span', { class: 'tag ac' }, mk.name)),
-      h('div', { class: 'cd-title' }, o.title.toUpperCase()),
+      h('div', { class: 'cd-top' }, h('div', { class: 'cd-name disp ellip' }, o.name), h('span', { class: 'tag ac' }, mk.name)),
+      h('div', { class: 'row' }, h('span', { class: 'kicker b ellip' }, o.title), h('span', { class: 'sp' }), pips(o.difficulty)),
       h('div', { class: 'cd-quirk' }, `“${o.quirk}”`),
       h('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap' }, ...o.style.map((s) => h('span', { class: 'tag' }, s))),
       h('div', { class: 'row cd-chips' }, ...chips),
-      h('div', { class: 'row cd-foot' }, h('div', { class: 'col', style: 'gap:2px' }, h('span', { class: 'lbl' }, 'REWARD'), h('b', { class: 'num cd-rew' }, h('i', { class: 'coin' }), `${fmt(reward)}+`)), h('div', { class: 'sp' }), o.boss ? h('span', { class: 'tag bad' }, 'BOSS · PART DROP') : h('span', { class: 'tag' }, 'PART DROP 35%')),
+      h('div', { class: 'row cd-foot' },
+        h('div', { class: 'col', style: 'gap:2px' }, h('span', { class: 'kicker' }, 'Reward'), h('span', { class: 'cd-rew' }, price(reward), h('b', { class: 'num' }, '+'))),
+        h('div', { class: 'sp' }),
+        o.boss ? h('span', { class: 'tag bad' }, 'Boss · part drop') : h('span', { class: 'tag' }, 'Part drop 35%')),
       act,
     );
+    void fmt;
   }
 }

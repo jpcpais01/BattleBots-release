@@ -6,6 +6,7 @@ import { STYLES, type StyleId } from '../styles';
 import { TUNE } from '../tuning';
 import type { PartKey } from '../types';
 import type { CalloutKind, World } from '../world';
+import { icon } from '../../ui/icons';
 import { HUD_CSS } from './style';
 
 const _v = new Vector3();
@@ -34,10 +35,14 @@ const SIL: Array<{ k: PartKey; svg: string }> = [
 
 interface Side {
   root: HTMLElement;
+  bar: HTMLElement;
   fill: HTMLElement;
   trail: HTMLElement;
   energy: HTMLElement;
-  pct: HTMLElement;
+  /** the number text node inside the % readout (updated without re-parsing html) */
+  pct: Text;
+  /** 0 healthy, 1 hurt, 2 critical (bar colour) */
+  tone: number;
   /** body-silhouette cells (array, not Map: the per-frame loop must not allocate iterator entries) */
   cells: { k: PartKey; g: SVGGElement; x: SVGGElement | undefined; last: number }[];
   trailV: number;
@@ -47,9 +52,10 @@ interface Side {
 }
 
 /**
- * Fight HUD in DOM/CSS (DESIGN 8.6): angled clipped glass panels, segmented HP bars with a delayed damage trail, energy bar,
- * per-part body-damage silhouettes (green -> red, flashing near death, X when detached), timer, combo counter, floating
- * damage numbers, big callouts, countdown, VS cards and the result card. One root element, removed on dispose.
+ * Broadcast fight HUD in DOM/CSS (DESIGN 8.6): a scorebug with two fighter plates around the round clock (segmented HP bars with a
+ * delayed damage trail, energy bar, per-part damage silhouette that goes green -> red and shows an X when a part is gone), a
+ * lower-third commentary line, replay bug, between-round stat card, combo counter, floating damage numbers, callouts, countdown,
+ * VS cards and the result banner. One root element, removed on dispose.
  */
 export class FightHud {
   private readonly root: HTMLElement;
@@ -98,7 +104,7 @@ export class FightHud {
     for (let i = 0; i < 2; i++) top.appendChild(this.makePanel(i, names[i]));
     this.timerEl = document.createElement('div');
     this.timerEl.className = 'bb-timer';
-    this.timerEl.innerHTML = '<i class="rd">ROUND 1</i><b>60</b><i class="pips"><s class="on"></s><s></s><s></s></i>';
+    this.timerEl.innerHTML = '<i class="rd">Round 1</i><b>60</b><i class="pips"><s class="on"></s><s></s><s></s></i>';
     this.roundEl = this.timerEl.querySelector('.rd') as HTMLElement;
     this.pipEls = Array.from(this.timerEl.querySelectorAll<HTMLElement>('.pips s'));
     top.insertBefore(this.timerEl, top.children[1]);
@@ -118,10 +124,10 @@ export class FightHud {
     this.refEls = [mk('bb-ref l'), mk('bb-ref r')];
     this.rcEl = mk('bb-rc');
     this.replayEl = mk('bb-replay');
-    this.replayEl.innerHTML = '<i></i>REPLAY';
+    this.replayEl.innerHTML = '<i></i>Replay';
     this.tickEl = mk('bb-ticker');
     this.ffEl = mk('bb-ff');
-    this.ffEl.textContent = 'FAST FORWARD';
+    this.ffEl.innerHTML = `<span>${icon('ff')}Fast forward</span>`;
     this.measure();
     if (typeof ResizeObserver !== 'undefined') {
       this.ro = new ResizeObserver(() => this.measure());
@@ -151,20 +157,24 @@ export class FightHud {
       xs += `<g data-x="${s.k}"><path d="M${x} ${y}L${x + w} ${y + h}M${x + w} ${y}L${x} ${y + h}"/></g>`;
     }
     p.innerHTML = `
-      <div class="bb-who"><span class="bb-chip"></span><span class="bb-name">${escapeHtml(name)}</span><span class="bb-mk">${MANUFACTURERS[maker as MakerId].name}</span><span class="bb-pct">100%</span></div>
-      <div class="bb-bar"><div class="bb-trail"></div><div class="bb-fill"></div><div class="bb-seg"></div></div>
-      <div class="bb-en"><div class="bb-enf"></div></div>
-      <svg class="bb-sil" viewBox="0 0 40 64">${sil}<g class="bb-x">${xs}</g></svg>`;
+      <div class="bb-info">
+        <div class="bb-who"><span class="bb-name">${escapeHtml(name)}</span><span class="bb-mk">${MANUFACTURERS[maker as MakerId].name}</span><b class="bb-pct">100<i>%</i></b></div>
+        <div class="bb-bar"><div class="bb-trail"></div><div class="bb-fill"></div><div class="bb-seg"></div></div>
+        <div class="bb-en"><div class="bb-enf"></div></div>
+      </div>
+      <svg class="bb-sil" viewBox="0 0 40 64" aria-hidden="true">${sil}<g class="bb-x">${xs}</g></svg>`;
     const xm = new Map<string, SVGGElement>();
     p.querySelectorAll<SVGGElement>('g[data-x]').forEach((g) => xm.set(g.dataset.x as string, g));
     const cells: Side['cells'] = [];
     p.querySelectorAll<SVGGElement>('g[data-k]').forEach((g) => cells.push({ k: g.dataset.k as PartKey, g, x: xm.get(g.dataset.k as string), last: -1 }));
     this.sides[i] = {
       root: p,
+      bar: p.querySelector('.bb-bar') as HTMLElement,
       fill: p.querySelector('.bb-fill') as HTMLElement,
       trail: p.querySelector('.bb-trail') as HTMLElement,
       energy: p.querySelector('.bb-enf') as HTMLElement,
-      pct: p.querySelector('.bb-pct') as HTMLElement,
+      pct: (p.querySelector('.bb-pct') as HTMLElement).firstChild as Text,
+      tone: 0,
       cells,
       trailV: 1,
       lastHp: 1,
@@ -184,12 +194,13 @@ export class FightHud {
 
   // ---- overlays ----------------------------------------------------------------------------------------
 
-  showVS(names: [string, string], makers: [MakerId, MakerId]): void {
+  showVS(names: [string, string], makers: [MakerId, MakerId], extra: { label?: string; styles?: [StyleId, StyleId] } = {}): void {
     const card = (i: number): string => {
       const m = MANUFACTURERS[makers[i]];
-      return `<div class="bb-card ${i === 0 ? 'l' : 'r'}" style="--ac:${hex(m.accent)}"><small>${i === 0 ? 'YOU' : 'CHALLENGER'}</small><b>${escapeHtml(names[i])}</b><i>${m.name}</i></div>`;
+      const st = extra.styles ? STYLES[extra.styles[i]]?.name : '';
+      return `<div class="bb-card ${i === 0 ? 'l' : 'r'}" style="--ac:${hex(m.accent)}"><small>${i === 0 ? 'Your bot' : 'Challenger'}</small><b>${escapeHtml(names[i])}</b><i>${m.name}${st ? `<em>/</em>${st}` : ''}</i></div>`;
     };
-    this.vsEl.innerHTML = `${card(0)}<div class="bb-vstxt">VS</div>${card(1)}`;
+    this.vsEl.innerHTML = `${extra.label ? `<div class="bb-vs-lab">${escapeHtml(extra.label)}</div>` : ''}<div class="bb-vs-row">${card(0)}<div class="bb-vstxt">VS</div>${card(1)}</div>`;
     this.vsEl.classList.remove('out');
     this.vsEl.classList.add('in');
   }
@@ -262,7 +273,7 @@ export class FightHud {
   // ---- rounds, count, cards, replay bug, ticker -------------------------------------------------------------------
 
   setRound(n: number): void {
-    this.roundEl.textContent = `ROUND ${n}`;
+    this.roundEl.textContent = `Round ${n}`;
     for (let i = 0; i < this.pipEls.length; i++) this.pipEls[i].classList.toggle('on', i < n);
   }
 
@@ -285,19 +296,25 @@ export class FightHud {
     const cur = fighters.map((f) => ({ thrown: f.thrown, landed: f.landed, blocked: f.blocked, evaded: f.evaded, dmg: Math.round(f.damageDealt), downs: f.opp.knockdowns }));
     const prev = this.snap.length ? this.snap : cur.map(() => ({ thrown: 0, landed: 0, blocked: 0, evaded: 0, dmg: 0, downs: 0 }));
     const d = (i: number, k: 'thrown' | 'landed' | 'blocked' | 'evaded' | 'dmg' | 'downs'): number => cur[i][k] - prev[i][k];
-    const row = (label: string, a: string | number, b: string | number): string => `<div class="row"><b>${a}</b><span>${label}</span><b>${b}</b></div>`;
+    // one comparison row: value, label, value, and a split bar under it that shows who led the round
+    const row = (label: string, a: number, b: number, ta: string = String(a), tb: string = String(b), lowerWins = false): string => {
+      const nil = a === b;
+      const aw = !nil && (lowerWins ? a < b : a > b);
+      const wa = Math.max(a, 0.001), wb = Math.max(b, 0.001);
+      return `<div class="row${nil ? ' nil' : ''}"><b>${ta}</b><span>${label}</span><b>${tb}</b><div class="sp"><i class="${aw ? 'w' : ''}" style="flex:${nil ? 1 : wa}"></i><i class="${!nil && !aw ? 'w' : ''}" style="flex:${nil ? 1 : wb}"></i></div></div>`;
+    };
     const ca = hex(MANUFACTURERS[fighters[0].dominantMaker()].accent);
     const cb = hex(MANUFACTURERS[fighters[1].dominantMaker()].accent);
-    const pct = (i: number): string => `${Math.round(fighters[i].hpPct() * 100)}%`;
+    const pct = (i: number): number => Math.round(fighters[i].hpPct() * 100);
     this.rcEl.style.setProperty('--a', ca);
     this.rcEl.style.setProperty('--b', cb);
-    this.rcEl.innerHTML = `<h4>ROUND ${round}</h4>
+    this.rcEl.innerHTML = `<h4><small>Stats</small>Round ${round}<small>Complete</small></h4>
       <div class="row head"><b>${escapeHtml(names[0])}</b><span></span><b>${escapeHtml(names[1])}</b></div>
-      ${row('LANDED', `${d(0, 'landed')}/${d(0, 'thrown')}`, `${d(1, 'landed')}/${d(1, 'thrown')}`)}
-      ${row('DAMAGE', d(0, 'dmg'), d(1, 'dmg'))}
-      ${row('BLOCKED / EVADED', `${d(0, 'blocked')} / ${d(0, 'evaded')}`, `${d(1, 'blocked')} / ${d(1, 'evaded')}`)}
-      ${row('KNOCKDOWNS', d(0, 'downs'), d(1, 'downs'))}
-      ${row('INTEGRITY', pct(0), pct(1))}`;
+      ${row('Landed', d(0, 'landed'), d(1, 'landed'), `${d(0, 'landed')}/${d(0, 'thrown')}`, `${d(1, 'landed')}/${d(1, 'thrown')}`)}
+      ${row('Damage', d(0, 'dmg'), d(1, 'dmg'))}
+      ${row('Defended', d(0, 'blocked') + d(0, 'evaded'), d(1, 'blocked') + d(1, 'evaded'))}
+      ${row('Knockdowns', d(0, 'downs'), d(1, 'downs'))}
+      ${row('Integrity', pct(0), pct(1), `${pct(0)}%`, `${pct(1)}%`)}`;
     this.snap = cur;
     this.rcEl.className = 'bb-rc in';
   }
@@ -312,13 +329,13 @@ export class FightHud {
   setReplay(on: boolean, label = ''): void {
     this.replayEl.classList.toggle('on', on);
     this.root.classList.toggle('replaying', on);
-    if (on) this.replayEl.innerHTML = `<i></i>REPLAY${label ? `<small>${escapeHtml(label)}</small>` : ''}`;
+    if (on) this.replayEl.innerHTML = `<i></i>Replay${label ? `<small>${escapeHtml(label)}</small>` : ''}`;
   }
 
   /** commentary ticker line */
   say(tag: string, text: string): void {
     const e = this.tickEl;
-    e.innerHTML = `<b>${escapeHtml(tag)}</b>${escapeHtml(text)}`;
+    e.innerHTML = `<b>${escapeHtml(tag)}</b><span>${escapeHtml(text)}</span>`;
     e.className = 'bb-ticker';
     void e.offsetWidth;
     e.classList.add('in');
@@ -334,7 +351,13 @@ export class FightHud {
       const hp = f.hpPct();
       if (Math.abs(hp - s.lastHp) > 0.001) {
         s.fill.style.transform = `scaleX(${hp.toFixed(4)})`;
-        s.pct.textContent = `${Math.ceil(hp * 100)}%`;
+        s.pct.data = String(Math.ceil(hp * 100));
+        const tone = hp <= 0.25 ? 2 : hp <= 0.5 ? 1 : 0;
+        if (tone !== s.tone) {
+          s.tone = tone;
+          s.bar.classList.toggle('mid', tone === 1);
+          s.bar.classList.toggle('low', tone === 2);
+        }
         if (hp < s.lastHp) s.flash = 0.25;
         s.lastHp = hp;
       }

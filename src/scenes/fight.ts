@@ -3,6 +3,7 @@ import { clamp, lerp, smoothstep, hyp3 } from '../anim/curves';
 import { MOVES } from '../anim/library';
 import type { BotBuild } from '../bots/data/types';
 import { Brain } from '../combat/brain';
+import { icon } from '../ui/icons';
 import { Commentator } from '../combat/commentary';
 import { ReplaySystem, type ReplayClip, type ReplayDetach } from '../combat/replay';
 import { FightDirector, type DirectorEvent } from '../combat/director';
@@ -211,7 +212,7 @@ export class FightScene implements GameScene {
     this.cam.aspect = ctx.gl.size.width / Math.max(1, ctx.gl.size.height);
     this.cam.snap();
     this.hud.setPhaseVisible(false);
-    if (!mo?.skipVsCards) this.hud.showVS(this.names, this.fighters.map((f) => f.dominantMaker()) as [never, never]);
+    if (!mo?.skipVsCards) this.hud.showVS(this.names, this.fighters.map((f) => f.dominantMaker()) as [never, never], { label: mo?.label, styles: this.styles });
     this.buildSpectator(init.onPause);
     this.syncOverlays();
     sfx('sfx:crowd', { kind: 'chant', intensity: 0.6 });
@@ -245,9 +246,9 @@ export class FightScene implements GameScene {
       box.appendChild(b);
       return b;
     };
-    this.speedBtn = mk('speed', '1x', 'Playback speed', () => this.cycleSpeed());
-    mk('skip', 'SKIP<i></i>', 'Skip to the result', () => this.skipToResult());
-    if (cb) mk('pause', '<u></u><u></u>', 'Pause', () => {
+    this.speedBtn = mk('speed', `<span class="sp-t">1x</span>${icon('ff')}`, 'Playback speed', () => this.cycleSpeed());
+    mk('skip', `<span>Skip</span>${icon('skip')}`, 'Skip to the result', () => this.skipToResult());
+    if (cb) mk('pause', icon('pause'), 'Pause', () => {
       if (!this.paused && this.phase !== 'done') cb();
     });
     this.root.appendChild(box);
@@ -258,7 +259,8 @@ export class FightScene implements GameScene {
   /** 1x <-> 2x */
   cycleSpeed(): void {
     this.speed = this.speed === 1 ? 2 : 1;
-    if (this.speedBtn) this.speedBtn.textContent = `${this.speed}x`;
+    const sp = this.speedBtn?.querySelector('.sp-t');
+    if (sp) sp.textContent = `${this.speed}x`;
     this.specEl?.classList.toggle('fast', this.speed > 1);
     if (!this.paused) this.setUserTimeScale(this.speed);
   }
@@ -297,6 +299,7 @@ export class FightScene implements GameScene {
     this.slowT = 0;
   }
   private skipFrameStart = 0;
+  private skipFrameNo = -1;
   private lastRenderSim = 0;
   private endSkip(): void {
     if (!this.skipping) return;
@@ -317,6 +320,13 @@ export class FightScene implements GameScene {
     if (this.disposed) return;
     if (this.skipping) {
       // spectator Skip: run sim steps back to back until the budget of this frame is used or the fight is over
+      // the budget window opens at the first update of each loop frame (it used to open at render time, so any frame longer than 11 ms left no budget and Skip never advanced)
+      const fr = this.loop?.frame ?? 0;
+      const nowMs = performance.now();
+      if (fr !== this.skipFrameNo || nowMs - this.skipFrameStart > 100) {
+        this.skipFrameNo = fr;
+        this.skipFrameStart = nowMs;
+      }
       let n = 0;
       while (this.skipping && n < 900 && performance.now() - this.skipFrameStart < 11) {
         this.simStep(dt);

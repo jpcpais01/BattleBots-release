@@ -16,13 +16,37 @@ import type { ScreenId } from './ui/screen';
 
 const $ = (id: string): HTMLElement | null => document.getElementById(id);
 
-function progress(frac: number, text: string): void {
+/** boot progress: the bar eases toward the latest target so uneven loading steps still read as one smooth fill */
+const bootBar = { target: 0, shown: 0, raf: 0, last: 0 };
+
+function paintBoot(now: number): void {
+  const dt = Math.min(0.1, Math.max(0, (now - bootBar.last) / 1000));
+  bootBar.last = now;
+  bootBar.shown += (bootBar.target - bootBar.shown) * Math.min(1, dt * 7);
+  if (bootBar.target - bootBar.shown < 0.002) bootBar.shown = bootBar.target;
   const bar = $('loading-bar');
-  if (bar) bar.style.width = `${Math.round(frac * 100)}%`;
+  if (bar) bar.style.transform = `scaleX(${bootBar.shown.toFixed(4)})`;
   const pct = $('loading-pct');
-  if (pct) pct.textContent = `${Math.round(frac * 100)}%`;
+  if (pct) pct.textContent = `${Math.round(bootBar.shown * 100)}%`;
+  bootBar.raf = bootBar.shown < bootBar.target || bootBar.target < 1 ? requestAnimationFrame(paintBoot) : 0;
+}
+
+function progress(frac: number, text: string): void {
+  bootBar.target = Math.max(bootBar.target, frac);
   const t = $('loading-text');
   if (t) t.textContent = text;
+  if (!bootBar.raf) {
+    bootBar.last = performance.now();
+    bootBar.raf = requestAnimationFrame(paintBoot);
+  }
+}
+
+/** resolves once the bar has visibly reached 100% (or after a short cap) */
+async function bootDone(): Promise<void> {
+  progress(1, 'Ready');
+  const t0 = performance.now();
+  while (bootBar.shown < 0.995 && performance.now() - t0 < 700) await new Promise((r) => setTimeout(r, 30));
+  await new Promise((r) => setTimeout(r, 120));
 }
 
 const nextFrame = (): Promise<void> => new Promise((r) => requestAnimationFrame(() => r()));
@@ -47,7 +71,7 @@ async function nativeSetup(): Promise<void> {
 }
 
 async function boot(): Promise<void> {
-  progress(0.04, 'STARTING ENGINE');
+  progress(0.04, 'Starting engine');
   gameRng.state = paramNum('seed', 1);
   const appEl = $('app')!;
   const placeholderScene = new Scene();
@@ -59,20 +83,28 @@ async function boot(): Promise<void> {
   // canvas-drawn text (arena screens) needs the UI font loaded up front
   if (document.fonts) {
     await Promise.race([
-      Promise.all([document.fonts.load('800 40px Oxanium'), document.fonts.load('600 24px Oxanium'), document.fonts.load('700 14px "Chakra Petch"')]),
+      Promise.all([
+        document.fonts.load('800 40px Oxanium'),
+        document.fonts.load('600 24px Oxanium'),
+        document.fonts.load('italic 900 40px "Barlow Condensed"'),
+        document.fonts.load('italic 800 24px "Barlow Condensed"'),
+        document.fonts.load('700 24px "Barlow Condensed"'),
+        document.fonts.load('600 16px Barlow'),
+        document.fonts.load('500 16px Barlow'),
+      ]),
       new Promise((r) => setTimeout(r, 1500)),
     ]).catch(() => undefined);
   }
-  progress(0.15, 'FORGING MATERIALS');
+  progress(0.15, 'Forging materials');
   await nextFrame();
   initBotMaterials();
 
-  progress(0.25, 'LOADING SAVE');
+  progress(0.25, 'Loading your garage');
   const game = new Game(Capacitor.isNativePlatform() ? new PreferencesStore() : new LocalStorageStore());
   await game.init();
   if (param('reset') === '1') await game.reset();
 
-  progress(0.32, 'BUILDING SCENE');
+  progress(0.32, 'Building the arena');
   await nextFrame();
   const router = new SceneRouter(gl);
   let app: App | null = null;
@@ -95,11 +127,11 @@ async function boot(): Promise<void> {
     // developer entry points (?scene=arena|garage|lab|fight ...): the bare 3D scenes without the menu flow
     const api = installBB(router, gl, loop);
     window.__bb = api;
-    progress(0.6, 'COMPILING SHADERS');
+    progress(0.6, 'Warming up');
     await nextFrame();
     await router.goto(devScene, opts);
     loop.timeScale = paramNum('timescale', 1);
-    progress(0.9, 'WARMING UP');
+    progress(0.9, 'Warming up');
     loop.start();
     await api.frames(3);
     api.ready = true;
@@ -108,14 +140,14 @@ async function boot(): Promise<void> {
     const api = installBB(router, gl, loop, app);
     window.__bb = api;
     loop.timeScale = paramNum('timescale', 1);
-    progress(0.45, 'COMPILING SHADERS · STUDIO');
+    progress(0.45, 'Lighting the garage');
     await nextFrame();
     await app.stage.use('garage');
     loop.start();
-    progress(0.7, 'COMPILING SHADERS · WORLD MAP');
+    progress(0.7, 'Spinning up the globe');
     await nextFrame();
     await app.stage.use('globe');
-    progress(0.9, 'WARMING UP');
+    progress(0.9, 'Warming up');
     const first = param('screen');
     const target = (first && (SCREEN_IDS as string[]).includes(first) ? first : 'title') as ScreenId;
     if (target === 'title') await app.goNoWipeFirst('title', {});
@@ -123,7 +155,7 @@ async function boot(): Promise<void> {
     await api.frames(3);
     api.ready = true;
   }
-  progress(1, 'READY');
+  await bootDone();
   $('loading')?.classList.add('done');
   setTimeout(() => $('loading')?.remove(), 800);
   void botGlobals;
@@ -134,5 +166,5 @@ async function boot(): Promise<void> {
 boot().catch((e) => {
   console.error('BATTLEBOTS boot failed', e);
   const t = $('loading-text');
-  if (t) t.textContent = 'FAILED TO START: ' + String(e);
+  if (t) t.textContent = 'Failed to start: ' + String(e);
 });

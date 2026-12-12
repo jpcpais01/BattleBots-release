@@ -21,6 +21,8 @@ export interface MatchOptions {
   enemyStyle?: StyleId;
   /** the menu VS screen already introduced the fighters: hide the in-arena name cards */
   skipVsCards?: boolean;
+  /** line shown above the in-arena VS cards, e.g. the cup name and fight number */
+  label?: string;
 }
 
 export interface MatchResult {

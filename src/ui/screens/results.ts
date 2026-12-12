@@ -1,18 +1,21 @@
 import { MANUFACTURERS } from '../../bots/data/manufacturers';
 import { CUPS } from '../../meta/cups';
 import type { GarageScene } from '../../scenes/garage';
-import { button, countUp, creditsChip, flyCoins, makerTag, stars } from '../kit';
+import { button, countUp, creditsChip, flyCoins, stars } from '../kit';
 import { fmt, h, hex, stagger, wait } from '../dom';
+import { coinEl, iconEl } from '../icons';
 import { BaseScreen, type Params } from '../screen';
 import { sfx } from '../../combat/sfxEvents';
 import { haptics } from '../../core/haptics';
 import { music } from '../../audio/music';
 import { SLOT_ICON } from './garage';
+import { MANUFACTURERS as MF } from '../../bots/data/manufacturers';
 
 const METHOD: Record<string, string> = {
   KO_HEAD: 'HEAD KNOCKED OFF', KO_ARMS: 'BOTH ARMS GONE', KO_LEGS: 'BOTH LEGS GONE', CHEST_EXPLODED: 'REACTOR OVERLOAD', CORE_COLLAPSE: 'CORE COLLAPSE', KO_COUNT: 'COUNTED OUT', DECISION: 'JUDGES’ DECISION',
 };
 
+void MF;
 const mmss = (t: number): string => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
 export class ResultsScreen extends BaseScreen {
@@ -38,29 +41,30 @@ export class ResultsScreen extends BaseScreen {
     app.stage.frame('results', true);
     app.setBudget(1);
     app.setMusic('none');
-    this.accent = s.won ? 0xffc83a : 0xff5a6a;
+    this.accent = s.won ? 0xffb020 : 0xff5262;
     this.root.classList.add('results', s.won ? 'win' : 'lose');
     this.root.style.setProperty('--ac', hex(this.accent));
 
     const next = cup.fights[s.nextFight];
     const cupDone = s.cupCompleted;
     const title = s.won ? (cupDone ? 'CUP CHAMPION' : 'VICTORY') : 'DEFEAT';
-    const sub = s.won ? `${METHOD[match.method] ?? match.method} · ${mmss(match.time)}` : 'CUP ATTEMPT LOST · RETRY IS FREE';
+    const sub = s.won ? `${METHOD[match.method] ?? match.method} · ${mmss(match.time)}` : 'Cup attempt lost · retrying is free';
 
     // rewards
     const rows = h('div', { class: 'rw-lines' });
     this.lineEls = s.lines.map((l) => {
       const amt = h('b', { class: 'num' }, '0');
-      const row = h('div', { class: 'rw-line' }, h('span', null, l.label), amt);
+      const row = h('div', { class: 'rw-line' }, h('span', null, l.label), h('span', { class: 'rw-amt' }, h('em', null, '+'), amt));
       rows.appendChild(row);
       return { row, amt, to: l.amount };
     });
     this.totalEl = h('b', { class: 'num rw-total-v' }, '0');
     this.chip = creditsChip(game.credits - s.total);
     this.chip.el.classList.add('st', 'r');
-    const rewards = h('div', { class: 'panel glass rw-panel st l', 'data-i': 3 },
+    const rewards = h('div', { class: 'panel rw-panel st l', 'data-i': 3 },
+      h('div', { class: 'sec-h' }, h('b', null, 'REWARDS')),
       rows,
-      h('div', { class: 'rw-total' }, h('span', { class: 'lbl' }, 'TOTAL'), h('div', { class: 'row', style: 'gap:.5em' }, h('i', { class: 'coin' }), this.totalEl)));
+      h('div', { class: 'rw-total' }, h('span', { class: 'kicker' }, 'Total'), h('div', { class: 'row', style: 'gap:.4em' }, coinEl(), this.totalEl)));
 
     // salvage + cup progress
     const side = h('div', { class: 'col rw-side' });
@@ -69,25 +73,26 @@ export class ResultsScreen extends BaseScreen {
       const m = MANUFACTURERS[p.maker];
       const isPrize = s.prizePart?.id === p.id;
       side.appendChild(h('div', { class: 'panel won-part hold', style: `--ac:${hex(m.accent)}`, 'data-i': 5 + i },
-        h('div', { class: 'wp-top' }, h('span', { class: 'tag good' }, isPrize ? 'CUP PRIZE' : 'SALVAGED'), h('span', { class: 'tag ac' }, m.name)),
-        h('div', { class: 'row', style: 'gap:.7em' }, h('span', { class: 'wp-ic', html: `<svg viewBox="0 0 24 24" width="1.7em" height="1.7em">${SLOT_ICON[p.slot]}</svg>` }), h('div', { class: 'col', style: 'gap:2px' }, h('b', { class: 'wp-name' }, p.name), h('div', { class: 'row' }, stars(p.tier), h('span', { class: 'lbl' }, p.slot.toUpperCase()))))));
+        h('div', { class: 'wp-top' }, h('span', { class: 'tag good' }, isPrize ? 'Cup prize' : 'Salvaged part'), h('span', { class: 'tag ac' }, m.name)),
+        h('div', { class: 'row', style: 'gap:calc(var(--u)*2.5)' }, h('span', { class: 'wp-ic' }, iconEl(SLOT_ICON[p.slot])), h('div', { class: 'col', style: 'gap:2px;min-width:0' }, h('b', { class: 'wp-name' }, p.name), h('div', { class: 'row', style: 'gap:calc(var(--u)*1.5)' }, stars(p.tier), h('span', { class: 'kicker' }, p.slot)))),
+        h('i', { class: 'shine' })));
     }
-    if (!partList.length && s.won) side.appendChild(h('div', { class: 'panel flat won-part empty st r', 'data-i': 5 }, h('span', { class: 'lbl' }, 'NO PART DROP'), h('span', { class: 'dim', style: 'font-size:var(--fs-xs)' }, 'BOSSES ALWAYS DROP ONE')));
+    if (!partList.length && s.won) side.appendChild(h('div', { class: 'panel flat won-part empty st r', 'data-i': 5 }, h('span', { class: 'kicker' }, 'No part drop'), h('span', { class: 'tx3', style: 'font-size:var(--t-s)' }, 'Bosses always drop one')));
     const segs = h('div', { class: 'cp-segs' });
     cup.fights.forEach((_, i) => segs.appendChild(h('i', { class: i < (cupDone ? cup.fights.length : s.nextFight) ? 'on' : i === s.fightIndex && !s.won ? 'bad' : '' })));
     side.appendChild(h('div', { class: 'panel flat cup-prog st r', 'data-i': 7 },
-      h('div', { class: 'row' }, h('span', { class: 'lbl' }, cup.name), h('div', { class: 'sp' }), cupDone ? stars(s.stars) : h('span', { class: 'num dim' }, `${s.won ? s.nextFight : 0}/${cup.fights.length}`)), segs,
-      s.unlockedCup ? h('div', { class: 'unlock' }, h('b', null, '\u{1F513}︎ UNLOCKED'), ` ${s.unlockedCup.name}`) : null));
+      h('div', { class: 'row' }, h('span', { class: 'kicker ellip' }, cup.name), h('div', { class: 'sp' }), cupDone ? stars(s.stars) : h('b', { class: 'num', style: 'font-size:var(--t-m)' }, `${s.won ? s.nextFight : 0}/${cup.fights.length}`)), segs,
+      s.unlockedCup ? h('div', { class: 'unlock' }, iconEl('unlock'), h('span', null, h('b', null, 'Unlocked'), ` ${s.unlockedCup.name}`)) : null));
 
     // actions
     const acts = h('div', { class: 'row rw-acts' });
-    if (s.won && !cupDone && next) acts.append(button('NEXT FIGHT', { primary: true, big: true, snd: 'confirm', cls: 'st z', onClick: () => void app.go('vs', { cupId: cup.id, fight: s.nextFight }) }));
-    else if (!s.won) acts.append(button('TRY AGAIN', { primary: true, big: true, snd: 'confirm', cls: 'st z', onClick: () => void app.go('vs', { cupId: cup.id, fight: 0 }) }));
-    else acts.append(button('WORLD MAP', { primary: true, big: true, snd: 'confirm', cls: 'st z', onClick: () => void app.go('map', { cupId: s.unlockedCup?.id ?? cup.id }) }));
-    acts.append(button('GARAGE', { sm: true, cls: 'st', onClick: () => void app.go('garage') }), button('HOME', { sm: true, ghost: true, snd: 'back', cls: 'st', onClick: () => void app.go('home') }));
+    if (s.won && !cupDone && next) acts.append(button('NEXT FIGHT', { primary: true, lg: true, icon: 'play', snd: 'confirm', cls: 'st z', onClick: () => void app.go('vs', { cupId: cup.id, fight: s.nextFight }) }));
+    else if (!s.won) acts.append(button('TRY AGAIN', { primary: true, lg: true, icon: 'reset', snd: 'confirm', cls: 'st z', onClick: () => void app.go('vs', { cupId: cup.id, fight: 0 }) }));
+    else acts.append(button('WORLD TOUR', { primary: true, lg: true, icon: 'globe', snd: 'confirm', cls: 'st z', onClick: () => void app.go('map', { cupId: s.unlockedCup?.id ?? cup.id }) }));
+    acts.append(button('Garage', { icon: 'nut', cls: 'st', onClick: () => void app.go('garage') }), button('Home', { ghost: true, snd: 'back', cls: 'st', onClick: () => void app.go('home') }));
 
     this.root.append(
-      h('div', { class: 'topbar pass', style: 'justify-content:flex-end' }, this.chip.el),
+      h('div', { class: 'top pass', style: 'justify-content:flex-end' }, this.chip.el),
       h('div', { class: 'rs-body fill pass' },
         h('div', { class: 'sp pass' }),
         h('div', { class: 'rs-right' },
@@ -192,5 +197,3 @@ export class ResultsScreen extends BaseScreen {
     this.alive = false;
   }
 }
-void makerTag;
-void fmt;
