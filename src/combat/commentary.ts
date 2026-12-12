@@ -16,6 +16,7 @@ const POOLS: Record<string, string[]> = {
   swingFor: ['{a} takes over the round.', 'The momentum is all {a} now.', '{b} is on the back foot, {a} smells it.'],
   pressure: ['{a} has {b} pinned in the corner.', '{b} is backed into the ropes, {a} walks him down.', 'No room to run for {b}.'],
   clinch: ['They tie up in the clinch.', '{a} grabs hold, the ref is watching.', 'Clinch! Both bots catch their breath.'],
+  grapple: ['{a} gets the hold, and this is going to hurt!', '{a} wraps {b} up, nowhere to go!', '{a} turns the clinch into a wrestling match.', 'Hands on! {a} has {b} locked in.'],
   shove: ['{a} shoves {b} off and resets.', 'Pushed away. Back to the outside.'],
   stalemate: ['Not much happening. The crowd wants action.', 'Both bots circling, waiting for a mistake.', 'A staring contest in the center of the ring.'],
   taunt: ['{a} is showing off now.', '{a} taunts {b}, that is confidence.', 'Disrespect from {a}, and {b} does not like it.'],
@@ -50,7 +51,7 @@ const PART_NAME: Record<string, string> = { armL: 'ARM', armR: 'ARM', legL: 'LEG
 const RECENT = 6;
 /** line weights: bigger = may interrupt a quiet line; 0 = filler */
 const PRIO: Record<string, number> = {
-  openFirst: 2, openLater: 2, feel: 0, exch: 1, counter: 2, swingFor: 1, pressure: 1, clinch: 1, shove: 0, stalemate: 1, taunt: 1, hitHead: 1, hitBody: 0, hitLeg: 1, hitArm: 1,
+  openFirst: 2, openLater: 2, feel: 0, exch: 1, counter: 2, swingFor: 1, pressure: 1, clinch: 1, grapple: 3, shove: 0, stalemate: 1, taunt: 1, hitHead: 1, hitBody: 0, hitLeg: 1, hitArm: 1,
   crit: 2, combo3: 2, block: 0, evade: 0, parry: 2, knock: 4, count: 1, getup: 2, head: 5, limb: 4, reactor: 4, hurt: 1, roundEnd: 3, ko: 5, koCount: 5, decision: 3,
 };
 

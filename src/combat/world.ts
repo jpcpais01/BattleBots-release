@@ -4,6 +4,8 @@ import { clamp, hyp2, hyp3 } from '../anim/curves';
 import { RS } from '../anim/reaction';
 import { Rng } from '../core/rng';
 import { Fighter, type WorldHurt } from './fighter';
+import { GrappleSystem } from './grapple';
+import './grappleLib';
 import { newSegHit, segSegDistSq } from './geometry';
 import { TUNE } from './tuning';
 import { slotOf, type HitEvent, type LossMethod, type PartKey } from './types';
@@ -35,6 +37,8 @@ export interface WorldSink {
   /** the round clock ran out and both bots are on their feet: the scene runs the corner break (not sent after the last round: that is `ko` DECISION) */
   roundEnd?(round: number): void;
   clinch?(a: Fighter, d: Fighter): void;
+  /** a scripted grapple (hip throw, suplex, headlock...) began: `a` is the attacker. `id` keys GRAPPLES (grapple.ts). */
+  grapple?(id: string, a: Fighter, d: Fighter): void;
   /** `shover` pushed `victim` out of a clinch */
   clinchBreak?(shover: Fighter, victim: Fighter): void;
 }
@@ -82,13 +86,17 @@ export class World {
   hitCount = 0;
   private lastEvade = [-1, -1];
   private beepT = 0;
+  /** paired grapple choreography (hip throw, suplex, headlock ...) */
+  readonly gs: GrappleSystem;
 
   constructor(a: Fighter, b: Fighter, rng: Rng) {
     this.f = [a, b];
     this.rng = rng;
     a.opp = b;
     b.opp = a;
+    this.gs = new GrappleSystem(this);
     for (const f of this.f) {
+      f.grappleAim = (ff) => this.gs.aim(ff);
       f.onCue = (ff, c) => this.sink.cue?.(ff, c);
       f.anim.loco.onStep = (foot, heavy) => {
         f.anim.footfall(foot, heavy);
@@ -118,11 +126,15 @@ export class World {
     }
     a.step(dt);
     b.step(dt);
-    this.updateClinch(dt);
-    this.separate(dt);
+    if (this.gs.active) this.gs.update(dt);
+    else this.updateClinch(dt);
+    // during a grapple the choreography owns both bodies (no collision push); afterwards the normal separation resumes
+    const wrestling = this.gs.active;
+    if (!wrestling) this.separate(dt);
     a.animate(dt);
     b.animate(dt);
-    this.torsoPush(a, b);
+    if (wrestling && this.gs.active) this.gs.contact();
+    else this.torsoPush(a, b);
     if (this.live && !this.over) {
       this.detect(a, b);
       this.detect(b, a);
@@ -168,7 +180,7 @@ export class World {
   // ---- referee count ------------------------------------------------------------------------------------
 
   /** decide how long a knocked-down bot takes to beat the count; badly hurt bots can stay down for the full ten */
-  private rollGetUp(f: Fighter): void {
+  rollGetUp(f: Fighter): void {
     const hp = f.hpPct();
     const prior = Math.max(0, f.knockdowns - 1);
     const stay = f.lieDir > 0 ? clamp((0.5 - hp) * 1.1 + prior * 0.08 - 0.03, 0, 0.6) : 0;
@@ -720,7 +732,65 @@ export class World {
     ev.stagger = false;
   }
 
-  private noteCombo(a: Fighter, dmg: number): void {
+  /** damage dealt by an event of a scripted grapple (knee, punch, slam, wall check): no hit detection, no block, no detach roll */
+  grappleHit(a: Fighter, d: Fighter, part0: PartKey | 'legs', dmg0: number, force: number, slam: boolean, moveId: string): void {
+    if (this.over) return;
+    const rng = this.rng;
+    let part: PartKey;
+    if (part0 === 'legs') part = !d.detached.legL && (d.detached.legR || rng.chance(0.5)) ? 'legL' : 'legR';
+    else part = part0;
+    const pw = clamp(a.stats.power / 72, 0.5, 1.7);
+    let dmg = dmg0 * pw * TUNE.dmgScale * rng.range(0.92, 1.08) * (1 - d.stats.armor) * a.dmgMul * this.tierDmg;
+    if (part === 'head') dmg *= TUNE.headDmgMul;
+    else if (part === 'legL' || part === 'legR') dmg *= TUNE.legDmgMul;
+    d.noteHit();
+    a.noteHit();
+    a.landed++;
+    this.hitCount++;
+    this.applyDamage(a, d, part, dmg, true);
+    a.damageDealt += dmg;
+    a.energy = Math.min(a.energyMax, a.energy + dmg0 * 0.1);
+    this.noteCombo(a, dmg);
+    // contact point and push direction
+    const tp = part === 'legL' || part === 'legR' ? 'legs' : part === 'armL' || part === 'armR' || part === 'fistL' || part === 'fistR' ? 'arms' : part;
+    const rad = d.targetPoint(tp, a.anim.look, tmpV);
+    if (rad <= 0) tmpV.set(d.x, d.bot.height * 0.5, d.z);
+    let dx = d.x - a.x;
+    let dz = d.z - a.z;
+    const dl = hyp2(dx, dz) || 1;
+    dx /= dl;
+    dz /= dl;
+    ev.attacker = a.idx;
+    ev.defender = d.idx;
+    ev.part = part;
+    ev.x = tmpV.x - dx * 0.1;
+    ev.y = tmpV.y;
+    ev.z = tmpV.z - dz * 0.1;
+    ev.dx = dx;
+    ev.dy = slam ? -0.4 : 0.15;
+    ev.dz = dz;
+    ev.damage = dmg;
+    ev.force = force;
+    ev.crit = false;
+    ev.blocked = false;
+    ev.parried = false;
+    ev.moveId = moveId;
+    ev.partDamage = d.partFrac(part);
+    ev.detached = false;
+    ev.knockdown = slam;
+    ev.stagger = false;
+    this.sink.hit?.(ev, a, d);
+    const hp = part === 'head' ? 'head' : part === 'chest' ? 'chest' : part === 'core' ? 'core' : part === 'armL' || part === 'armR' ? 'arm' : 'leg';
+    const sy = Math.sin(d.yaw);
+    const cy = Math.cos(d.yaw);
+    d.anim.react.hit(hp, dx * cy - dz * sy, ev.dy * 0.4, dx * sy + dz * cy, force * 0.7, 0, rng.range(-0.3, 0.3));
+    d.bot.hitPart(slotOf(part).slot, slotOf(part).side, clamp(0.3 + force * 0.5, 0.3, 1), tmpPoint(ev));
+    d.setLastHit(dx, dz);
+    this.sink.damaged?.(d, part, d.partFrac(part));
+    this.checkLoss(d, a, dx, dz);
+  }
+
+  noteCombo(a: Fighter, dmg: number): void {
     a.comboCount++;
     a.comboDamage += dmg;
     a.comboAge = 0;
@@ -729,7 +799,7 @@ export class World {
 
   // ---- damage model ----------------------------------------------------------------------------------
 
-  private applyDamage(a: Fighter, d: Fighter, part: PartKey, dmg: number, visual: boolean): void {
+  applyDamage(a: Fighter, d: Fighter, part: PartKey, dmg: number, visual: boolean): void {
     // a hit that lands on a part that is already gone (shoulder stump, bleed, splash) goes into the chest plate instead of vanishing
     if (d.detached[part] && part !== 'chest') {
       part = d.detached.chest ? 'core' : 'chest';
@@ -767,7 +837,7 @@ export class World {
     if (f.bleeds.length > 0) this.checkLoss(f, f.opp, 0, 0);
   }
 
-  private checkThresholds(d: Fighter, part: PartKey): void {
+  checkThresholds(d: Fighter, part: PartKey): void {
     this.sink.damaged?.(d, part, d.partFrac(part));
   }
 
@@ -792,7 +862,7 @@ export class World {
 
   // ---- loss conditions (DESIGN 7.3) ---------------------------------------------------------------------
 
-  private checkLoss(d: Fighter, winner: Fighter, dx: number, dz: number): void {
+  checkLoss(d: Fighter, winner: Fighter, dx: number, dz: number): void {
     if (this.over || d.state === 'ko') return;
     let m: LossMethod | null = null;
     if (d.detached.head) m = 'KO_HEAD';

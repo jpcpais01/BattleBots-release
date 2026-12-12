@@ -94,7 +94,7 @@ export class GradeEffect extends Effect {
 }
 
 /** the largest chromatic-aberration offset in UV units (a 1.0 pulse) */
-const CHROMA_MAX_UV = 0.0055;
+const CHROMA_MAX_UV = 0.0040;
 
 export interface PostStack {
   composer: EffectComposer;

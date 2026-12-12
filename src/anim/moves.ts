@@ -250,7 +250,7 @@ export function compileMove(def: MoveDef): CompiledMove {
   const trackLead = new Float32Array(chans.length);
   // a kick's hips can only lead a little: the kicking foot is aimed in root space and the thigh has to absorb every degree the pelvis gets ahead
   const kickMove = chans.includes(ch('fw0')) || chans.includes(ch('fw1'));
-  if (useLead) chans.forEach((c, ti) => (trackLead[ti] = (LEAD_CH.get(c) ?? 0) * (kickMove ? 0.35 : 1)));
+  if (useLead) chans.forEach((c, ti) => (trackLead[ti] = (LEAD_CH.get(c) ?? 0) * (kickMove ? 0.18 : 1)));
   return {
     def,
     id: def.id,

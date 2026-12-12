@@ -52,7 +52,7 @@ export function createLedMaterial(theme: ArenaTheme, u: ArenaUniforms): ShaderMa
           k = 0.3 + 0.7 * smoothstep(0.5, 0.0, abs(ph - 0.5) * 2.0 - 0.1);
           col = mix(uColB, uColA, 0.35);
         } else if (vKind < 2.5) {
-          k = 0.62 + 0.38 * sin(uTime * 1.6 + a * 18.0 + vW.y * 0.6);
+          k = (0.62 + 0.38 * sin(uTime * 1.6 + a * 18.0 + vW.y * 0.6)) * 0.72;
           col = uColA;
         } else {
           float s = step(0.5, fract(uTime * 0.5 + a * 4.0 + vW.y * 0.1));
@@ -283,7 +283,7 @@ export function createBarrierMaterial(theme: ArenaTheme, u: ArenaUniforms): Shad
     depthWrite: false,
     side: DoubleSide,
     blending: AdditiveBlending,
-    uniforms: { uTime: u.uTime, uColA: new Uniform(new Color(theme.led).lerp(new Color(0xdfe8f6), 0.6)), uColB: new Uniform(new Color(theme.led2).lerp(new Color(0xdfe8f6), 0.5)), uGain: new Uniform(0.55) },
+    uniforms: { uTime: u.uTime, uColA: new Uniform(new Color(theme.led).lerp(new Color(0xdfe8f6), 0.8)), uColB: new Uniform(new Color(theme.led2).lerp(new Color(0xdfe8f6), 0.75)), uGain: new Uniform(0.55) },
     vertexShader: /* glsl */ `varying vec2 vUv; varying vec3 vW; void main(){ vUv = uv; vec4 wp = modelMatrix * vec4(position, 1.0); vW = wp.xyz; gl_Position = projectionMatrix * viewMatrix * wp; }`,
     fragmentShader: /* glsl */ `
       uniform float uTime; uniform vec3 uColA; uniform vec3 uColB; uniform float uGain;

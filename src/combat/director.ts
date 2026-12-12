@@ -16,7 +16,7 @@ import type { World } from './world';
 export type DirPhase = 'idle' | 'feel' | 'exchange' | 'reset' | 'pressure' | 'finish' | 'clinch' | 'knockdown' | 'recover' | 'break' | 'ko';
 
 export interface DirectorEvent {
-  kind: 'exchange' | 'probe' | 'counter' | 'swing' | 'knockdown' | 'getup' | 'clinch' | 'shove' | 'stalemate' | 'finish' | 'taunt' | 'pressure';
+  kind: 'exchange' | 'probe' | 'counter' | 'swing' | 'knockdown' | 'getup' | 'clinch' | 'shove' | 'grapple' | 'stalemate' | 'finish' | 'taunt' | 'pressure';
   /** fighter index the event is about (starter / winner of the swing) */
   who: number;
 }
@@ -27,6 +27,7 @@ export interface DirectorStats {
   counters: number;
   swings: number;
   stalemates: number;
+  grapples: number;
   strikes: number;
   /** live seconds simulated */
   liveT: number;
@@ -46,7 +47,7 @@ export class FightDirector {
   round = 1;
   /** -1..1, + = favours fighter 0 */
   momentum = 0;
-  readonly stats: DirectorStats = { exchanges: 0, probes: 0, counters: 0, swings: 0, stalemates: 0, strikes: 0, liveT: 0, quietT: 0, idleBoth: 0 };
+  readonly stats: DirectorStats = { exchanges: 0, probes: 0, counters: 0, swings: 0, stalemates: 0, grapples: 0, strikes: 0, liveT: 0, quietT: 0, idleBoth: 0 };
   onEvent: ((e: DirectorEvent) => void) | null = null;
 
   private nextBeatAt = 0;
@@ -185,6 +186,44 @@ export class FightDirector {
     this.emit('clinch', 0);
   }
 
+  /** a scripted grapple (grapple.ts) started: the camera and commentary treat it like a clinch with a payoff */
+  onGrapple(id: string, atk: Fighter): void {
+    this.phase = 'clinch';
+    this.lastGrabT = this.t;
+    this.lastGrapple = id;
+    this.stats.grapples++;
+    this.emit('grapple', atk.idx);
+  }
+
+  /** which grapple (if any) `atk` runs on `vic` out of a clinch: needs working arms and legs, heavier bots slam, lighter ones throw */
+  private pickGrapple(atk: Fighter, vic: Fighter): string | null {
+    const st = this.brains[atk.idx].style;
+    if (!atk.armUsable(0) && !atk.armUsable(1)) return null;
+    if (!atk.legUsable(0) || !atk.legUsable(1)) return null;
+    if (!this.rng.chance(clamp(0.25 + st.grapple, 0.1, 0.95))) return null;
+    const both = atk.armUsable(0) && atk.armUsable(1);
+    const ratio = clamp(atk.mass / vic.mass, 0.5, 1.8);
+    const ws: Array<[string, number]> = [['plumKnee', 1.0]];
+    if (both) {
+      ws.push(['hipThrow', (0.8 + 0.6 * (1 - atk.massN)) * (ratio < 0.6 ? 0.4 : 1)]);
+      ws.push(['slam', (0.25 + 0.8 * ratio) * (ratio < 0.7 ? 0.3 : 1)]);
+    }
+    let total = 0;
+    for (const x of ws) {
+      if (x[0] === this.lastGrapple) x[1] *= 0.4;
+      total += x[1];
+    }
+    let r = this.rng.next() * total;
+    for (const x of ws) {
+      r -= x[1];
+      if (r <= 0) return x[0];
+    }
+    return ws[0][0];
+  }
+
+  private lastGrabT = -99;
+  private lastGrapple = '';
+
   onClinchBreak(shover: Fighter): void {
     this.phase = 'reset';
     this.nextBeatAt = this.t + this.rng.range(0.9, 1.6);
@@ -276,11 +315,15 @@ export class FightDirector {
       this.nextBeatAt = this.t + 0.8;
     } else if (fa.state === 'clinch' || fb.state === 'clinch') {
       this.phase = 'clinch';
-      if (fa.clinchT > this.clinchDur) {
-        // the fresher, healthier bot throws the shove that ends it
+      if (this.world.gs.active) {
+        // a scripted grapple is running: it owns both bodies until it ends
+      } else if (fa.clinchT > this.clinchDur) {
+        // the fresher, healthier bot ends it: with a throw / knees when its style and body allow, else the shove
         const sa = fa.energy / fa.energyMax + fa.hpPct() + A.heat * 0.2 + this.rng.range(-0.25, 0.25);
         const sb = fb.energy / fb.energyMax + fb.hpPct() + B.heat * 0.2 + this.rng.range(-0.25, 0.25);
-        this.world.breakClinch(sa >= sb ? fa : fb);
+        const atk = sa >= sb ? fa : fb;
+        const gid = this.pickGrapple(atk, atk.opp);
+        if (!gid || !this.world.gs.start(atk, atk.opp, gid)) this.world.breakClinch(atk);
       }
       A.update(dt);
       B.update(dt);
@@ -374,6 +417,15 @@ export class FightDirector {
         return;
       }
     }
+    // a grappler looks for the tie-up when the moment is quiet (the brain walks in and reaches; the director turns the clinch into a throw)
+    if (!feel && !finish && !urgent && this.t - this.lastGrabT > 8 && br.hurt === 'none' && br.f.opponentDist < 2.6 && this.rng.chance(br.style.grapple * 0.22 * (lead < 0 ? 1.4 : 1))) {
+      br.hurt = 'clinch';
+      br.hurtUntil = br.t + 1.2;
+      br.reset();
+      this.lastGrabT = this.t;
+      this.nextBeatAt = this.t + 1.0;
+      return;
+    }
     if (feel && this.rng.chance(0.62)) {
       br.probe(this.rng.chance(0.45));
       this.stats.probes++;
@@ -414,6 +466,7 @@ export class FightDirector {
       counters: s.counters,
       swings: s.swings,
       stalemates: s.stalemates,
+      grapples: s.grapples,
       strikesPerMin: +(s.strikes / min).toFixed(1),
       quietPct: +((100 * s.quietT) / Math.max(1, s.liveT)).toFixed(1),
       idlePct: +((100 * s.idleBoth) / Math.max(1, s.liveT)).toFixed(1),
