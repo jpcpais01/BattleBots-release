@@ -362,11 +362,15 @@ export class GrappleSystem {
     vic.anim.holdHand[0] = vic.anim.holdHand[1] = false;
     // the attacker takes a breath: it may not start the next thing for a moment (the brain sees `locked` states only, so a short stun-free pause)
     switch (def.end) {
-      case 'down':
+      case 'down': {
         vic.finishThrow();
-        w.rollGetUp(vic);
+        // a throw only takes a fresh bot off its feet for a moment (a takedown, not a knockdown: no count, it scrambles back up); a worn one stays down
+        const quick = vic.hpPct() > 0.42 && vic.knockdowns <= 2;
+        w.rollGetUp(vic, quick);
+        if (quick) vic.knockdowns = Math.max(0, vic.knockdowns - 1);
         w.sink.fall?.(vic, 0.9);
         break;
+      }
       case 'stagger':
         vic.leaveClinch();
         vic.poise = Math.min(vic.poise, vic.poiseMax * 0.2);

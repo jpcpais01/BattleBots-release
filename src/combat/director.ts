@@ -72,6 +72,8 @@ export class FightDirector {
   private nextTempoAt = 0;
   private downSeen = [false, false];
   private recoverUntil = 0;
+  /** the bot on the floor was thrown on a fresh frame and scrambles up without a count */
+  private quickUp = false;
   private heatUntil = [0, 0];
   private pressureUntil = [0, 0];
   private lastTauntT = -99;
@@ -175,6 +177,7 @@ export class FightDirector {
       return;
     }
     B[ia].onResult('hit');
+    if (e.stagger && !e.knockdown) B[ia].swarm(1.6);
     if (answer && !e.knockdown && !e.stagger) B[id].returnFire('hit', 0.2);
     // stun-lock governor: the more clean hits a bot has taken in the last two seconds, the shorter the flinch of the next one, so it regains
     // control (and its brain gets to cover, step out, tie up or fire back) instead of being chained through a whole string
@@ -481,12 +484,20 @@ export class FightDirector {
         this.phase = 'knockdown';
         for (const b of this.brains) b.reset();
         const idx = downA ? 0 : 1;
-        this.emit('knockdown', idx);
-        // the standing bot walks to a neutral corner
+        const dn = idx === 0 ? fa : fb;
         const st = this.brains[1 - idx];
-        st.goto = this.neutralCorner(st.f, this.brains[idx].f);
-        st.holdUntil = st.t + 30;
-        this.shift(idx === 0 ? -0.4 : 0.4);
+        // a takedown (a throw on a fresh bot: it scrambles straight back up): nobody walks anywhere, the thrower stays on its toes beside it
+        this.quickUp = dn.getUpAt < 1.2;
+        if (this.quickUp) {
+          st.goto = null;
+          st.holdUntil = 0;
+        } else {
+          this.emit('knockdown', idx);
+          // the standing bot walks to a neutral corner
+          st.goto = this.neutralCorner(st.f, this.brains[idx].f);
+          st.holdUntil = st.t + 30;
+          this.shift(idx === 0 ? -0.4 : 0.4);
+        }
       }
       this.downSeen[0] = downA || this.downSeen[0];
       this.downSeen[1] = downB || this.downSeen[1];
@@ -497,15 +508,15 @@ export class FightDirector {
     if (this.phase === 'knockdown') {
       // the downed bot is back on its feet: a short standing recovery before the action resumes
       this.phase = 'recover';
-      this.recoverUntil = this.t + 1.0;
+      this.recoverUntil = this.t + (this.quickUp ? 0.35 : 1.0);
       const idx = this.downSeen[0] ? 0 : 1;
       const dz = this.brains[idx];
       const st = this.brains[1 - idx];
       dz.hurt = this.rng.chance(0.55) ? 'cover' : 'retreat';
-      dz.hurtUntil = dz.t + 1.0;
+      dz.hurtUntil = dz.t + (this.quickUp ? 0.4 : 1.0);
       st.goto = null;
-      st.holdUntil = st.t + 0.35;
-      this.emit('getup', idx);
+      st.holdUntil = this.quickUp ? 0 : st.t + 0.35;
+      if (!this.quickUp) this.emit('getup', idx);
       this.downSeen[0] = this.downSeen[1] = false;
     }
     if (this.phase === 'clinch' && fa.state !== 'clinch' && fb.state !== 'clinch') {

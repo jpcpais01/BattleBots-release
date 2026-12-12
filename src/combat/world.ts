@@ -182,7 +182,13 @@ export class World {
   // ---- referee count ------------------------------------------------------------------------------------
 
   /** decide how long a knocked-down bot takes to beat the count; badly hurt bots can stay down for the full ten */
-  rollGetUp(f: Fighter): void {
+  rollGetUp(f: Fighter, quick = false): void {
+    // a takedown (a throw on a fresh bot): it is bounced off the canvas and scrambles straight back up, no count
+    if (quick) {
+      f.countShown = 0;
+      f.getUpAt = 0.3 + 0.25 * this.rng.next();
+      return;
+    }
     const hp = f.hpPct();
     const prior = Math.max(0, f.knockdowns - 1);
     const stay = f.lieDir > 0 ? clamp((0.5 - hp) * 1.1 + prior * 0.08 - 0.03, 0, 0.6) : 0;
@@ -754,6 +760,9 @@ export class World {
     a.noteHit();
     a.landed++;
     const part = w.part === 'fistL' ? 'armL' : w.part === 'fistR' ? 'armR' : w.part;
+    // a shot caught on the forearm is a partial block: about half the damage, a fraction of the poise, and it never drops the bot
+    const onArm = part === 'armL' || part === 'armR';
+    if (onArm) dmg *= 0.5;
     dmg = Math.min(dmg, this.hitCap(d, part, h));
     ev.blocked = false;
     ev.parried = false;
@@ -776,17 +785,19 @@ export class World {
       if (q >= (part === 'head' ? TUNE.headQualHits : TUNE.limbQualHits)) {
         // the bolts give once the whole frame is worn: a fresh bot's neck and shoulders hold for the first exchanges
         const wear = clamp((1 - d.hpPct()) / 0.25, 0.2, 1);
-        const p = clamp((frac - 0.7) / 0.3, 0, 1) * clamp(h.force / 0.9, 0.3, 1.4) * TUNE.detachChance * (part === 'head' ? TUNE.headDetachMul : TUNE.limbDetachMul) * (crit ? 1.25 : 1) * (frac >= 0.999 ? TUNE.deadPartDetachMul : 1) * wear;
+        const p = clamp((frac - 0.7) / 0.3, 0, 1) * clamp(h.force / 0.9, 0.3, 1.4) * TUNE.detachChance * (part === 'head' ? TUNE.headDetachMul : TUNE.limbDetachMul) * (crit ? 1.25 : 1) * (frac >= 0.999 ? TUNE.deadPartDetachMul : 1) * wear * (part !== 'head' ? 1.8 : 1);
         if (rng.chance(p)) detached = true;
       }
     }
+    // a head that is already dead (0 HP) does not survive the next solid clean hit: the finish is decided, not a lottery
+    if (part === 'head' && !d.detached.head && !h.multi && frac >= 0.999 && partFracBefore >= 0.999 && h.force >= 0.6) detached = true;
     void partFracBefore;
 
     // poise / stagger / knockdown
     let stagger = false;
     let knock = false;
-    d.poise -= h.poise * pw;
-    if (d.poise <= 0 || (d.state === 'stagger' && (h.knock ?? 0.1) > 0.2 && rng.chance(0.5))) {
+    d.poise -= h.poise * pw * (onArm ? 0.4 : 1);
+    if (d.poise <= 0 || (!onArm && d.state === 'stagger' && (h.knock ?? 0.1) > 0.2 && rng.chance(0.5))) {
       // a knockdown is earned: the first poise break only ROCKS the bot (stagger, wobbling legs for ~3 s); a heavy clean shot on a
       // bot that is already rocked, or on one that is badly hurt, takes it off its feet
       const rocked = d.rockedUntil > this.matchTime;
@@ -798,7 +809,7 @@ export class World {
       if (rocked && heavy) pk = clamp(kn * 0.9 + (hurtBad ? 0.25 : 0) + (crit ? 0.15 : 0), 0.1, 0.92);
       else if (hurtBad && heavy) pk = clamp(kn * 0.6, 0, 0.5);
       else if (rocked) pk = kn * 0.25;
-      if (rng.chance(pk)) knock = true;
+      if (!onArm && rng.chance(pk)) knock = true;
       else {
         stagger = true;
         d.rockedUntil = this.matchTime + 2.6 + 0.5 * rng.next();
@@ -828,7 +839,7 @@ export class World {
     // knock-back (heavier attackers shove more; heavy defenders resist)
     const kbm = Math.sqrt(clamp(a.mass / d.mass, 0.6, 1.6)) * clamp(1.2 - d.stats.stability / 320, 0.7, 1.15);
     // a knockdown travels mostly through the fall itself (stumble, seat, roll): a big slide on top of it reads as an upright glide
-    const kbMul = knock ? 0.75 : stagger ? 1.2 : 1;
+    const kbMul = knock ? 0.75 : stagger ? 0.8 : 1;
     d.kbx += dx * h.kb * kbm * kbMul * TUNE.kbScale;
     d.kbz += dz * h.kb * kbm * kbMul * TUNE.kbScale;
 

@@ -147,6 +147,8 @@ export class Brain {
   private plan: string[] = [];
   private planI = 0;
   planKind = '';
+  /** what the current string is for (a range-finding jab may be thrown from the very tip of its reach and fall short) */
+  private planIntent: PlanIntent = 'exchange';
   private planAt = 0;
   private planStart = 0;
   private windAt = -1;
@@ -215,6 +217,17 @@ export class Brain {
   private guardToggleAt = 0;
   private guardLapseUntil = 0;
   private planTgts: Array<PartTarget | null> = [];
+  /** jab-led offence: when the last jab / front kick was thrown and when one last landed, when the last feint was thrown (match clock) */
+  private lastJabT = -99;
+  private lastJabLandT = -99;
+  private lastFeintT = -99;
+  /** the guard is held for a quarter of a second at least once it goes up (no flicker) */
+  private guardHeld = false;
+  private guardHoldUntil = 0;
+  /** seconds both bots have been standing behind their guards at range with nothing thrown */
+  private standoffT = 0;
+  /** the foe was just rocked: the swarm window (match clock) */
+  private swarmUntil = -1;
   /** specials are rationed: a bot picks its moment (a highlight a few times per fight), it does not spam them. The next one may start at this brain time */
   private spNextOk = 0;
   /** part specials thrown by this bot (telemetry) */
@@ -296,12 +309,32 @@ export class Brain {
     this.planTarget = this.chooseTarget();
     this.f.aimPref = this.planTarget;
     this.planTgts = [];
-    this.plan = this.makePlan(len, opts.feelOut === true, opts.intent ?? 'exchange');
+    this.planIntent = opts.intent ?? 'exchange';
+    this.plan = this.makePlan(len, opts.feelOut === true, this.planIntent);
+    this.jabLead();
     this.specialTarget();
     this.temper.notePlan(this.planTarget);
     this.planI = 0;
     this.windAt = -1;
     this.planAt = this.t;
+  }
+
+  /**
+   * a string that opens with a power shot and nothing to set it up (a composed foe, no jab landed, no feint) gets a jab in front of it, or a front
+   * kick when the foe is far: the jab finds the range and the guard, the power shot follows the one-two. A plan on an opening (the foe rocked,
+   * in the recovery of its own strike) goes straight in.
+   */
+  private jabLead(): void {
+    const plan = this.plan;
+    const first = plan[0];
+    if (!first || (first !== 'cross' && first !== 'hook' && first !== 'uppercut' && first !== 'roundhouse' && first !== 'lowKick')) return;
+    if (this.planKind === 'rush' || !this.armOk()) return;
+    const su = this.readSetup();
+    if (!this.rng.chance(clamp(0.8 * (1 - su) * (first === 'lowKick' ? 0.5 : 1), 0, 0.75))) return;
+    const f = this.f;
+    const far = f.opponentDist > this.punchReach() + 0.1 && f.legUsable(0) && f.legUsable(1) && this.rng.chance(0.4);
+    plan.unshift(far ? 'frontKick' : 'jab');
+    if (this.planTgts.length) this.planTgts.unshift('head');
   }
 
   /** a special plan has its own target: the sweep goes low, the knee and the arc go for the head */
@@ -317,6 +350,7 @@ export class Brain {
   probe(real: boolean): void {
     if (this.busy) return;
     this.planKind = 'probe';
+    this.planIntent = 'feint';
     this.planStart = this.t;
     this.planTarget = null;
     this.f.aimPref = null;
@@ -341,6 +375,8 @@ export class Brain {
     if (kind === 'hit') {
       this.beatV = this.beat * 0.5;
       this.beatT = this.t;
+      const last = this.recent[this.recent.length - 1];
+      if (last === 'jab' || last === 'frontKick') this.lastJabLandT = this.clock();
     }
     this.ownBlocked = kind === 'block' ? this.ownBlocked + 1 : 0;
     if (kind === 'parry') this.endPlan();
@@ -560,6 +596,19 @@ export class Brain {
     }
     // the guard is the default of a bot that is within striking range and not punching
     if (!guard && !inp.cover && this.guardPolicy(dist, fwd, side)) inp.block = true;
+    // a guard that goes up stays up for a quarter of a second at least (the input does not flicker frame to frame); a string being thrown releases it at once
+    if (inp.block || inp.cover) {
+      if (!this.guardHeld) {
+        this.guardHeld = true;
+        this.guardHoldUntil = this.t + 0.25 + this.rng.next() * 0.1;
+      }
+    } else if (this.guardHeld) {
+      if (this.t < this.guardHoldUntil && !this.planActive && this.counterAt < 0 && (f.state === 'idle' || f.blocking) && !lying && o.state !== 'clinch' && (f.armUsable(0) || f.armUsable(1)) && f.energy > 6) inp.block = true;
+      else this.guardHeld = false;
+    }
+    // both bots stand behind their guards at range and nothing is thrown: counted for the stand-off breaker (think)
+    if (f.blocking && o.blocking && !this.busy && !(this.foe?.busy ?? false) && dist < this.reachOf('cross') + 1.3) this.standoffT += dt;
+    else this.standoffT = 0;
     if (f.state === 'idle' && fwd * fwd + side * side < 0.01 && !guard) this.tele.idleT += dt;
     inp.fwd = clamp(fwd, -1, 1);
     inp.side = clamp(side, -1, 1);
@@ -775,6 +824,18 @@ export class Brain {
     this.nextThink = Math.min(this.nextThink, this.t + 0.05);
   }
 
+  /**
+   * the foe was just rocked (stagger): swarm it. The bot closes in at once and throws a heavy string inside about a second (a window of `secs`)
+   * instead of waiting for its next decision tick or a footwork reset to run out
+   */
+  swarm(secs: number): void {
+    this.swarmUntil = this.clock() + secs;
+    this.resetUntil = 0;
+    this.replyAt = -1;
+    this.engagedUntil = Math.max(this.engagedUntil, this.clock() + secs);
+    this.nextThink = Math.min(this.nextThink, this.t + 0.02);
+  }
+
   /** press the advantage (a big shot landed): no footwork reset, the next string comes straight away */
   press(secs: number): void {
     this.resetUntil = 0;
@@ -829,15 +890,20 @@ export class Brain {
     const f = this.f;
     const o = f.opp;
     const st = this.style.target;
-    const keys: PartTarget[] = ['head', 'chest', 'core', 'legs', 'arms'];
+    // (the arms are never a goal: a shot caught on a forearm is a partial block that does half damage and cannot drop a bot)
+    const keys: PartTarget[] = ['head', 'chest', 'core', 'legs'];
     let best: PartTarget | null = null;
     let total = 0;
     const w: number[] = [];
     for (const k of keys) {
       let v = st[k] ?? 0.3;
       const frac = k === 'head' ? o.partFrac('head') : k === 'chest' ? o.partFrac('chest') : k === 'core' ? o.partFrac('core') : k === 'legs' ? Math.max(o.detached.legL ? 0 : o.partFrac('legL'), o.detached.legR ? 0 : o.partFrac('legR')) : Math.max(o.detached.armL || o.hp.armL <= 0 ? 0 : o.partFrac('armL'), o.detached.armR || o.hp.armR <= 0 ? 0 : o.partFrac('armR'));
+      if (k === 'head') v *= 0.8;
+      else if (k === 'core') v *= 1.25;
       v *= 1 + this.skill * 2.2 * frac;
       if (k === 'legs' && (o.detached.legL || o.detached.legR)) v *= 0.3;
+      // the finisher's instinct: a dead head (0 HP) is one solid shot from coming off
+      if (k === 'head' && frac >= 0.999 && !o.detached.head) v *= 2.2;
       w.push(v);
       total += v;
     }
@@ -850,6 +916,27 @@ export class Brain {
       }
     }
     return best;
+  }
+
+  /** setup level used by the strike picker (set per pick: the first shot of a string reads the foe, the following ones read what the string has done) */
+  private setupLevel = 0;
+
+  /**
+   * How well the foe is set up for a power shot right now (0 = composed, guard up, nothing going on .. 1 = rocked / helpless): a jab that
+   * just landed, a feint that pulled the guard, a foe in the recovery of its own strike (a whiff most of all), a rocked or hurt foe.
+   */
+  private readSetup(): number {
+    const o = this.f.opp;
+    const clk = this.clock();
+    if (o.state === 'stagger' || o.state === 'stun' || o.state === 'zapped' || this.foeRocked()) return 1;
+    let s = 0;
+    if (o.recovering) s = o.runner.hitConnected ? 0.55 : 0.95;
+    if (clk - this.lastJabLandT < 1.5) s = Math.max(s, 0.8);
+    else if (clk - this.lastJabT < 1.0) s = Math.max(s, 0.45);
+    if (clk - this.lastFeintT < 1.3 && o.blocking) s = Math.max(s, 0.7);
+    if (o.hpPct() < 0.28) s = Math.max(s, 0.6);
+    if (o.attacking) s = Math.max(s, 0.3);
+    return s;
   }
 
   private strikeWeight(id: StrikeId, dist: number): number {
@@ -869,6 +956,13 @@ export class Brain {
     if (this.planTarget === 'legs') w *= id === 'lowKick' ? 3.2 : kick ? 1.4 : 0.8;
     else if (this.planTarget === 'head') w *= id === 'hook' || id === 'jab' || id === 'cross' || id === 'roundhouse' ? 1.35 : 1;
     else if (this.planTarget === 'core' || this.planTarget === 'chest') w *= id === 'uppercut' || id === 'frontKick' || id === 'hook' ? 1.5 : 1;
+    // jab-led offence: the jab (and the front kick from range) finds the distance and sets up; the power shots need a setup (the foe's guard
+    // open, recovering or rocked, a jab that just landed) or an opening
+    const su = this.setupLevel;
+    if (id === 'jab') w *= 1 + 2.4 * (1 - su);
+    else if (id === 'frontKick') w *= dist > this.punchReach() + 0.05 ? 1 + 1.3 * (1 - su) : 0.7;
+    else if (id === 'cross' || id === 'hook' || id === 'uppercut' || id === 'roundhouse') w *= 0.28 + 1.15 * su;
+    else if (id === 'lowKick' && this.planTarget !== 'legs') w *= 0.55;
     // variety: the more recently thrown, the less likely
     let seen = 0;
     for (let i = this.recent.length - 1, n = 0; i >= 0 && n < 6; i--, n++) if (this.recent[i] === id) seen++;
@@ -880,6 +974,11 @@ export class Brain {
   private pickStrike(prev: string, feel: boolean, power = false): StrikeId {
     const dist = this.f.opponentDist;
     const row = NEXT[prev] ?? NEXT[''];
+    // the first shot reads the foe; inside a string the shot after a jab / feint is the power shot of the one-two, later ones are mixed
+    let su = this.readSetup();
+    if (prev === 'jab' || prev === 'frontKick' || prev === 'feintJab') su = Math.max(su, 0.68);
+    else if (prev) su = Math.max(su, 0.48);
+    this.setupLevel = su;
     let total = 0;
     const w: number[] = [];
     for (let i = 0; i < row.length; i++) {
@@ -950,7 +1049,7 @@ export class Brain {
       }
       case 'bodyHead': {
         // body first (the guard comes down), then the head
-        out.push(rng.chance(0.5) ? 'uppercut' : 'hook', rng.chance(0.55) ? 'hook' : 'cross');
+        out.push(rng.chance(0.4) ? 'jab' : rng.chance(0.5) ? 'uppercut' : 'hook', rng.chance(0.55) ? 'hook' : 'cross');
         tg.push(rng.chance(0.5) ? 'core' : 'chest', 'head');
         if (len > 2) {
           out.push('cross');
@@ -1221,6 +1320,34 @@ export class Brain {
     } else if (f.state !== 'idle') return;
     if (o.state === 'down' || o.state === 'ko' || o.state === 'clinch') return;
     const clk = this.clock();
+    // swarm: the foe is rocked, the bot goes in right now with a heavy string (no dice, no reset)
+    if (clk < this.swarmUntil) {
+      if (o.state === 'stagger' || o.state === 'stun' || o.state === 'zapped' || this.foeRocked()) {
+        if (dist > this.reachOf('cross') + 3.2 || !(f.armUsable(0) || f.armUsable(1)) || f.energy < 6) return;
+        this.swarmUntil = -1;
+        this.burstLeft = 1;
+        this.attack(rng.int(2, 4), 'pressure', { intent: 'press' });
+        this.tele.defenses.swarm = (this.tele.defenses.swarm ?? 0) + 1;
+        return;
+      }
+      this.swarmUntil = -1;
+    }
+    // stand-off breaker: both bots stand behind their guards at range for a second and a half, the busier one does something about it
+    if (this.standoffT > 1.5) {
+      this.standoffT = 0;
+      let mine = 0;
+      let theirs = 0;
+      for (const k in this.tele.moves) mine += this.tele.moves[k];
+      if (this.foe) for (const k in this.foe.tele.moves) theirs += this.foe.tele.moves[k];
+      if (mine > theirs || (mine === theirs && f.idx === 0)) {
+        const r = rng.next();
+        if (r < 0.4) this.probe(rng.chance(0.6));
+        else if (r < 0.75) this.attack(rng.int(1, 2), 'exchange', { intent: 'measure' });
+        else this.setHurt('angle', 0.9);
+        this.tele.defenses.standoff = (this.tele.defenses.standoff ?? 0) + 1;
+        return;
+      }
+    }
     const hurtFoe = this.foeRocked() || o.hpPct() < 0.3;
     const reachMax = Math.max(this.reachOf('cross'), f.legUsable(0) && f.legUsable(1) ? this.reachOf('frontKick') : 0);
     // a hurt foe is chased across the ring; otherwise the footwork brings the bot to its range
@@ -1381,7 +1508,7 @@ export class Brain {
     }
     const id = this.plan[this.planI];
     const first = this.planI === 0;
-    const reach = this.reachOf(id);
+    const reach = this.reachOf(id) + (first && this.planIntent === 'measure' && (id === 'jab' || id === 'frontKick') ? 0.3 : 0);
     const spc = first ? specialOfMove(id) : null;
     // a special that needs room (jet, knee, ram) is not thrown from inside its window: reset instead of mangling the move
     if (spc && dist < spc.range[0] - 0.25) {
@@ -1408,7 +1535,12 @@ export class Brain {
     }
     if (!f.canAct || this.t < this.planAt) return tmp0(dist > pr ? 0.3 : 0.05, side0 * 0.4);
     // the tell: a short wind before the first strike (the defender reads it), none inside a string
-    const wind = this.planKind === 'counter' ? 0.02 : this.rng.range(0.05, 0.16) * (1.25 - this.skill * 0.6);
+    // a jab (or a feint) goes out of nowhere; a power shot thrown without a setup is loaded for longer and can be read, slipped, ducked or
+    // blocked; the same shot on an opening comes quick (the foe has no time to react)
+    const quickShot = id === 'jab' || id === 'frontKick' || id === 'feintJab' || id === 'lowKick';
+    const su = first ? this.readSetup() : 1;
+    const wk = 1.25 - this.skill * 0.6;
+    const wind = this.planKind === 'counter' ? 0.02 : quickShot ? this.rng.range(su >= 0.6 ? 0.03 : 0.05, su >= 0.6 ? 0.09 : 0.15) * wk : su >= 0.6 ? this.rng.range(0.03, 0.09) * wk : this.rng.range(0.1, 0.22) * wk * (1.15 - 0.5 * su);
     if (first && this.windAt < 0) {
       this.windAt = this.t + wind;
       this.foe?.alert(id === 'feintJab' ? 'jab' : id, wind + this.tta(id === 'feintJab' ? 'jab' : id));
@@ -1429,6 +1561,8 @@ export class Brain {
     this.takenRun = 0;
     this.recent.push(id);
     if (this.recent.length > 12) this.recent.shift();
+    if (id === 'jab' || id === 'frontKick') this.lastJabT = this.clock();
+    else if (id === 'feintJab') this.lastFeintT = this.clock();
     const sp = specialOfMove(id);
     if (sp && !sp.reactive) {
       // the highlight is used: the next one needs a while (shorter under the coach's "special!" order, longer for a bot that is not into them)
@@ -1456,7 +1590,7 @@ export class Brain {
       const next = this.plan[this.planI] ?? 'jab';
       const ours = Math.max(0, this.windAt - this.t) + this.tta(next === 'feintJab' ? 'jab' : next);
       const sure = !(LOW.has(id) || AOE.has(id) || CHARGE.has(id));
-      let pTrade = 0.2 + 0.9 * st.trade + 0.25 * (st.aggression - 0.8) + (ours < tta + 0.02 ? 0.35 : -0.12) + (this.planKind === 'counter' || this.planKind === 'pressure' ? 0.15 : 0) - (sure ? 0 : 0.2);
+      let pTrade = 0.08 + 0.8 * st.trade + 0.25 * (st.aggression - 0.8) + (ours < tta + 0.02 ? 0.3 : -0.2) + (this.planKind === 'counter' || this.planKind === 'pressure' ? 0.12 : 0) - (sure ? 0 : 0.2);
       if (this.hurt !== 'none' || this.f.hpPct() < 0.25) pTrade -= 0.2;
       if (this.rng.chance(clamp(pTrade, 0.08, 0.92))) {
         this.tele.defenses.trade = (this.tele.defenses.trade ?? 0) + 1;
@@ -1598,6 +1732,18 @@ export class Brain {
           break;
       }
     }
+    // a shot that was loaded for a while (a power shot without a setup) is seen coming: with time to spare the bot gets out of it (slip / duck / step)
+    // rather than eat it, and the slip or the duck is timed to the window so the shot goes over
+    if (!dev) {
+      const slack = clamp((avail - 0.05) / 0.12, 0, 1);
+      if (slack > 0) {
+        w.slip *= 1 + 0.7 * slack;
+        w.duck *= 1 + 0.7 * slack;
+        w.side *= 1 + 0.5 * slack;
+        w.back *= 1 + 0.4 * slack;
+        w.eat *= 1 - 0.6 * slack;
+      }
+    }
     const surprise = dev && !dev.reactive ? 0.8 : 1;
     // skilled bots defend more often and eat less
     const dm = (0.45 + skill * 0.95) * surprise;
@@ -1699,11 +1845,13 @@ export class Brain {
     const f = this.f;
     this.counterAt = -1;
     this.planKind = 'counter';
+    this.planIntent = 'punish';
     this.planStart = this.t;
     this.planTgts = [];
     this.planTarget = this.chooseTarget();
     f.aimPref = this.planTarget;
     this.plan = ids;
+    this.jabLead();
     this.specialTarget();
     this.planI = 0;
     this.windAt = this.t;

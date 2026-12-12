@@ -4,7 +4,7 @@ export const TUNE = {
   dmgScale: 1.35,
   /** heads are protected by the helmet: more HP, less damage */
   headHpMul: 2.3,
-  headDmgMul: 0.85,
+  headDmgMul: 0.6,
   /** the reactor housing is the biggest target on the bot: more HP keeps REACTOR OVERLOAD from being the default ending */
   chestHpMul: 1.85,
   /** the belly (core) collapses a bit sooner than its size suggests, so CORE COLLAPSE shows up in the ending mix */
