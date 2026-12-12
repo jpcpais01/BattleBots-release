@@ -1443,11 +1443,17 @@ export class Fighter {
     for (let i = 0; i < 2; i++) {
       if (!this.armPresent(i)) continue;
       const kind = this.clinchGrip === 1 ? 0 : this.clinchGrip === 2 ? 2 : a.sideOf(i) === headKey ? 1 : 0;
+      // hand fighting: each hand works its grip on its own rhythm (slides up and down, digs in and eases), so the tie-up never freezes
+      const ph = this.t * (5.2 + 0.9 * i) + i * 2.1 + this.idx * 1.3;
+      const wy = 0.07 * Ap * Math.sin(ph);
+      const wz = 0.05 * Ap * Math.sin(ph * 0.7 + 1.1);
       for (let k = 0; k < 2; k++) {
         const sx = k === 0 ? -1 : 1;
-        if (kind === 0) pts[k].set(sx * pr.shoulderX * 0.24, pr.neckY - 0.03 * Ap, -0.14 * Ap);
-        else if (kind === 1) pts[k].set(sx * pr.shoulderX * 1.0, pr.shoulderY - 0.24 * Ap, -0.2 * Ap);
-        else pts[k].set(sx * pr.shoulderX * 0.6, pr.shoulderY - 0.62 * Ap, -0.18 * Ap);
+        // anchors sit on the partner's surface (back of the neck, the armpit, the flank of the waist), not deep behind its back, so a
+        // forearm wraps the body instead of passing through it
+        if (kind === 0) pts[k].set(sx * pr.shoulderX * 0.3, pr.neckY - 0.03 * Ap + wy * 0.5, -0.08 * Ap + wz);
+        else if (kind === 1) pts[k].set(sx * pr.shoulderX * 1.1, pr.shoulderY - 0.26 * Ap + wy, -0.02 * Ap + wz);
+        else pts[k].set(sx * pr.shoulderX * 0.85, pr.shoulderY - 0.6 * Ap + wy, 0.0 * Ap + wz);
         pts[k].applyMatrix4(PM);
       }
       _v2.set(a.signOf(i) * this.bot.rig.shoulderX, this.bot.rig.shoulderY, 0).applyMatrix4(J.chest.matrixWorld);
