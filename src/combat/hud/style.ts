@@ -53,18 +53,21 @@ export const HUD_CSS = /* css */ `
 .bb-pct i{font-style:normal;opacity:.6;margin-left:.1em;font-size:.8em}
 .bb-bar{--hpc:#22d67c;--hpc2:#5bf0a4;--hpc3:#0e8a4c;position:relative;height:max(10px,calc(var(--u)*3.3));background:#04060a;overflow:hidden;clip-path:var(--hbar);box-shadow:inset 0 0 0 1px rgba(255,255,255,.18)}
 .bb-panel.r .bb-bar{clip-path:var(--hbarr)}
-.bb-bar::before{content:"";position:absolute;inset:0;background:#fff;opacity:0;z-index:3;pointer-events:none}
+.bb-bar::before{content:"";position:absolute;inset:0;background:var(--hpc2);mix-blend-mode:screen;opacity:0;z-index:3;pointer-events:none}
 .bb-bar::after{content:"";position:absolute;inset:0;z-index:2;pointer-events:none;
   background:linear-gradient(180deg,rgba(255,255,255,.18),rgba(255,255,255,0) 46%,rgba(0,0,0,.22)),repeating-linear-gradient(90deg,transparent 0 calc(10% - 1px),rgba(0,0,0,.55) calc(10% - 1px) 10%)}
-.bb-bar.hitA::before{animation:bb-flashA .32s ease-out}
-.bb-bar.hitB::before{animation:bb-flashB .32s ease-out}
-.bb-bar.mid{--hpc:#ffb21c;--hpc2:#ffd04a;--hpc3:#a86a00}.bb-bar.low{--hpc:#ff3347;--hpc2:#ff6577;--hpc3:#8f1022}
+.bb-bar.hitA::before{animation:bb-flashA .24s ease-out}
+.bb-bar.hitB::before{animation:bb-flashB .24s ease-out}
+.bb-bar.mid{--hpc:#ffb21c;--hpc2:#ffd04a;--hpc3:#a86a00}.bb-bar.low{--hpc:#ff1730;--hpc2:#ff4458;--hpc3:#b3061c;background:#0a0204}
 .bb-fill,.bb-trail{position:absolute;inset:0;transform-origin:right center;will-change:transform}
 .bb-panel.r .bb-fill,.bb-panel.r .bb-trail{transform-origin:left center}
 .bb-fill{background:linear-gradient(180deg,var(--hpc2),var(--hpc) 48%,var(--hpc3));z-index:1}
 .bb-bar.low .bb-fill{animation:bb-lowhp .8s ease-in-out infinite}
+/* the low bar keeps its saturated red: the hit flash is a faint tint of the fill colour (never a white wash) */
+.bb-bar.low::before{opacity:0}
+.bb-bar.low.hitA::before,.bb-bar.low.hitB::before{animation-name:bb-flashLow}
 /* the damage trail: a dark-red chunk behind the fill (clearly "lost" health, never brighter than the fill) that holds for a beat and drains inside half a second */
-.bb-trail{z-index:0;background:linear-gradient(180deg,rgba(196,48,54,.86),rgba(163,37,42,.82) 50%,rgba(112,22,28,.86));opacity:1}
+.bb-trail{z-index:0;background:linear-gradient(180deg,rgba(132,26,34,.94),rgba(104,18,26,.94) 50%,rgba(74,10,18,.94));opacity:1}
 .bb-sub{display:flex;align-items:center;justify-content:flex-start;gap:calc(var(--u)*1.6);height:calc(var(--u)*3.2)}
 .bb-panel.r .bb-sub{flex-direction:row-reverse}
 .bb-spl{position:relative;z-index:2;flex:0 0 auto;display:flex;align-items:center;gap:calc(var(--u)*.9);font:800 max(8.5px,calc(var(--u)*2.45))/1 var(--f-ui);font-style:normal;letter-spacing:.14em;text-transform:uppercase;color:#7cc8ff;transition:color .2s}
@@ -126,10 +129,10 @@ export const HUD_CSS = /* css */ `
 .bb-call.ko span{font-size:calc(var(--u)*15);background:none;letter-spacing:.04em;text-shadow:0 2px 0 rgba(0,0,0,.6),0 0 calc(var(--u)*5) rgba(0,0,0,.7);padding:0}
 .bb-call.pop{animation:bb-callpop 1.1s cubic-bezier(.2,.9,.2,1) forwards}
 .bb-call.warn.pop{animation:bb-callwarn 1.2s ease-out forwards}
-.bb-num{position:absolute;opacity:0;font:800 italic calc(var(--u)*4.8)/1 var(--f-disp);color:#fff;letter-spacing:.02em;-webkit-text-stroke:calc(var(--u)*.5) rgba(0,0,0,.75);paint-order:stroke fill;text-shadow:0 2px 0 rgba(0,0,0,.5);transform:translate(-50%,-50%)}
+.bb-num{position:absolute;opacity:0;font:800 italic calc(var(--u)*3.4)/1 var(--f-disp);color:#fff;letter-spacing:.02em;-webkit-text-stroke:calc(var(--u)*.5) rgba(0,0,0,.75);paint-order:stroke fill;text-shadow:0 2px 0 rgba(0,0,0,.5);transform:translate(-50%,-50%)}
 .bb-num.me{color:#ff9a9a}
-.bb-num.crit{color:#ffd23a;font-size:calc(var(--u)*6.4)}
-.bb-num.pop{animation:bb-num .8s cubic-bezier(.15,.8,.3,1) forwards}
+.bb-num.crit{color:#ffd23a;font-size:calc(var(--u)*4.4)}
+.bb-num.pop{animation:bb-num .6s cubic-bezier(.15,.8,.3,1) forwards}
 .bb-combo{position:absolute;z-index:3;top:calc(var(--st) + var(--u)*31);opacity:0;display:flex;align-items:baseline;gap:calc(var(--u)*1.6);line-height:1;padding:calc(var(--u)*1.1) calc(var(--u)*4.4) calc(var(--u)*1.3) calc(var(--u)*2.4);
   background:linear-gradient(90deg,rgba(6,8,13,.9),rgba(6,8,13,.78) 70%,rgba(6,8,13,.5));clip-path:var(--hs);box-shadow:inset 3px 0 0 #ffd23a}
 .bb-combo.l{left:calc(var(--sl) + var(--pad) - var(--u)*2)}
@@ -159,6 +162,7 @@ export const HUD_CSS = /* css */ `
 .bb-vs{position:absolute;inset:0;display:none;align-items:center;justify-content:center;gap:calc(var(--u)*2.4);padding:0 calc(var(--u)*6);flex-wrap:wrap;align-content:center}
 .bb-vs.in{display:flex}
 .bb-vs.out{display:flex;animation:bb-fade .4s ease-in forwards}
+.bb-vs.gone{display:none!important;animation:none!important}
 .bb-vs-lab{flex:0 0 auto;margin:0 auto;padding:calc(var(--u)*1.2) calc(var(--u)*4);clip-path:var(--hs);background:rgba(8,10,16,.72);text-align:center;font:700 var(--t-xs)/1 var(--f-ui);letter-spacing:.22em;text-indent:.22em;text-transform:uppercase;color:var(--tx2);animation:bb-rise .4s .1s both}
 .bb-vs-row{display:flex;align-items:center;justify-content:center;gap:calc(var(--u)*3);flex:0 0 100%}
 .bb-card{position:relative;flex:0 1 calc(var(--u)*72);min-width:0;padding:calc(var(--u)*2.4) calc(var(--u)*4);background:linear-gradient(165deg,color-mix(in srgb,var(--ac) 30%,#0b0e16),rgba(6,8,13,.9) 70%);clip-path:var(--hcut);box-shadow:inset 0 -3px 0 var(--ac),inset 0 1px 0 rgba(255,255,255,.12);animation:bb-cardL .45s cubic-bezier(.2,.9,.2,1) both}
@@ -192,6 +196,8 @@ export const HUD_CSS = /* css */ `
 .bb-result.in{animation:bb-res .6s cubic-bezier(.2,1,.3,1) forwards}
 .bb-result.out{animation:bb-fade .45s ease-in forwards}
 /* while the card is up the fight chrome stays out of the way */
+/* damage numbers are crit / big-hit accents only, and never survive into the victory or stretcher shots */
+.bb-fight.nonum .bb-num{opacity:0!important;visibility:hidden!important;animation:none!important}
 .bb-fight.resulting :is(.bb-coach,.bb-spec,.bb-ref,.bb-combo,.bb-count,.bb-call,.bb-ticker,.bb-caption,.bb-ff,.bb-num,.bb-spc){opacity:0!important;visibility:hidden!important;pointer-events:none!important;animation:none!important}
 .bb-caption{position:absolute;left:50%;bottom:calc(var(--sb) + var(--u)*16);transform:translateX(-50%);padding:calc(var(--u)*1.6) calc(var(--u)*4);font:800 italic calc(var(--u)*4.4)/1 var(--f-disp);letter-spacing:.05em;text-transform:uppercase;white-space:nowrap;opacity:0;
   background:rgba(8,10,16,.72);clip-path:var(--hs);color:var(--tx)}
@@ -326,9 +332,10 @@ html.fx .bb-rpl .vg{background:radial-gradient(ellipse 80% 78% at 50% 50%,rgba(0
 .bb-ticker.in{animation:bb-tick 3.4s ease forwards}
 
 @keyframes bb-blink{50%{opacity:.4}}
-@keyframes bb-lowhp{50%{filter:brightness(1.5)}}
-@keyframes bb-flashA{0%{opacity:.9}100%{opacity:0}}
-@keyframes bb-flashB{0%{opacity:.9}100%{opacity:0}}
+@keyframes bb-lowhp{50%{filter:brightness(1.18) saturate(1.25)}}
+@keyframes bb-flashLow{0%{opacity:.28}100%{opacity:0}}
+@keyframes bb-flashA{0%{opacity:.5}100%{opacity:0}}
+@keyframes bb-flashB{0%{opacity:.5}100%{opacity:0}}
 @keyframes bb-shkA{0%{transform:translateX(-3px)}35%{transform:translateX(2px)}100%{transform:none}}
 @keyframes bb-shkB{0%{transform:translateX(-3px)}35%{transform:translateX(2px)}100%{transform:none}}
 @keyframes bb-spk{50%{filter:drop-shadow(0 0 1px rgba(255,176,32,.4))}}
@@ -345,7 +352,7 @@ html.fx .bb-rpl .vg{background:radial-gradient(ellipse 80% 78% at 50% 50%,rgba(0
 @keyframes bb-tick{0%{opacity:0;transform:translateY(6px)}8%{opacity:1;transform:none}90%{opacity:1;transform:none}100%{opacity:0;transform:translateY(-4px)}}
 @keyframes bb-callpop{0%{opacity:0;transform:scale(1.5)}14%{opacity:1;transform:scale(.97)}26%{transform:scale(1)}78%{opacity:1}100%{opacity:0;transform:translateY(-10px) scale(1)}}
 @keyframes bb-callwarn{0%{opacity:0;transform:scale(1.3)}10%{opacity:1;transform:scale(1)}25%{opacity:.4}40%{opacity:1}55%{opacity:.4}70%{opacity:1}100%{opacity:0}}
-@keyframes bb-num{0%{opacity:0;transform:translate(-50%,-50%) scale(.6)}15%{opacity:1;transform:translate(-50%,-80%) scale(1.1)}60%{opacity:1;transform:translate(-50%,-140%) scale(1)}100%{opacity:0;transform:translate(-50%,-190%) scale(.9)}}
+@keyframes bb-num{0%{opacity:0;transform:translate(-50%,-50%) scale(.6)}18%{opacity:1;transform:translate(-50%,-80%) scale(1.1)}65%{opacity:1;transform:translate(-50%,-125%) scale(1)}100%{opacity:0;transform:translate(-50%,-150%) scale(.9)}}
 @keyframes bb-combo{0%{opacity:0;transform:scale(1.4)}100%{opacity:1;transform:scale(1)}}
 @keyframes bb-count{0%{opacity:0;transform:scale(1.7)}20%{opacity:1;transform:scale(.96)}32%{transform:scale(1.02)}42%{transform:scale(1)}78%{opacity:1}100%{opacity:0;transform:scale(1.12)}}
 @keyframes bb-spcL{0%{opacity:0;transform:translateY(-5px)}10%{opacity:1;transform:none}84%{opacity:1;transform:none}100%{opacity:0;transform:translateY(-3px)}}
