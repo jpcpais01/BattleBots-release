@@ -39,11 +39,12 @@ varying vec4 vCol;
 varying float vAdd;
 varying float vK;
 varying float vEr;
+varying vec2 vLoc;
 float hash(vec3 p){ return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
 void main(){
   float t = uTime - aLife.x;
   float k = t / aLife.y;
-  if (t < 0.0 || k >= 1.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vCol = vec4(0.0); vUv = vec2(0.0); vAdd = 0.0; vK = 1.0; vEr = 0.0; return; }
+  if (t < 0.0 || k >= 1.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vCol = vec4(0.0); vUv = vec2(0.0); vAdd = 0.0; vK = 1.0; vEr = 0.0; vLoc = vec2(0.0); return; }
   float drag = max(aMisc.y, 0.0005);
   float f = (1.0 - exp(-drag * t)) / drag;
   vec3 p = aPos + aVel * f;
@@ -81,6 +82,7 @@ void main(){
   int tileI = int(aExtra.x + 0.5);
   bool softTile = ((53004 >> tileI) & 1) == 1;   // smoke, flame, dust, steam, lick, wisp: noise-eroded sprites
   bool stretchTile = ((3076 >> tileI) & 1) == 1;  // smoke A/B, steam
+  bool plumeTile = ((1028 >> tileI) & 1) == 1;    // smoke A/B: dark-cored plumes
   // soft smoke: a big opaque billboard centred on the floor would be cut by it in a hard line, so lift smoke / dust / steam sprites by a third of
   // their size (their faded rim then ends above the floor) and let them thin out over the last bit of the lift
   if (addv < 0.5 && aMisc.w < 0.5 && bounceFlag < 0.5) p.y = max(p.y, floorY + min(size * 0.34, 0.26));
@@ -104,8 +106,10 @@ void main(){
     }
     float c = cos(a), s = sin(a);
     q = mat2(c, s, -s, c) * q * size;
-    if (softTile) q.y *= 1.0 + (stretchTile ? 0.95 : 0.35) * k;
+    // plumes stretch with their rise speed on top of ageing (a fast jet draws out into a column, a lazy wisp stays a puff)
+    if (softTile) q.y *= 1.0 + (stretchTile ? 0.95 : 0.35) * k + (plumeTile ? clamp(vyNow * 0.2, 0.0, 0.5) : 0.0);
   }
+  float depth = -mv.z;
   mv.xy += q;
   gl_Position = projectionMatrix * mv;
   float tile = aExtra.x;
@@ -119,9 +123,15 @@ void main(){
   vCol = mix(aCol0, aCol1, ck);
   if (hotStreak) vCol.rgb *= 0.72 + 0.56 * hash(vec3(aPos.x * 7.0, aVel.y, floor(t * 45.0)));
   vCol.a *= fadeIn * fadeOut;
+  // soft opaque sprites that come close to the lens or cover a big part of the screen dissolve instead of becoming a grey wall (also saves fill rate)
+  if (softTile && addv < 0.3) {
+    float frac = size * projectionMatrix[1][1] * 0.5 / max(depth, 0.05);
+    vCol.a *= (1.0 - smoothstep(0.26, 0.55, frac)) * smoothstep(0.35, 1.4, depth);
+  }
   vAdd = addv;
   vK = k;
-  vEr = softTile ? 1.0 : 0.0;
+  vEr = softTile ? (plumeTile ? 2.0 : 1.0) : 0.0;
+  vLoc = position.xy;
 }`;
 
 const FRAG = /* glsl */ `
@@ -131,14 +141,22 @@ varying vec4 vCol;
 varying float vAdd;
 varying float vK;
 varying float vEr;
+varying vec2 vLoc;
 void main(){
   vec4 tx = texture2D(uMap, vUv);
   float ta = tx.a;
   // noise erosion: the sprite's own noise is eaten away as it ages, so smoke and fire dissolve in ragged tatters instead of fading as a ball
-  if (vEr > 0.5) { float e = vK * 0.7; ta = smoothstep(e, e + 0.2, ta) * ta; }
+  if (vEr > 1.5) ta = pow(ta, 0.6); // fill the baked interior holes: plumes are dense bodies, only the rim is ragged
+  if (vEr > 0.5) { float e = vK * 0.7; ta = smoothstep(e, e + (vEr > 1.5 ? 0.3 : 0.2), ta) * ta; }
   float a = ta * vCol.a;
   if (a < 0.004) discard;
   vec3 c = tx.rgb * vCol.rgb;
+  // plumes: dense, dark core with a lighter, thinner rim (self-shadowed volume); the rim is also what erodes first
+  if (vEr > 1.5) {
+    float rr = length(vLoc) * 2.0;
+    c *= 1.0 - 0.5 * (1.0 - smoothstep(0.05, 0.8, rr)) * (1.0 - vK * 0.4);
+    a *= 0.55 + 0.45 * (1.0 - smoothstep(0.55, 1.0, rr));
+  }
   // hue-preserving HDR cap: the brightest channel may not pass CAP, so hot cores stay coloured instead of blooming to white
   float m = max(c.r, max(c.g, c.b));
   c *= min(1.0, 1.75 / max(m, 1e-4));
@@ -610,7 +628,7 @@ export class Particles {
       const q = this.rnd();
       if (q < 0.2) {
         // ember: slower, fatter, glows orange then red, bounces and lingers
-        this.emit(x, y, z, vx * 0.5, vy * 0.6 + 0.6, vz * 0.5, this.rr(0.9, 1.7), 0.055, 0.02, hr * 0.8, hg * 0.55, hb * 0.3, 1, cr * 0.6, cg * 0.5, 0, 0.85, 7.5, 0.8, 0, 0, TILE.dot, 1, 1);
+        this.emit(x, y, z, vx * 0.5, vy * 0.6 + 0.6, vz * 0.5, this.rr(0.9, 1.7), 0.11, 0.04, hr * 0.8, hg * 0.55, hb * 0.3, 1, cr * 0.6, cg * 0.5, 0, 0.85, 7.5, 0.8, 0, 2.0, TILE.streak, 1, 1);
       } else if (q < 0.45) {
         // hero spark: faster, longer, thinner, brief
         this.emit(x, y, z, vx * 1.25, vy * 1.2, vz * 1.25, this.rr(0.28, 0.55), 0.12, 0.03, hr, hg, hb, 1, cr, cg, cb, 0.9, 9.8, 0.7, 0, 5.2, TILE.streak, 1, 1);
@@ -699,17 +717,21 @@ export class Particles {
     this.floorLight(x, z, size * 2.4, Math.max(0.12, 0.62 - y * 0.2) * Math.min(1.3, size), r * 0.8 + 0.3, g * 0.6 + 0.2, b * 0.4 + 0.1);
   }
 
+  /**
+   * smoke plumes: a few big, long-lived, dark-cored sprites (the shader erodes their rim, stretches them with their rise and fades the ones
+   * that crowd the lens) instead of many small puffs; `n` is the old puff count, about half as many plumes are born
+   */
   smoke(x: number, y: number, z: number, n: number, size = 0.35, life = 1.2, rise = 0.9, dark = 0.18, vx = 0, vz = 0): void {
-    n = Math.max(1, Math.round(n * (this.kd < 0.7 ? 0.7 : 1)));
-    for (let i = 0; i < n; i++) {
-      // freshly vented smoke is still hot: an ember-lit brown that darkens to warm soot as it rises (the tile carries the light / dark billows),
-      // it stretches upward and dissolves in ragged tatters instead of fading as a ball
-      const warm = this.rr(0.8, 1.2);
+    const m = n * 0.4 * (this.kd < 0.7 ? 0.8 : 1);
+    const cnt = Math.floor(m) + (this.rnd() < m - Math.floor(m) ? 1 : 0);
+    for (let i = 0; i < cnt; i++) {
+      // freshly vented smoke is a touch warm and charcoal; it cools to soot grey while it climbs and thins out
+      const b = dark * this.rr(0.5, 0.7) + 0.02;
       this.emit(
         x + this.rr(-0.08, 0.08), y, z + this.rr(-0.08, 0.08),
-        vx + this.rr(-0.25, 0.25), rise * this.rr(0.6, 1.2), vz + this.rr(-0.25, 0.25),
-        life * this.rr(0.8, 1.35), size * 0.45, size * 1.7, dark * 1.3 * warm + 0.1, dark * 0.95 * warm + 0.055, dark * 0.62 + 0.03, 0.88, dark * 0.5 + 0.02, dark * 0.45 + 0.015, dark * 0.42 + 0.01, 0.6,
-        -0.45, 1.1, this.rr(-0.8, 0.8), 0, this.rnd() < 0.5 ? TILE.smoke : TILE.smoke2, 0,
+        vx + this.rr(-0.18, 0.18), rise * this.rr(0.65, 1.2), vz + this.rr(-0.18, 0.18),
+        life * this.rr(1.25, 1.9), size * 0.9, size * 3.2, b * 1.18, b * 1.0, b * 0.88, 0.82, b * 0.6, b * 0.58, b * 0.56, 0.5,
+        -0.7, 0.9, this.rr(-0.6, 0.6), 0, this.rnd() < 0.5 ? TILE.smoke : TILE.smoke2, 0,
       );
     }
   }
