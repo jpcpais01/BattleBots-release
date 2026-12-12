@@ -52,7 +52,7 @@ export const THEMES: Record<string, ArenaTheme> = {
   /** Detroit: charcoal steel, amber LED accents */
   rustbelt: {
     id: 'rustbelt', name: 'Rust Belt Open',
-    wall: 0x262930, steel: 0x2a2e35, led: 0xffa73f, led2: 0xffe3bd, accent: 0xff9a2e,
+    wall: 0x262930, steel: 0x2a2e35, led: 0xffb460, led2: 0xffe3bd, accent: 0xff9a2e,
     floorA: 0x2a2c31, floorB: 0x383b42, backTop: 0x04050a, backHorizon: 0x0d1118, fog: 0x070a10, fogDensity: 0.011,
     key: 0xf4f6ff, keyIntensity: 1, rimA: 0x78b6ff, rimB: 0xffa04a, spot: 0xeef3ff,
     screenA: 0xffb04a, screenB: 0xdfe8f5, logo: 'bolt', crowdTint: 0x14161a, rust: 0.05,

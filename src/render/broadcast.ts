@@ -76,19 +76,38 @@ const R_IN_MAX = 4.35;
 const IN_MIN_Y = 0.5;
 const IN_MAX_Y = 2.1;
 
-const COS8: number[] = [];
-const SIN8: number[] = [];
-const POST_X: number[] = [];
-const POST_Z: number[] = [];
+const COS8 = new Float64Array(8);
+const SIN8 = new Float64Array(8);
+const POST_X = new Float64Array(8);
+const POST_Z = new Float64Array(8);
 for (let k = 0; k < 8; k++) {
-  COS8.push(Math.cos(k * (Math.PI / 4)));
-  SIN8.push(Math.sin(k * (Math.PI / 4)));
-  POST_X.push(Math.cos((k + 0.5) * (Math.PI / 4)) * POST_RV);
-  POST_Z.push(Math.sin((k + 0.5) * (Math.PI / 4)) * POST_RV);
+  COS8[k] = Math.cos(k * (Math.PI / 4));
+  SIN8[k] = Math.sin(k * (Math.PI / 4));
+  POST_X[k] = Math.cos((k + 0.5) * (Math.PI / 4)) * POST_RV;
+  POST_Z[k] = Math.sin((k + 0.5) * (Math.PI / 4)) * POST_RV;
 }
 
-/** segment a->b against an axis-aligned box in a local frame */
-function segBox(ax: number, ay: number, az: number, bx: number, by: number, bz: number, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number): boolean {
+// Hot-loop geometry runs on these scratch segments (x0 y0 z0 x1 y1 z1) and module constants instead of long numeric argument lists: V8
+// boxes every non-inlined double argument into a heap number, which at ~10^4 tests per frame is garbage a phone does not want.
+/** the ray under test: camera -> body point */
+const SEG = new Float64Array(6);
+/** the same ray rotated into one wall edge's frame */
+const WSEG = new Float64Array(6);
+/** a point (target end of the ray twice) and the other fighter's feet -> head segment */
+const PSEG = new Float64Array(6);
+const BSEG = new Float64Array(6);
+const NEG_WALL_HALF = -WALL_HALF;
+const WALL_Z0 = WALL_IN - 0.04;
+const BAR_Y0 = WALL_TOP - 0.05;
+const POST_SKIP = POST_RAD + 0.05;
+
+function setSeg(a: Float64Array, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): void {
+  a[0] = x0; a[1] = y0; a[2] = z0; a[3] = x1; a[4] = y1; a[5] = z1;
+}
+
+/** WSEG against an axis-aligned box in its local frame */
+function segBox(x0: number, x1: number, y0: number, y1: number, z0: number, z1: number): boolean {
+  const ax = WSEG[0], ay = WSEG[1], az = WSEG[2], bx = WSEG[3], by = WSEG[4], bz = WSEG[5];
   let t0 = 0;
   let t1 = 1;
   const d0 = bx - ax;
@@ -127,8 +146,10 @@ function segBox(ax: number, ay: number, az: number, bx: number, by: number, bz: 
   return true;
 }
 
-/** segment a->b against a vertical cylinder (centre cx, cz; radius r; y0..y1) */
-function segCyl(ax: number, ay: number, az: number, bx: number, by: number, bz: number, cx: number, cz: number, r: number, y0: number, y1: number): boolean {
+/** SEG against the vertical corner-post cylinder k */
+function segPost(k: number): boolean {
+  const ax = SEG[0], ay = SEG[1], az = SEG[2], bx = SEG[3], by = SEG[4], bz = SEG[5];
+  const cx = POST_X[k], cz = POST_Z[k], r = POST_RAD, y0 = 0, y1 = POST_TOP;
   const dx = bx - ax;
   const dz = bz - az;
   const fx = ax - cx;
@@ -153,8 +174,10 @@ function segCyl(ax: number, ay: number, az: number, bx: number, by: number, bz: 
   return Math.min(ya, yb) <= y1 && Math.max(ya, yb) >= y0;
 }
 
-/** minimum distance between segments p1->q1 and p2->q2 (3D) */
-function segSegDist(p1x: number, p1y: number, p1z: number, q1x: number, q1y: number, q1z: number, p2x: number, p2y: number, p2z: number, q2x: number, q2y: number, q2z: number): number {
+/** minimum distance between two (x0 y0 z0 x1 y1 z1) segments (3D) */
+function segSegDist(A: Float64Array, B: Float64Array): number {
+  const p1x = A[0], p1y = A[1], p1z = A[2], q1x = A[3], q1y = A[4], q1z = A[5];
+  const p2x = B[0], p2y = B[1], p2z = B[2], q2x = B[3], q2y = B[4], q2z = B[5];
   const d1x = q1x - p1x, d1y = q1y - p1y, d1z = q1z - p1z;
   const d2x = q2x - p2x, d2y = q2y - p2y, d2z = q2z - p2z;
   const rx = p1x - p2x, ry = p1y - p2y, rz = p1z - p2z;
@@ -163,7 +186,7 @@ function segSegDist(p1x: number, p1y: number, p1z: number, q1x: number, q1y: num
   const f = d2x * rx + d2y * ry + d2z * rz;
   let s: number;
   let t: number;
-  if (a <= 1e-9 && e <= 1e-9) return Math.hypot(rx, ry, rz);
+  if (a <= 1e-9 && e <= 1e-9) return Math.sqrt(rx * rx + ry * ry + rz * rz);
   if (a <= 1e-9) {
     s = 0;
     t = clamp(f / e, 0, 1);
@@ -189,7 +212,30 @@ function segSegDist(p1x: number, p1y: number, p1z: number, q1x: number, q1y: num
   const cx = p1x + d1x * s - (p2x + d2x * t);
   const cy = p1y + d1y * s - (p2y + d2y * t);
   const cz = p1z + d1z * s - (p2z + d2z * t);
-  return Math.hypot(cx, cy, cz);
+  return Math.sqrt(cx * cx + cy * cy + cz * cz);
+}
+
+/** scratch for fitFov: lens position, forward / right / up axes, aspect, running tan(half fov) need */
+const FIT = new Float64Array(14);
+
+/** grow FIT[13] so the point (x, y, z) sits inside the HUD-safe window */
+function fitPoint(x: number, y: number, z: number): void {
+  const dx = x - FIT[0], dy = y - FIT[1], dz = z - FIT[2];
+  const zz = dx * FIT[3] + dy * FIT[4] + dz * FIT[5];
+  if (zz < 0.3) return;
+  const xx = dx * FIT[6] + dy * FIT[7] + dz * FIT[8];
+  const yy = dx * FIT[9] + dy * FIT[10] + dz * FIT[11];
+  const tx = Math.abs(xx) / zz / (MAR_X * FIT[12]);
+  const ty = yy >= 0 ? yy / zz / MAR_TOP : -yy / zz / MAR_BOT;
+  if (tx > FIT[13]) FIT[13] = tx;
+  if (ty > FIT[13]) FIT[13] = ty;
+}
+
+function fitBody(f: BcFighter): void {
+  fitPoint(f.x, 0.05, f.z);
+  fitPoint(f.hx, f.hy + 0.28, f.hz);
+  fitPoint(f.x + FIT[6] * 0.62, f.h * 0.6, f.z + FIT[8] * 0.62);
+  fitPoint(f.x - FIT[6] * 0.62, f.h * 0.6, f.z - FIT[8] * 0.62);
 }
 
 // ---- shots --------------------------------------------------------------------------------------------------------------------
@@ -237,7 +283,6 @@ const Y_ADD = [0, 0.5, 1.1];
 const _fw = new Vector3();
 const _right = new Vector3();
 const _up = new Vector3();
-const _p = new Vector3();
 
 export interface BcTelemetry {
   cuts: number;
@@ -260,7 +305,6 @@ export interface BcTelemetry {
   noPlace: number;
   /** why the frames counted in `blocked` were blocked: wall, barrier, post, bot */
   why: Record<string, number>;
-  lastFail: string;
 }
 
 interface Place {
@@ -312,7 +356,7 @@ export class Broadcast {
   private blockedT = 0;
   readonly tele: BcTelemetry = {
     cuts: 0, impacts: 0, lineCrosses: 0, lengths: [], lenMin: 99, lenSum: 0, lenN: 0, shortCuts: 0, history: [], closeCuts: 0,
-    frames: 0, blocked: 0, fixes: 0, noPlace: 0, why: { wall: 0, barrier: 0, post: 0, bot: 0 }, lastFail: '',
+    frames: 0, blocked: 0, fixes: 0, noPlace: 0, why: { wall: 0, barrier: 0, post: 0, bot: 0 },
   };
   private why = '';
   // smoothed camera
@@ -791,38 +835,47 @@ export class Broadcast {
     this.fillPoints(this.bp, this.pa, this.pb);
   }
 
-  /** is the segment P -> T blocked by the ring, its posts and barrier, or by `other`'s body? */
-  private blockedSeg(px: number, py: number, pz: number, tx: number, ty: number, tz: number, other: BcFighter, lowTarget: boolean): boolean {
-    const rp = Math.hypot(px, pz);
-    const rt = Math.hypot(tx, tz);
+  /** is the ray SEG (lens -> body point) blocked by the ring, its posts and barrier, or by `other`'s body? */
+  private blockedSeg(other: BcFighter, lowTarget: boolean): boolean {
+    const px = SEG[0], py = SEG[1], pz = SEG[2], tx = SEG[3], ty = SEG[4], tz = SEG[5];
+    const rp = Math.sqrt(px * px + pz * pz);
+    const rt = Math.sqrt(tx * tx + tz * tz);
     // ring: both ends inside the inscribed circle cannot cross anything
     if (rp > WALL_IN - 0.05 || rt > WALL_IN - 0.05) {
+      WSEG[1] = py;
+      WSEG[4] = ty;
       for (let k = 0; k < 8; k++) {
         const c = COS8[k];
         const s = SIN8[k];
-        const ax = -s * px + c * pz;
-        const az = c * px + s * pz;
+        WSEG[0] = -s * px + c * pz;
+        WSEG[2] = c * px + s * pz;
         const bx = -s * tx + c * tz;
         const bz = c * tx + s * tz;
+        WSEG[3] = bx;
+        WSEG[5] = bz;
         // padded wall (with its post caps), then the thin energy barrier above it. A target that is itself inside the slab (a bot hugging
         // the pad, its head poking into it) cannot be blamed on the camera: that ray is not counted against this edge
         const inside = bz > WALL_IN - 0.06 && bz < WALL_OUT + 0.02 && bx > -WALL_HALF && bx < WALL_HALF && ty < WALL_TOP + 0.1;
-        if (!inside && segBox(ax, py, az, bx, ty, bz, -WALL_HALF, WALL_HALF, -1, WALL_TOP, WALL_IN - 0.04, WALL_OUT)) { this.why = 'wall'; return true; }
+        if (!inside && segBox(NEG_WALL_HALF, WALL_HALF, -1, WALL_TOP, WALL_Z0, WALL_OUT)) { this.why = 'wall'; return true; }
         // (the hip and below may be seen through the see-through barrier, the head and chest are kept above it)
-        if (!inside && !lowTarget && segBox(ax, py, az, bx, ty, bz, -WALL_HALF, WALL_HALF, WALL_TOP - 0.05, BAR_TOP, BAR_A0, BAR_A1)) { this.why = 'barrier'; return true; }
+        if (!inside && !lowTarget && segBox(NEG_WALL_HALF, WALL_HALF, BAR_Y0, BAR_TOP, BAR_A0, BAR_A1)) { this.why = 'barrier'; return true; }
       }
       for (let k = 0; k < 8; k++) {
-        if (Math.hypot(tx - POST_X[k], tz - POST_Z[k]) < POST_RAD + 0.05) continue;
-        if (segCyl(px, py, pz, tx, ty, tz, POST_X[k], POST_Z[k], POST_RAD, 0, POST_TOP)) { this.why = 'post'; return true; }
+        const ex = tx - POST_X[k];
+        const ez = tz - POST_Z[k];
+        if (Math.sqrt(ex * ex + ez * ez) < POST_SKIP) continue;
+        if (segPost(k)) { this.why = 'post'; return true; }
       }
     }
     // the other fighter's body
     const o = other;
     const rad = clamp(o.r, 0.3, 0.7) * 0.85 + 0.06;
     const hy = Math.max(0.3, o.hy) + 0.1;
+    setSeg(BSEG, o.x, 0, o.z, o.hx, hy, o.hz);
     // a point inside the other body (clinch overlap) is not blocked by it
-    const dTo = segSegDist(tx, ty, tz, tx, ty, tz, o.x, 0, o.z, o.hx, hy, o.hz);
-    if (dTo > rad * 1.05 && segSegDist(px, py, pz, tx, ty, tz, o.x, 0, o.z, o.hx, hy, o.hz) < rad) { this.why = 'bot'; return true; }
+    setSeg(PSEG, tx, ty, tz, tx, ty, tz);
+    const dTo = segSegDist(PSEG, BSEG);
+    if (dTo > rad * 1.05 && segSegDist(SEG, BSEG) < rad) { this.why = 'bot'; return true; }
     return false;
   }
 
@@ -836,7 +889,7 @@ export class Broadcast {
     // lateral axis: perpendicular to the view direction towards the midpoint
     let fx = (fa.x + fb.x) * 0.5 - P.x;
     let fz = (fa.z + fb.z) * 0.5 - P.z;
-    const fl = Math.hypot(fx, fz) || 1;
+    const fl = Math.sqrt(fx * fx + fz * fz) || 1;
     fx /= fl;
     fz /= fl;
     const lx = -fz * lateral;
@@ -849,7 +902,8 @@ export class Broadcast {
         const nOff = j === 2 ? 1 : 3;
         for (let s = 0; s < nOff; s++) {
           const m = nOff === 1 ? 0 : s - 1;
-          if (this.blockedSeg(P.x, P.y, P.z, q[i] + lx * m, q[i + 1], q[i + 2] + lz * m, other, j === 2)) return false;
+          setSeg(SEG, P.x, P.y, P.z, q[i] + lx * m, q[i + 1], q[i + 2] + lz * m);
+          if (this.blockedSeg(other, j === 2)) return false;
         }
       }
     }
@@ -866,19 +920,21 @@ export class Broadcast {
     for (const f of [this.fa, this.fb]) {
       const d = hyp2(P.x - f.x, P.z - f.z);
       if (d < (out ? MIN_FOLLOW_DIST : 2.4)) return this.no('near');
-      if (segSegDist(P.x, P.y, P.z, P.x, P.y, P.z, f.x, 0, f.z, f.hx, Math.max(0.3, f.hy) + 0.1, f.hz) < 1.0) return this.no('near');
+      setSeg(PSEG, P.x, P.y, P.z, P.x, P.y, P.z);
+      setSeg(BSEG, f.x, 0, f.z, f.hx, Math.max(0.3, f.hy) + 0.1, f.hz);
+      if (segSegDist(PSEG, BSEG) < 1.0) return this.no('near');
     }
     // a post (or its LED mast) close to the lens or planted in the middle of the picture in front of the subject (posts that merely
     // cross the rays to the bodies are caught by the ray test)
     let fx = L.x - P.x;
     let fz = L.z - P.z;
-    const fl = Math.hypot(fx, fz) || 1;
+    const fl = Math.sqrt(fx * fx + fz * fz) || 1;
     fx /= fl;
     fz /= fl;
     for (let k = 0; k < 8; k++) {
       const dx = POST_X[k] - P.x;
       const dz = POST_Z[k] - P.z;
-      const dist = Math.hypot(dx, dz);
+      const dist = Math.sqrt(dx * dx + dz * dz);
       if (dist < 1.3) return this.no('post');
       if (dist < Math.min(3.6, fl - 0.6)) {
         const cosA = (dx * fx + dz * fz) / dist;
@@ -888,7 +944,7 @@ export class Broadcast {
     // end-on views stack one bot behind the other: keep at least ~25 degrees off the fighters' line
     const ux = this.fb.x - this.fa.x;
     const uz = this.fb.z - this.fa.z;
-    const ul = Math.hypot(ux, uz);
+    const ul = Math.sqrt(ux * ux + uz * uz);
     if (ul > 0.8) {
       const cross = Math.abs(fx * (uz / ul) - fz * (ux / ul));
       if (cross < 0.42) return this.no('endOn');
@@ -899,13 +955,11 @@ export class Broadcast {
   /** is `P` a clear camera position for aiming at `L`? */
   private clearAt(P: Vector3, L: Vector3, out: boolean): boolean {
     if (!this.cameraOk(P, L, out)) return false;
-    return this.visible(P, BODY_W, true) || this.no('ray:' + this.why);
+    return this.visible(P, BODY_W, true) || this.no('ray');
   }
 
-  private rej: Record<string, number> = {};
-  /** debug: why candidates were rejected in the last failing search */
-  private no(why: string): false {
-    this.rej[why] = (this.rej[why] ?? 0) + 1;
+  /** candidate rejected (the reason tag is documentation only: nothing is allocated or counted in the hot loop) */
+  private no(_why: string): false {
     return false;
   }
 
@@ -916,7 +970,6 @@ export class Broadcast {
    */
   private solve(kind: Kind, psi0: number, dAdd: number, yAdd: number, _unused: number, commit = true, focusDown: BcFighter | null = null): boolean {
     const sp = SHOTS[kind];
-    this.rej = {};
     const P = this.place.P;
     const L = this.place.L;
     // aim: the fighters' midpoint (towards the downed bot in a knockdown), at the middle of their height span
@@ -981,7 +1034,6 @@ export class Broadcast {
       }
     }
     this.place.ok = false;
-    if (commit) this.tele.lastFail = `${kind} ${JSON.stringify(this.rej)} A=${JSON.stringify(this.fa)} B=${JSON.stringify(this.fb)} psi0=${psi0.toFixed(2)} dAdd=${dAdd} yAdd=${yAdd} focus=${focusDown ? 1 : 0}`;
     return false;
   }
 
@@ -991,23 +1043,14 @@ export class Broadcast {
     _up.set(0, 1, 0);
     _right.crossVectors(_fw, _up).normalize();
     _up.crossVectors(_right, _fw);
-    let need = 0.18;
-    const test = (x: number, y: number, z: number): void => {
-      _p.set(x - P.x, y - P.y, z - P.z);
-      const zz = _p.dot(_fw);
-      if (zz < 0.3) return;
-      const xx = _p.dot(_right);
-      const yy = _p.dot(_up);
-      const tx = Math.abs(xx) / zz / (MAR_X * aspect);
-      const ty = yy >= 0 ? yy / zz / MAR_TOP : -yy / zz / MAR_BOT;
-      need = Math.max(need, tx, ty);
-    };
-    for (const f of [a, b]) {
-      test(f.x, 0.05, f.z);
-      test(f.hx, f.hy + 0.28, f.hz);
-      test(f.x + _right.x * 0.62, f.h * 0.6, f.z + _right.z * 0.62);
-      test(f.x - _right.x * 0.62, f.h * 0.6, f.z - _right.z * 0.62);
-    }
-    return (2 * Math.atan(need) * 180) / Math.PI;
+    FIT[0] = P.x; FIT[1] = P.y; FIT[2] = P.z;
+    FIT[3] = _fw.x; FIT[4] = _fw.y; FIT[5] = _fw.z;
+    FIT[6] = _right.x; FIT[7] = _right.y; FIT[8] = _right.z;
+    FIT[9] = _up.x; FIT[10] = _up.y; FIT[11] = _up.z;
+    FIT[12] = aspect;
+    FIT[13] = 0.18;
+    fitBody(a);
+    fitBody(b);
+    return (2 * Math.atan(FIT[13]) * 180) / Math.PI;
   }
 }

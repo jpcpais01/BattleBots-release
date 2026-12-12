@@ -345,8 +345,8 @@ void main(){
   // rim their shoulders. Phones and camera flashes (below) are the bright points of the stands.
   float spill = exp(-max(rad - 8.8, 0.0) * 0.38);
   float hemi = 0.5 + 0.5 * N.y;
-  vec3 col = base * (0.010 + 0.034 * hemi);
-  col += base * uKey * front * spill * 0.13;
+  vec3 col = base * (0.010 + 0.022 * hemi);
+  col += base * uKey * front * spill * 0.085;
   col += uRim * pow(1.0 - abs(N.y), 2.0) * front * 0.07 * (0.3 + spill);
   col *= 0.5 + 0.5 * smoothstep(0.0, 1.5, vHeight + 0.3);
   col *= 0.8 + 0.4 * vS.w;

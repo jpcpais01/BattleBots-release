@@ -83,6 +83,8 @@ vec3 floorReflection(vec3 V, vec3 P, float rough){
 /** luminous intensity (cd) of the key spot (about 12.6 m above the ring) and of the rim spots */
 const KEY_CD = 650;
 const RIM_CD = 150;
+/** themes colour the rim only a little: the bots must keep reading as themselves under neon / ice grading */
+const softRim = (c: number): number => new Color(c).lerp(new Color(0xffffff), 0.4).getHex();
 
 /** Distance of each fighter from the ring centre at the start of a bout. */
 const START_X = 1.55;
@@ -135,7 +137,7 @@ export class ArenaScene implements GameScene {
 
     // ---- lighting -----------------------------------------------------------------------------
     this.scene.fog = new FogExp2(theme.fog, theme.fogDensity);
-    this.envTex = buildEnvironment(ctx.gl.renderer, arenaEnvConfig(theme.rimA, theme.rimB), quality.envSize);
+    this.envTex = buildEnvironment(ctx.gl.renderer, arenaEnvConfig(softRim(theme.rimA), softRim(theme.rimB)), quality.envSize);
     this.scene.environment = this.envTex;
     // bots get the full environment (clean reflections of the overhead rig); the venue architecture only a trace of it (set below)
     this.scene.environmentIntensity = 0.75;
@@ -145,8 +147,8 @@ export class ArenaScene implements GameScene {
     this.keyLight = createKeySpot(quality, theme.key, KEY_CD, new Vector3(-1.6, 11.6, 4.2), centre, 0.5, 0.62);
     this.scene.add(this.keyLight, this.keyLight.target);
     this.scene.add(
-      createRimSpot(theme.rimA, RIM_CD, new Vector3(6.0, 6.4, -6.0), new Vector3(-0.5, 1.3, 0.5), 0.36, 13),
-      createRimSpot(theme.rimB, RIM_CD * 0.8, new Vector3(-6.4, 5.6, -4.6), new Vector3(0.5, 1.3, 0.3), 0.34, 13),
+      createRimSpot(softRim(theme.rimA), RIM_CD, new Vector3(6.0, 6.4, -6.0), new Vector3(-0.5, 1.3, 0.5), 0.36, 13),
+      createRimSpot(softRim(theme.rimB), RIM_CD * 0.8, new Vector3(-6.4, 5.6, -4.6), new Vector3(0.5, 1.3, 0.3), 0.34, 13),
     );
     setBotRim(theme.led, 0.3);
 
