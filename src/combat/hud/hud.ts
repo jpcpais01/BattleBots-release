@@ -67,6 +67,9 @@ interface Side {
   spReady: boolean;
 }
 
+/** a hit shows a floating number only from this much damage up (crits always do) */
+const BIG_HIT = 75;
+
 /**
  * Broadcast fight HUD in DOM/CSS (DESIGN 8.6): a compact scorebug (two fighter plates around the round clock: name, health bar
  * with a delayed damage trail, energy bar, special-ready bolt and a per-part damage silhouette that goes green -> red and shows an
@@ -91,6 +94,10 @@ export class FightHud {
   private comboT = 0;
   private countEl: HTMLElement;
   private vsEl: HTMLElement;
+  private vsHidden = false;
+  private vsT = 0;
+  /** damage numbers only show for crits and big hits while the fight is live */
+  private numsOn = true;
   private resultEl: HTMLElement;
   private capEl: HTMLElement;
   private capT = 0;
@@ -255,12 +262,21 @@ export class FightHud {
       return `<div class="bb-card ${i === 0 ? 'l' : 'r'}" style="--ac:${hex(m.accent)}"><b>${escapeHtml(names[i])}</b><i>${m.name}${sp ? `<em>/</em>${escapeHtml(sp.name)}` : ''}</i></div>`;
     };
     this.vsEl.innerHTML = `${extra.label ? `<div class="bb-vs-lab">${escapeHtml(extra.label)}</div>` : ''}<div class="bb-vs-row">${card(0)}<div class="bb-vstxt">VS</div>${card(1)}</div>`;
-    this.vsEl.classList.remove('out');
+    clearTimeout(this.vsT);
+    this.vsHidden = false;
+    this.vsEl.classList.remove('out', 'gone');
     this.vsEl.classList.add('in');
   }
 
-  hideVS(): void {
+  /** fade the lower-third out; `instant` drops it at once (the intro was skipped, the fight is already live) */
+  hideVS(instant = false): void {
+    this.vsHidden = true;
     this.vsEl.classList.add('out');
+    if (instant) this.vsEl.classList.add('gone');
+    else {
+      clearTimeout(this.vsT);
+      this.vsT = window.setTimeout(() => this.vsEl.classList.add('gone'), 450);
+    }
   }
 
   countdown(txt: string): void {
@@ -316,6 +332,8 @@ export class FightHud {
   }
 
   damageNumber(x: number, y: number, z: number, dmg: number, crit: boolean, onPlayer: boolean): void {
+    // TV look: only crits and big hits get a floating number
+    if (!this.numsOn || (!crit && dmg < BIG_HIT)) return;
     _v.set(x, y + 0.15, z).project(this.camera);
     if (_v.z > 1) return;
     const e = this.numEls[this.numI++ % this.numEls.length];
@@ -466,6 +484,14 @@ export class FightHud {
   // ---- per-frame -------------------------------------------------------------------------------------------
 
   update(dt: number, world: World, phase: string): void {
+    // the VS lower-third never outlives the intro: a skipped intro (or any path that reaches the fight) drops it at once
+    if (!this.vsHidden && phase !== 'intro' && phase !== 'countdown') this.hideVS(true);
+    const nums = phase === 'intro' || phase === 'countdown' || phase === 'fight' || phase === 'break' || phase === 'roundEnd';
+    if (nums !== this.numsOn) {
+      this.numsOn = nums;
+      this.root.classList.toggle('nonum', !nums);
+      if (!nums) for (const e of this.numEls) e.classList.remove('pop');
+    }
     this.coach.setAvailable(phase === 'fight' || phase === 'break' || phase === 'roundEnd');
     this.coach.update(dt, world.matchTime);
     if (phase === 'intro') return;
@@ -562,6 +588,7 @@ export class FightHud {
 
   dispose(): void {
     this.ro?.disconnect();
+    clearTimeout(this.vsT);
     for (const o of this.offs) o();
     for (const t of this.spcPending) if (t !== null) clearTimeout(t);
     this.coach.dispose();
