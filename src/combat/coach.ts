@@ -10,7 +10,7 @@ import { COACH_CMDS, type CoachCmd } from './temperament';
  *   in : `coach:yell`  { side: 'player', cmd: 'attack' | 'defend' | 'head' | 'body' | 'legs' | 'arms' | 'special' }
  *   out: `coach:ack`   { side, cmd, accepted, until, dur, now, cooldown, ready? }
  *          accepted  false while the same yell is on its 4 s cooldown (or the match is over): nothing changed, `cooldown` = seconds left
- *          until     the match clock (`director.t`, live seconds) at which the order runs out; dur = its length in seconds, now = the clock at ack
+ *          until     the match clock (`world.matchTime`, live seconds, the same clock the HUD coach panel counts) at which the order runs out; dur = its length in seconds, now = the clock at ack
  *          ready     (special only) a part special is ready to be thrown right now
  *   out: `coach:end`   { side, cmd }   the order ran out
  * Dev: `__bb.coach('head')` yells for the player. The enemy corner yells for the enemy bot now and then on its own (`side: 'enemy'`),
@@ -80,7 +80,7 @@ export class CoachSystem {
     if (!COACH_CMDS.includes(cmd)) return false;
     const d = this.d;
     const i = SIDE_IDX[side];
-    const now = d.t;
+    const now = d.world.matchTime;
     const last = this.cd[i][cmd];
     const cool = last === undefined ? 0 : Math.max(0, last + COACH_COOLDOWN - now);
     if (cool > 0 || d.world.over) {
@@ -105,25 +105,26 @@ export class CoachSystem {
   /** is an order of this cmd still running for the side */
   active(side: 'player' | 'enemy', cmd: CoachCmd): boolean {
     const u = this.until[SIDE_IDX[side]][cmd];
-    return u !== undefined && this.d.t < u;
+    return u !== undefined && this.d.world.matchTime < u;
   }
 
   /** once per sim step (the director's update) */
   update(): void {
     const d = this.d;
+    const now = d.world.matchTime;
     // orders that ran out
     for (let i = 0; i < 2; i++) {
       for (const k in this.until[i]) {
         const cmd = k as CoachCmd;
         const u = this.until[i][cmd];
-        if (u !== undefined && d.t >= u) {
+        if (u !== undefined && now >= u) {
           delete this.until[i][cmd];
           bus.emit('coach:end', { side: i === 0 ? 'player' : 'enemy', cmd });
         }
       }
     }
-    if (this.enemyCorner && this.enemyNext !== null && d.t >= this.enemyNext && !d.world.over) {
-      this.enemyNext = d.t + this.rng.range(16, 30);
+    if (this.enemyCorner && this.enemyNext !== null && now >= this.enemyNext && !d.world.over) {
+      this.enemyNext = now + this.rng.range(16, 30);
       // the corner only has so much to say at the lower tiers
       const diff = d.brains[1].difficulty;
       if (this.rng.chance(0.25 + 0.14 * diff)) this.yell('enemy', this.enemyPick());

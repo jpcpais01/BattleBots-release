@@ -79,7 +79,7 @@ const RECENT = 6;
 /** line weights: bigger = may interrupt a quiet line; 0 = filler */
 const PRIO: Record<string, number> = {
   openFirst: 2, openLater: 2, feel: 0, exch: 1, counter: 2, swingFor: 1, pressure: 1, clinch: 1, grapple: 3, shove: 0, stalemate: 1, taunt: 1, hitHead: 1, hitBody: 0, hitLeg: 1, hitArm: 1,
-  crit: 2, sp_piston: 3, sp_jet: 3, sp_saw: 3, sp_tesla: 3, sp_bash: 2, sp_wreck: 3, sp_quake: 3, sp_knee: 3, sp_blade: 3, sp_sweep: 3, sp_ram: 3, sp_flame: 3, sp_quake_hit: 3, sp_wall: 4, sp_ignite: 2, sp_trip: 3, sp_parry: 2, coach_attack: 1, coach_defend: 1, coach_head: 1, coach_body: 1, coach_legs: 1, coach_arms: 1, coach_special: 1, coach_enemy: 0, combo3: 2, block: 0, evade: 0, parry: 2, knock: 4, count: 1, getup: 2, head: 5, limb: 4, reactor: 4, hurt: 1, roundEnd: 3, ko: 5, koCount: 5, decision: 3,
+  crit: 2, sp_piston: 3, sp_jet: 3, sp_saw: 3, sp_tesla: 3, sp_bash: 2, sp_wreck: 3, sp_quake: 3, sp_knee: 3, sp_blade: 3, sp_sweep: 3, sp_ram: 3, sp_flame: 3, sp_quake_hit: 3, sp_wall: 4, sp_ignite: 2, sp_trip: 3, sp_parry: 2, coach_attack: 3, coach_defend: 3, coach_head: 3, coach_body: 3, coach_legs: 3, coach_arms: 3, coach_special: 3, coach_enemy: 0, combo3: 2, block: 0, evade: 0, parry: 2, knock: 4, count: 1, getup: 2, head: 5, limb: 4, reactor: 4, hurt: 1, roundEnd: 3, ko: 5, koCount: 5, decision: 3,
 };
 
 export class Commentator {

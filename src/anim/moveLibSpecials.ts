@@ -31,27 +31,27 @@ function fistSpecial(base: string, id: string, hit: Partial<HitDef>, cues: CueDe
 
 // Piston Punch (KODIAK): twist the body back and down, drive the hips through; the hydraulic ram fires out of the fist on contact.
 fistSpecial('piston', 'sp_piston',
-  { dmg: 58, force: 1.5, kb: 12.5, poise: 85, stun: 0.55, knock: 1.0, radius: 1.6, slam: true, special: 'piston' },
+  { dmg: 50, force: 1.5, kb: 12.5, poise: 85, stun: 0.55, knock: 0.7, radius: 1.6, slam: true, special: 'piston' },
   [{ t: 0.04, type: 'fx', name: 'sp:piston:charge' }, { t: 0.14, type: 'servo', arg: 1 }, { t: 0.4, type: 'whoosh', arg: 1.6 }, { t: 0.43, type: 'fx', name: 'sp:piston:fire' }]);
 
 // Jet Fist (ZEPHYR): crouch, the wrist thrusters ignite, the bot skims three metres forward with the legs trailing and punches at the end.
 fistSpecial('jet', 'sp_jet',
-  { dmg: 46, force: 1.15, kb: 7.5, poise: 40, stun: 0.42, knock: 0.7, special: 'jet' },
+  { dmg: 40, force: 1.15, kb: 7.5, poise: 40, stun: 0.42, knock: 0.45, special: 'jet' },
   [{ t: 0.05, type: 'fx', name: 'sp:jet:charge' }, { t: 0.26, type: 'whoosh', arg: 1.9 }, { t: 0.26, type: 'fx', name: 'sp:jet:fire' }]);
 
 // Buzzsaw Knuckles (TALON): a stuttering drive of the spinning blades into the target; every tick chews, the part keeps bleeding.
 fistSpecial('buzzsaw', 'sp_saw',
-  { dmg: 11, force: 0.45, kb: 1.6, dot: 9, special: 'saw' },
+  { dmg: 10, force: 0.45, kb: 1.6, dot: 7, special: 'saw' },
   [{ t: 0.1, type: 'fx', name: 'sp:saw:charge' }, { t: 0.26, type: 'whoosh', arg: 1.0 }, { t: 0.27, type: 'fx', name: 'sp:saw:fire' }]);
 
 // Tesla Punch (VOLTA): both fists charge at the chest, the rear arm is hauled back and fires the arc.
 fistSpecial('tesla', 'sp_tesla',
-  { dmg: 38, force: 1.0, kb: 3.4, zap: 1.3, headBonus: 1.8, special: 'tesla' },
+  { dmg: 34, force: 1.0, kb: 3.4, zap: 1.1, headBonus: 1.7, special: 'tesla' },
   [{ t: 0.02, type: 'fx', name: 'sp:tesla:charge' }, { t: 0.5, type: 'whoosh', arg: 1.3 }, { t: 0.51, type: 'fx', name: 'sp:tesla:fire' }]);
 
 // Wrecking Haymaker (SCRAPYARD): gather, haul the fist up over the shoulder with the chain paying out, bring the wrecking ball over the top.
 fistSpecial('haymaker', 'sp_wreck',
-  { dmg: 70, force: 1.4, kb: 8.5, poise: 62, stun: 0.65, knock: 0.95, radius: 1.8, special: 'wreck' },
+  { dmg: 58, force: 1.4, kb: 8.5, poise: 62, stun: 0.65, knock: 0.65, radius: 1.8, special: 'wreck' },
   [{ t: 0.1, type: 'fx', name: 'sp:wreck:charge' }, { t: 0.32, type: 'servo', arg: 1 }, { t: 0.46, type: 'whoosh', arg: 1.8 }, { t: 0.5, type: 'fx', name: 'sp:wreck:fire' }]);
 
 // ---- legs -----------------------------------------------------------------------------------------------------------------------------------
@@ -102,7 +102,7 @@ registerMove({
     sp(REC, 0.16, { free: 1, pY: 0.9, pDrop: 0.3, fw0: 1, fw1: 1, fx0: 0.2, fy0: 0.0, fz0: 0.16, fx1: 0.2, fy1: 0.0, fz1: -0.1, sPitch: 0.2, ...GUARD_UP }),
     sp(REC, 0.3),
   ],
-  hit: { src: 'foot1', dmg: 50, force: 1.2, kb: 7.5, poise: 52, stun: 0.5, height: 'high', aim: ['head', 'chest'], knock: 0.65, radius: 2.4, special: 'knee' },
+  hit: { src: 'foot1', dmg: 42, force: 1.2, kb: 7.5, poise: 52, stun: 0.5, height: 'high', aim: ['head', 'chest'], knock: 0.4, radius: 2.4, special: 'knee' },
   root: [{ t0: 0.2, t1: 0.52, z: 2.7, ease: E.sinIO }],
   cues: legCues('knee', 0.28, { t: 0.2, type: 'fx', name: 'sp:knee:boost' }, { t: 0.25, type: 'whoosh', arg: 1.9 }, { t: 0.62, type: 'stomp', arg: 1 }),
 });
@@ -119,7 +119,7 @@ registerMove({
     sp(REC, 0.22, { fw1: 1, fx1: 0.2, fy1: 0.3, fz1: 0.3, fp1: 0.2, pYaw: 0.5, sYaw: -0.16, pDrop: 0.12, fv0: 1 }),
     sp(REC, 0.3, { pYaw: 0.0 }),
   ],
-  hit: { src: 'foot1', dmg: 46, force: 1.15, kb: 4.2, poise: 44, stun: 0.42, height: 'mid', aim: ['head', 'chest'], knock: 0.4, radius: 1.8, dot: 11, special: 'blade' },
+  hit: { src: 'foot1', dmg: 40, force: 1.15, kb: 4.2, poise: 44, stun: 0.42, height: 'mid', aim: ['head', 'chest'], knock: 0.3, radius: 1.8, dot: 9, special: 'blade' },
   root: [{ t0: 0.2, t1: 0.5, z: 0.5, ease: E.out2 }],
   cues: legCues('blade', 0.4, { t: 0.14, type: 'fx', name: 'sp:blade:charge' }, { t: 0.32, type: 'whoosh', arg: 1.7 }),
 });
@@ -136,7 +136,7 @@ registerMove({
     sp(REC, 0.24, { fw0: 1, fx0: 0.2, fy0: 0.04, fz0: 0.3, pDrop: 0.3, pYaw: 0.4, sYaw: -0.16, sPitch: 0.26, fv1: 1 }),
     sp(REC, 0.3, { pDrop: 0.12 }),
   ],
-  hit: { src: 'foot0', dmg: 32, force: 1.0, kb: 3.4, poise: 70, stun: 0.4, height: 'low', aim: ['legs'], knock: 1.0, radius: 1.9, special: 'sweep' },
+  hit: { src: 'foot0', dmg: 28, force: 1.0, kb: 3.4, poise: 70, stun: 0.4, height: 'low', aim: ['legs'], knock: 0.6, radius: 1.9, special: 'sweep' },
   root: [{ t0: 0.2, t1: 0.46, z: 0.55, ease: E.out2 }],
   cues: legCues('sweep', 0.4, { t: 0.14, type: 'fx', name: 'sp:sweep:charge' }, { t: 0.3, type: 'whoosh', arg: 1.4 }),
 });
@@ -158,7 +158,7 @@ registerMove({
     sp(REC, 0.2, { fw0: 1, fw1: 1, fx0: 0.18, fy0: 0.0, fz0: 0.2, fx1: 0.18, fy1: 0.0, fz1: -0.2, pDrop: 0.3, sPitch: 0.4, pYaw: -0.3, nPitch: 0.2, ax0: 0.2, ay0: 0.1, az0: 0.34, ax1: 0.2, ay1: 0.1, az1: 0.3 }),
     sp(REC, 0.3),
   ],
-  hit: { src: 'shoulder0', dmg: 44, force: 1.3, kb: 9.5, poise: 75, stun: 0.5, height: 'mid', aim: ['chest', 'core'], knock: 0.5, radius: 2.4, special: 'ram' },
+  hit: { src: 'shoulder0', dmg: 38, force: 1.3, kb: 9.5, poise: 75, stun: 0.5, height: 'mid', aim: ['chest', 'core'], knock: 0.35, radius: 2.4, special: 'ram' },
   root: [{ t0: 0.34, t1: 0.9, z: 3.4, ease: E.sinIO }],
   cues: legCues('ram', 0.4, { t: 0.2, type: 'fx', name: 'sp:ram:charge' }, { t: 0.34, type: 'whoosh', arg: 1.6 }, { t: 0.5, type: 'stomp', arg: 1.2 }, { t: 0.66, type: 'stomp', arg: 1.2 }, { t: 0.82, type: 'stomp', arg: 1.2 }),
 });
@@ -174,7 +174,7 @@ registerMove({
     sp(REC, 0.2, { fw1: 1, fx1: 0.2, fy1: 0.36, fz1: 0.25, fp1: 0.3, pX: 0.08, pYaw: -0.25 }),
     sp(REC, 0.22, { fw1: 0, pX: 0.03 }),
   ],
-  hit: { src: 'foot1', dmg: 34, force: 0.95, kb: 4.4, poise: 34, stun: 0.34, height: 'mid', aim: ['chest', 'core'], knock: 0.3, radius: 1.7, special: 'flame' },
+  hit: { src: 'foot1', dmg: 30, force: 0.95, kb: 4.4, poise: 34, stun: 0.34, height: 'mid', aim: ['chest', 'core'], knock: 0.2, radius: 1.7, special: 'flame' },
   root: [{ t0: 0.18, t1: 0.5, z: 0.45, ease: E.out2 }, { t0: 0.62, t1: 0.9, z: -0.18, ease: E.io2 }],
   cues: legCues('flame', 0.3, { t: 0.3, type: 'whoosh', arg: 1.2 }, { t: 0.5, type: 'fx', name: 'sp:flame:cone' }),
 });
