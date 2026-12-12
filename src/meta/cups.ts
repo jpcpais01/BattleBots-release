@@ -99,7 +99,7 @@ export const CUPS: Cup[] = [
     ],
   },
   {
-    id: 'canal', index: 2, name: 'IRON CANAL CLASSIC', city: 'Rotterdam', country: 'Netherlands', lat: 51.92, lon: 4.48, theme: 'rustbelt', accent: 0x58a6ff,
+    id: 'canal', index: 2, name: 'IRON CANAL CLASSIC', city: 'Rotterdam', country: 'Netherlands', lat: 51.92, lon: 4.48, theme: 'canal', accent: 0x58a6ff,
     blurb: 'Dockside heavyweights. The crowd rides bicycles and heckles in three languages.', base: 600, prize: 'talon_arms',
     fights: [
       opp('dyke_breaker', 'DYKE BREAKER', 'Holds Back the Sea', 'Never moves backwards. Has never needed to.', ['TANK', 'SLOW'], 2, mix('kodiak', { head: 'scrapyard', core: 'scrapyard', fists: 'scrapyard' })),
@@ -109,7 +109,7 @@ export const CUPS: Cup[] = [
     ],
   },
   {
-    id: 'carnival', index: 3, name: 'CARNIVAL OF STEEL', city: 'Rio de Janeiro', country: 'Brazil', lat: -22.9, lon: -43.17, theme: 'neon', accent: 0x2ee86a,
+    id: 'carnival', index: 3, name: 'CARNIVAL OF STEEL', city: 'Rio de Janeiro', country: 'Brazil', lat: -22.9, lon: -43.17, theme: 'carnival', accent: 0x2ee86a,
     blurb: 'Confetti cannons, samba drums, and bots that dance before they destroy you.', base: 800, prize: 'volta_core',
     fights: [
       opp('samba_sparks', 'SAMBA SPARKS', 'Rhythm and Voltage', 'Fights on the beat. Loses the beat. Gets angry.', ['FAST', 'SPECIALS'], 3, mix('zephyr', { arms: 'volta', fists: 'volta', core: 'volta' })),
@@ -139,7 +139,7 @@ export const CUPS: Cup[] = [
     ],
   },
   {
-    id: 'orbital', index: 6, name: 'ORBITAL CHAMPIONSHIP', city: 'Lunar Dome', country: 'Low gravity', lat: null, lon: null, theme: 'neon', accent: 0xb77bff,
+    id: 'orbital', index: 6, name: 'ORBITAL CHAMPIONSHIP', city: 'Lunar Dome', country: 'Low gravity', lat: null, lon: null, theme: 'orbital', accent: 0xb77bff,
     blurb: 'The final cup, 384,000 km from the nearest stretcher. Win it and you are the champion of everything.', base: 1900, prize: 'volta_chest',
     fights: [
       opp('zero_g_zed', 'ZERO-G ZED', 'Floats Like a Brick', 'Fights as if gravity were optional. It is not.', ['AGGRESSIVE', 'FAST'], 4, mix('talon', { legs: 'zephyr', head: 'zephyr', core: 'zephyr' })),
