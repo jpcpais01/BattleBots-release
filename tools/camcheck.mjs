@@ -147,7 +147,7 @@ await page.evaluate((hud) => {
     for (const q of bots) {
       tmp2.copy(q.head); tmp2.y += 0.28; tmp2.project(cam);
       c.fr.headTop = Math.max(c.fr.headTop, tmp2.y);
-      if (tmp2.z > 1 || tmp2.y > c.hud.topNdc - 0.02) inHud = true;
+      if (tmp2.z > 1 || (tmp2.y > c.hud.topNdc - 0.02 && Math.abs(tmp2.x) <= 1)) inHud = true;
       if (Math.abs(tmp2.x) > 0.97) xOut = true;
       tmp2.copy(q.chest); tmp2.project(cam); if (Math.abs(tmp2.x) > 0.97 || tmp2.z > 1) xOut = true;
       tmp2.copy(q.root); tmp2.y = 0.0; tmp2.project(cam);
@@ -169,7 +169,7 @@ await page.evaluate((hud) => {
     const ev = (c.elev[shot] = c.elev[shot] || { n: 0, sum: 0, min: 99, max: -99 });
     ev.n++; ev.sum += el; ev.min = Math.min(ev.min, el); ev.max = Math.max(ev.max, el);
     // smoothness inside a shot (cuts excluded)
-    const cutNow = s.cam.bc.tele.cuts !== c.lastCuts; c.lastCuts = s.cam.bc.tele.cuts;
+    const cutKey = s.cam.bc.tele.cuts * 1000 + s.cam.bc.tele.fixes; const cutNow = cutKey !== c.lastCuts; c.lastCuts = cutKey;
     const vel = c.prevPos ? [(P.x - c.prevPos[0]) / dt, (P.y - c.prevPos[1]) / dt, (P.z - c.prevPos[2]) / dt] : null;
     const base = shot === 'impact' ? c.lastBase : shot; const baseSame = base === c.lastBase; c.lastBase = base;
     if (vel && c.prevVel && !cutNow && !c.prevCut && baseSame) {
@@ -177,7 +177,7 @@ await page.evaluate((hud) => {
       if (ac < 1500) { c.accMax = Math.max(c.accMax, ac); c.accSum += ac; c.accN++; }
       c.velMax = Math.max(c.velMax, Math.hypot(vel[0], vel[1], vel[2]));
     }
-    c.prevPos = [P.x, P.y, P.z]; c.prevVel = vel; c.prevCut = cutNow;
+    c.prevPos = [P.x, P.y, P.z]; c.prevVel = vel; c.prevCut = cutNow || !baseSame;
     c.minRoll = Math.max(c.minRoll, Math.abs(right.y));
     c.shots[shot] = (c.shots[shot] || 0) + 1;
     c.n++;
@@ -232,7 +232,7 @@ console.log(JSON.stringify({
   frame: { headInHud: res.fr.headInHud, feetLow: res.fr.feetLow, xOut: res.fr.xOut, any: res.fr.any, maxHeadNdc: +res.fr.headTop.toFixed(3), hudByShot: sumBy(res.frByShot, 'headInHud') },
   shots: res.shots, elev: res.elev, cuts: lens.length, shortCuts, lenMin: Math.min(...lens), lenAvg: +(lens.reduce((a, b) => a + b, 0) / Math.max(1, lens.length)).toFixed(2), cutsPerMin: +((lens.length * 60) / secs).toFixed(1),
   minD: res.minDistToBot, maxR: res.maxCamRadius, camY: res.camY, fov: res.fov, accMax: res.accMax, accAvg: res.accAvg, velMax: res.velMax,
-  tele: { frames: res.tele.frames, msAvg: +(res.tele.ms / Math.max(1, res.tele.frames)).toFixed(3), msMax: +res.tele.msMax.toFixed(2), blocked: res.tele.blocked, why: res.tele.why, fixes: res.tele.fixes, noPlace: res.tele.noPlace, impacts: res.tele.impacts, cuts: res.tele.cuts },
+  tele: { cutWhy: res.tele.cutWhy, frames: res.tele.frames, msAvg: +(res.tele.ms / Math.max(1, res.tele.frames)).toFixed(3), msMax: +res.tele.msMax.toFixed(2), blocked: res.tele.blocked, why: res.tele.why, fixes: res.tele.fixes, noPlace: res.tele.noPlace, impacts: res.tele.impacts, cuts: res.tele.cuts },
   phase: res.phase, round: res.round, time: res.time, logs: res.logs,
 }));
 await browser.close();

@@ -1025,7 +1025,7 @@ export class FightScene implements GameScene {
     this.cam.addTrauma(0.6);
     this.cam.hitPunch(1.2, 0);
     this.cam.kick(vx, vz, 1.3, vy);
-    this.requestHitStop(110);
+    this.requestHitStop(90);
     this.slowmo(0.28, 0.75);
     this.excite = 1.2;
     sfx('sfx:detach', { part, fighter: d.idx, force });
