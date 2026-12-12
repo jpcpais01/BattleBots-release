@@ -240,6 +240,24 @@ export function buildArenaGeometry(theme: ArenaTheme): ArenaGeometry {
     gg.box([len * 0.97, 0.05, 0.03], { p: [0, A.apronY + 0.38, -0.175], m: E, v: 6 }, 0.1);
     gg.box([len * 0.97, 0.022, 0.03], { p: [0, A.apronY + 0.96, -0.175], m: E, v: 6 }, 0.1);
   });
+  if (theme.id === 'sandstorm') {
+    // Sandstorm identity that survives the low tier (no props there): a crenellated sandstone parapet along the media barrier and a row of
+    // glowing turquoise zellige diamonds on its face
+    eachEdge(g, A.barrierA, (gg, len) => {
+      const n = Math.floor(len / 0.55);
+      for (let i = 0; i < n; i++) {
+        const x = -len / 2 + (len * (i + 0.5)) / n;
+        gg.cbox([len / n * 0.56, 0.17, 0.3], 0.02, { p: [x, A.apronY + 1.17, 0.0], m: S, v: Var.C });
+      }
+    });
+    eachEdge(led, A.barrierA, (gg, len) => {
+      const n = Math.floor(len / 0.34);
+      for (let i = 0; i < n; i++) {
+        const x = -len / 2 + (len * (i + 0.5)) / n;
+        gg.box([0.085, 0.085, 0.02], { p: [x, A.apronY + 0.78, -0.176], r: [0, 0, Math.PI / 4], m: E, v: 6 }, 0.1);
+      }
+    });
+  }
   eachVertex(g, A.barrierA, (gg) => gg.cyl(0.2, 0.22, 1.2, 8, 0.02, { p: [0, A.apronY + 0.6, 0], m: S, v: Var.B, facet: true }));
   ribbonRing(A.barrierA - 0.186, A.apronY + 0.62, 0.34, -0.4, 0.7, 3);
 
