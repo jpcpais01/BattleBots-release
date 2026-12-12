@@ -32,14 +32,20 @@ add({
 // Heavy-hit reactions (force >= 0.85 or a crit): the torso whips around against the planted hips, the knees buckle, the arms flare and the
 // body gives a step back. A = twist one way, B = the other (chosen from which of the attacker's hands landed).
 for (const [id, sg] of [['hitHeavyA', 1], ['hitHeavyB', -1]] as const) {
-  // the arms are thrown out and back (hands >= 0.4 arm lengths from the shoulders, so the elbow never folds shut and the IK stays stable)
-  const arms = (wide: number, up: number, fwd: number): SparsePose => ({ ax0: wide, ay0: up, az0: fwd, aex0: 0.9, aey0: -0.5, ax1: wide - 0.06, ay1: up - 0.04, az1: fwd + 0.04, aex1: 0.9, aey1: -0.5 });
+  // the guard is knocked loose, not thrown open: both hands drop and open off the face, then the arm on the outside of the twist swings out
+  // and trails with the torso while the other stays half up across the body (asymmetric, like a real fighter rocked by a shot), then both
+  // climb back to the guard. Hands stay >= 0.4 arm lengths from the shoulders so the elbows never fold shut.
+  const o0 = sg > 0 ? 0 : 1;
+  const arm = (i: number, x: number, y: number, z: number, ex = 0.8, ey = -0.6): SparsePose => ({ [`ax${i}`]: x, [`ay${i}`]: y, [`az${i}`]: z, [`aex${i}`]: ex, [`aey${i}`]: ey });
+  const loose = { ...arm(0, 0.4, 0.0, 0.42), ...arm(1, 0.34, -0.02, 0.4) };
+  const swing = { ...arm(o0, 0.66, -0.24, 0.06, 0.9, -0.5), ...arm(1 - o0, 0.3, -0.06, 0.4, 0.7, -0.7) };
+  const back = { ...arm(o0, 0.5, -0.12, 0.26), ...arm(1 - o0, 0.32, 0.02, 0.38) };
   add({
     id, kind: 'react', blendIn: 0.05, turnMul: 0.35,
     segs: [
-      sp(REC, 0.1, { ...arms(0.82, 0.04, 0.12), pDrop: 0.2, pYaw: -0.22 + 0.3 * sg, sYaw: -0.2 + 0.5 * sg, cYaw: 0.2 * sg, sPitch: -0.12, sRoll: 0.1 * sg, nPitch: -0.2, look: 0.6 }),
-      sp(REC, 0.14, { ...arms(1.0, -0.26, -0.3), pDrop: 0.25, pYaw: -0.22 + 0.48 * sg, sYaw: -0.2 + 0.7 * sg, cYaw: 0.32 * sg, sPitch: 0.12, sRoll: -0.16 * sg, nPitch: 0.1, nYaw: -0.25 * sg, look: 0.45 }),
-      sp(REC, 0.15, { ...arms(0.86, -0.2, -0.06), pDrop: 0.17, pYaw: -0.22 + 0.2 * sg, sYaw: -0.2 + 0.32 * sg, cYaw: 0.12 * sg, sPitch: 0.18, sRoll: 0.06 * sg, nPitch: 0.12, look: 0.7 }),
+      sp(REC, 0.1, { ...loose, pDrop: 0.2, pYaw: -0.22 + 0.3 * sg, sYaw: -0.2 + 0.5 * sg, cYaw: 0.2 * sg, sPitch: -0.12, sRoll: 0.1 * sg, nPitch: -0.2, look: 0.6 }),
+      sp(REC, 0.14, { ...swing, pDrop: 0.25, pYaw: -0.22 + 0.48 * sg, sYaw: -0.2 + 0.7 * sg, cYaw: 0.32 * sg, sPitch: 0.12, sRoll: -0.16 * sg, nPitch: 0.1, nYaw: -0.25 * sg, look: 0.45 }),
+      sp(REC, 0.15, { ...back, pDrop: 0.17, pYaw: -0.22 + 0.2 * sg, sYaw: -0.2 + 0.32 * sg, cYaw: 0.12 * sg, sPitch: 0.18, sRoll: 0.06 * sg, nPitch: 0.12, look: 0.7 }),
       sp(REC, 0.18, { pDrop: 0.1, sYaw: -0.22, sPitch: 0.14 }),
       sp(REC, 0.14),
     ],
@@ -50,8 +56,8 @@ for (const [id, sg] of [['hitHeavyA', 1], ['hitHeavyB', -1]] as const) {
 add({
   id: 'stagger', kind: 'react', blendIn: 0.05, noTurn: false, turnMul: 0.3,
   segs: [
-    seg(REC, 0.16, E.out2, { ax0: 0.74, ay0: 0.1, az0: 0.14, aex0: 0.9, ax1: 0.8, ay1: 0.14, az1: 0.04, aex1: 0.9, pDrop: 0.14, sPitch: -0.14, nPitch: -0.12, pYaw: -0.1, sYaw: -0.1, sRoll: 0.15, look: 0.8 }),
-    seg(REC, 0.34, E.io2, { ax0: 0.66, ay0: -0.1, az0: 0.1, aex0: 0.9, ax1: 0.7, ay1: -0.06, az1: 0.0, aex1: 0.9, pDrop: 0.1, sPitch: 0.02, sRoll: -0.12, pYaw: -0.3, nPitch: 0.15, look: 0.9 }),
+    seg(REC, 0.16, E.out2, { ax0: 0.58, ay0: 0.02, az0: 0.24, aex0: 0.9, ax1: 0.5, ay1: 0.06, az1: 0.2, aex1: 0.9, pDrop: 0.14, sPitch: -0.14, nPitch: -0.12, pYaw: -0.1, sYaw: -0.1, sRoll: 0.15, look: 0.8 }),
+    seg(REC, 0.34, E.io2, { ax0: 0.5, ay0: -0.14, az0: 0.2, aex0: 0.9, ax1: 0.44, ay1: -0.1, az1: 0.16, aex1: 0.9, pDrop: 0.1, sPitch: 0.02, sRoll: -0.12, pYaw: -0.3, nPitch: 0.15, look: 0.9 }),
     seg(REC, 0.34, E.io2),
   ],
   root: [{ t0: 0, t1: 0.5, z: -0.45, ease: E.out2 }],
