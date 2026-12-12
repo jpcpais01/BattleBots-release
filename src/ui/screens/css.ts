@@ -253,6 +253,7 @@ i.coin,.ic.coin.fly{flex:0 0 auto}
 /* ---------- versus: tale of the tape ---------- */
 .vs{justify-content:space-between}
 .scr.vs::before{background:radial-gradient(ellipse 70% 75% at 50% 52%,transparent 45%,rgba(3,5,9,.5) 100%),linear-gradient(180deg,rgba(3,5,9,.6) 0,transparent 26%),linear-gradient(0deg,rgba(3,5,9,.62) 0,transparent 38%)}
+.scr.vs::after{background:linear-gradient(112deg,rgba(255,176,32,.2) 0,rgba(255,176,32,.05) 24%,transparent 38%),linear-gradient(292deg,rgba(59,214,255,.18) 0,rgba(59,214,255,.04) 24%,transparent 38%),var(--hatch);opacity:1}
 .vs-head{flex:0 0 auto}
 .vs-back-pad{width:var(--tap);flex:0 0 auto}
 .vs-cup{display:flex;flex-direction:column;align-items:center;gap:calc(var(--u)*1.4);text-align:center}
@@ -399,7 +400,7 @@ i.coin,.ic.coin.fly{flex:0 0 auto}
 .btn.resetbtn{color:var(--bad)}
 .pause{z-index:40;display:flex;background:rgba(3,5,9,.66)}
 .pause-box{display:flex;align-items:center;justify-content:center;width:100%;height:100%}
-.pause-panel{width:min(92vw,calc(var(--u)*118));display:flex;flex-direction:column;gap:calc(var(--u)*3);padding:calc(var(--u)*4) calc(var(--u)*5)}
+.pause-panel{background:var(--hatch),linear-gradient(165deg,#1f2736,#0b0e15)!important;width:min(92vw,calc(var(--u)*118));display:flex;flex-direction:column;gap:calc(var(--u)*3);padding:calc(var(--u)*4) calc(var(--u)*5)}
 .pause-head{display:flex;align-items:center;justify-content:space-between;gap:calc(var(--u)*4)}
 .pause-title{display:flex;flex-direction:column;gap:calc(var(--u)*1)}
 .pause-title b{font-size:var(--t-2xl);line-height:.9}

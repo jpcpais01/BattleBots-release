@@ -187,7 +187,10 @@ html.fx .panel.glass{background:var(--hatch),linear-gradient(165deg,rgba(30,38,5
 @keyframes pop{from{opacity:0;transform:scale(.97) translateY(4px)}}
 
 /* ---------- screen transition: a short, soft dark fade (no bars, no flash) ---------- */
-.wipe{position:absolute;inset:0;pointer-events:none;z-index:100;visibility:hidden;background:#06080c;opacity:0}
+.wipe{position:absolute;inset:0;pointer-events:none;z-index:100;visibility:hidden;overflow:hidden}
 .wipe.on{visibility:visible;pointer-events:auto}
+.wipe .wp{position:absolute;top:-2%;bottom:-2%;left:-14%;width:128%;transform:translateX(-112%) skewX(-12deg);background:var(--hatch),linear-gradient(90deg,#05070b,#0b0f17 70%,#121826)}
+.wipe .wp::before{content:"";position:absolute;right:0;top:0;bottom:0;width:3.4%;background:linear-gradient(180deg,#ffd46a,#ff8f10)}
+.wipe .wp::after{content:"";position:absolute;right:4.6%;top:0;bottom:0;width:.9%;background:rgba(255,255,255,.55)}
 .fps{position:absolute;right:calc(var(--safe-r) + 6px);bottom:calc(var(--safe-b) + 4px);font:600 11px var(--f-num);color:#9fffc7;background:rgba(0,0,0,.55);padding:2px 6px;pointer-events:none;z-index:90}
 `;
