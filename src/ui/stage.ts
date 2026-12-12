@@ -106,6 +106,27 @@ export class Stage {
     }
   }
 
+  /**
+   * Fight-night poster framing for the pre-fight VS screen: a low, close camera that looks up at the two bots facing each
+   * other, so they tower over the tale-of-the-tape panels. Snaps (the screen fades in over it).
+   */
+  frameVersus(): void {
+    const g = this.garage;
+    if (!g) return;
+    const r = g.rig;
+    const H = Math.max(g.bot.height, 2.3);
+    const wide = this.gl.size.width / Math.max(1, this.gl.size.height) > 1.9;
+    r.autoSpin = 0;
+    g.spinBase = 0;
+    g.viewShiftTarget = g.viewShift = 0;
+    r.pitchTarget = r.pitch = -0.1;
+    r.yawTarget = r.yaw = 0;
+    r.focusTarget.set(0, H * 0.5, 0);
+    r.focus.copy(r.focusTarget);
+    r.distTarget = H * (wide ? 1.12 : 1.25) + 2.9;
+    r.distance = r.distTarget * 1.06;
+  }
+
   /** zoom the garage camera towards a slot */
   focusSlot(slot: Slot | null): void {
     this.garage?.focusSlot(slot);
