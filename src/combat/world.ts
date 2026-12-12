@@ -331,6 +331,18 @@ export class World {
       const d = hyp2(dx, dz) || 1e-4;
       const locked = a.state === 'clinch' && b.state === 'clinch';
       const min = locked ? (a.chestR() + b.chestR()) * 0.98 : a.radius + b.radius;
+      // personal space between exchanges: two bots that are only standing / walking ease apart to a guard's length (a lunge or a clinch
+      // entry is a move and may close in)
+      if (!locked && a.state === 'idle' && b.state === 'idle') {
+        const ps = min + 0.22;
+        if (d < ps && d >= min) {
+          const step = Math.min(ps - d, 0.6 / 60);
+          a.x -= (dx / d) * step * 0.5;
+          a.z -= (dz / d) * step * 0.5;
+          b.x += (dx / d) * step * 0.5;
+          b.z += (dz / d) * step * 0.5;
+        }
+      }
       if (d < min) {
         const over = min - d;
         const nx = dx / d;
