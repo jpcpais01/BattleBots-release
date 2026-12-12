@@ -566,7 +566,7 @@ export class SpecialFx {
    * the Tesla discharge: `n` separate jagged arcs from the fist to different points of the target's body (chest, head, hips, hands), each a
    * 7-segment polyline with a cyan fringe and a blue-violet core. Wide enough (about 0.2 m) to read at broadcast distance on a phone.
    */
-  private teslaArcs(f: Fighter, from: Vector3, n: number, w = 0.2): void {
+  private teslaArcs(f: Fighter, from: Vector3, n: number, w = 0.3): void {
     const J = f.opp.bot.joints;
     const pts = [J.chest, J.head, J.pelvis, J.hand.L, J.hand.R, J.chest];
     const far = Math.hypot(f.opp.x - f.x, f.opp.z - f.z);
@@ -626,7 +626,7 @@ export class SpecialFx {
         const vz = (sz / L) * 0.03;
         const life = 0.1;
         // cyan fringe (wide, soft) under a blue-violet body; no white core, so the arc stays a readable coloured line
-        this.P.emit(mx, my, mz, vx, vy, vz, life, w * 3.4, w * 2.6, r * 0.4, g * 0.85, b * 0.6, 0.55, r * 0.2, g * 0.5, b * 0.4, 0, 0, 2, 0, (L * 1.3) / (w * 3.4 * 0.35), TILE.streak, 1);
+        this.P.emit(mx, my, mz, vx, vy, vz, life, w * 3.4, w * 2.6, r * 0.45, g * 0.95, b * 0.7, 0.8, r * 0.2, g * 0.5, b * 0.4, 0, 0, 2, 0, (L * 1.3) / (w * 3.4 * 0.35), TILE.streak, 1);
         this.P.emit(mx, my, mz, vx, vy, vz, life, w * 1.5, w * 1.1, 1.1, 0.75, 2.2, 1, 0.5, 0.4, 1.4, 0, 0, 2, 0, (L * 1.25) / (w * 1.5 * 0.35), TILE.streak, 1);
       }
       px = x;
@@ -1134,7 +1134,7 @@ export class SpecialFx {
         // the discharge: while the fist is out, 3-5 arcs re-roll to the target at ~22 Hz so the lightning crackles and reads on every frame
         if (t > cm.actStart - 0.06 && t < cm.actEnd + 0.12 && this.P.time >= this.arcNext[f.idx] && this.sock(f, `fist.${this.fistSide(f)}.strike`, _a)) {
           this.arcNext[f.idx] = this.P.time + 0.045;
-          this.teslaArcs(f, _a, this.n(4), 0.17);
+          this.teslaArcs(f, _a, this.n(4), 0.26);
         }
         break;
       }
