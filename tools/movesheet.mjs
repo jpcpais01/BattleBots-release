@@ -30,7 +30,7 @@ page.on('pageerror', (e) => errors.push(e.message + '\n' + (e.stack ?? '')));
 await page.goto(`${BASE}?scene=fight&seed=2&quality=low&difficulty=1&${query}`);
 await page.waitForFunction(() => window.__bb && window.__bb.ready, null, { timeout: 90000 });
 await page.evaluate(() => window.__bb.setTimeScale(0));
-await page.evaluate(() => { __bb.skipTo('fight'); const s = __bb.scene(); s.ai[1].paused = true; s.ai[0] && (s.ai[0].paused = true); s.hud.setPhaseVisible(false); s.controls.setVisible(false); });
+await page.evaluate(() => { __bb.skipTo('fight'); const s = __bb.scene(); s.ai[1].paused = true; s.ai[0] && (s.ai[0].paused = true); s.hud.setPhaseVisible(false); });
 if (PREJS) await page.evaluate(PREJS);
 await page.evaluate((n) => __bb.step(n), 40);
 const key = { jab: 'pressJab', heavy: 'pressHeavy', kick: 'pressKick', special: 'pressSpecial', dodge: 'pressDodge' }[BTN];

@@ -652,7 +652,7 @@ export class FightScene implements GameScene {
     this.world.time = 0;
     this.director.startRound(this.world.round);
     this.comm.cooldown0();
-    this.comm.say(this.world.round <= 1 ? 'openFirst' : 'openLater', this.world.round % 2, { r: this.world.round });
+    this.comm.say(this.world.round <= 1 ? 'openFirst' : 'openLater', 0, { r: this.world.round });
     this.cam.bc.begin();
     this.hud.setRound(this.world.round);
   }

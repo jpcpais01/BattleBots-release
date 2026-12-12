@@ -13,7 +13,7 @@ const raw = await mem(); out.push('cold start (home) ' + fmt(raw));
 // the real match lifecycle: startMatch adopts the scene, plays it, restores the menu scene and disposes the match
 const OPP = ['talon', 'aegis', 'zephyr', 'scrapyard', 'volta', 'kodiak', 'talon', 'aegis'];
 const play = async (m) => {
-  await page.evaluate((m) => { window.__mp = __bb.quickMatch('kodiak', ['talon', 'aegis', 'zephyr', 'scrapyard', 'volta', 'kodiak', 'talon', 'aegis'][m % 8], { seed: String(m), autoplay: true, theme: ['rustbelt', 'neon'][m % 2] }); }, m);
+  await page.evaluate((m) => { window.__mp = __bb.quickMatch({ a: 'kodiak', b: ['talon', 'aegis', 'zephyr', 'scrapyard', 'volta', 'kodiak', 'talon', 'aegis'][m % 8], seed: String(m), theme: ['rustbelt', 'neon'][m % 2] }); }, m);
   await page.waitForFunction(() => __bb.getState().scene === 'fight', null, { timeout: 60000 });
   await page.evaluate(() => { __bb.skipTo('fight'); __bb.skipTo('stretcher'); __bb.setTimeScale(14); });
   await page.evaluate(() => window.__mp);

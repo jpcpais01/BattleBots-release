@@ -164,7 +164,7 @@ export class World {
   private rollGetUp(f: Fighter): void {
     const hp = f.hpPct();
     const prior = Math.max(0, f.knockdowns - 1);
-    const stay = f.lieDir > 0 ? clamp((0.42 - hp) * 2.6 + prior * 0.14 - 0.08, 0, 0.8) : 0;
+    const stay = f.lieDir > 0 ? clamp((0.5 - hp) * 2.4 + prior * 0.15 - 0.1, 0, 0.8) : 0;
     f.countShown = 0;
     if (stay > 0 && this.rng.chance(stay)) f.getUpAt = Infinity;
     else {

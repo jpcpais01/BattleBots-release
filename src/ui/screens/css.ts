@@ -221,7 +221,7 @@ i.coin::after{content:"";position:absolute;inset:26%;border-radius:50%;border:2p
 .vs-stats.r .track{transform:skewX(20deg)}
 .vs-actions{display:flex;flex-direction:column;align-items:center;gap:calc(var(--u)*.6);flex:0 0 auto}
 .vs-actions .big{min-width:calc(var(--u)*22)}
-.vs-style{display:flex;flex-direction:column;align-items:center;gap:calc(var(--u)*.35);width:min(100%,calc(var(--u)*40))}
+.vs-style{display:flex;flex-direction:column;align-items:center;gap:calc(var(--u)*.35);width:min(100%,calc(var(--u)*40));background:rgba(8,12,20,.66);padding:calc(var(--u)*.55) calc(var(--u)*.7) calc(var(--u)*.45);clip-path:polygon(0 6px,6px 0,100% 0,100% calc(100% - 6px),calc(100% - 6px) 100%,0 100%)}
 .vs-style small{font-size:var(--fs-xs);letter-spacing:.34em;color:var(--dim);font-weight:700}
 .vs-chips{display:grid;grid-template-columns:repeat(3,1fr);gap:calc(var(--u)*.4);width:100%}
 .vs-chip{appearance:none;border:0;cursor:pointer;color:var(--tx);font:700 var(--fs-xs)/1 var(--ui,inherit);letter-spacing:.1em;padding:calc(var(--u)*.7) calc(var(--u)*.5);background:rgba(16,22,34,.78);

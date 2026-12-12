@@ -14,7 +14,7 @@ const CAM = opt('cam', '0,1.35,4.0,0,1.15,0'), CROP = opt('crop', '170,40,620,48
 const out = join(root, 'tools', 'shots'); mkdirSync(out, { recursive: true });
 const { browser, page, logs } = await open(`scene=fight&seed=2&quality=${Q}&difficulty=1&a=${A}&b=${B}`, W, H);
 await ready(page);
-await page.evaluate(() => { __bb.setTimeScale(0); __bb.skipTo('fight'); __bb.freeze(true); const s = __bb.scene(); s.gl.post.pulseChroma = () => {}; s.ai[1].paused = true; if (s.ai[0]) s.ai[0].paused = true; s.hud.setPhaseVisible(false); s.controls.setVisible(false); });
+await page.evaluate(() => { __bb.setTimeScale(0); __bb.skipTo('fight'); __bb.freeze(true); const s = __bb.scene(); s.gl.post.pulseChroma = () => {}; s.ai[1].paused = true; if (s.ai[0]) s.ai[0].paused = true; s.hud.setPhaseVisible(false); });
 await page.evaluate((cam) => { const s = __bb.scene(); if (cam === 'game') return; const c = cam.split(',').map(Number); s.cam.update = () => { s.camera.position.set(c[0], c[1], c[2]); s.camera.lookAt(c[3], c[4], c[5]); s.camera.fov = 40; s.camera.updateProjectionMatrix(); }; }, CAM);
 for (const mv of MOVESL.split(',')) {
   await page.evaluate(([mv, dist, pre]) => {

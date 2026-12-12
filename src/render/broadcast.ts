@@ -83,6 +83,10 @@ export interface BcTelemetry {
   lineCrosses: number;
   /** length (s) of each finished shot except impacts and replay */
   lengths: number[];
+  /** over all live shots of the match (lengths keeps a window only) */
+  lenMin: number;
+  lenSum: number;
+  lenN: number;
   shortCuts: number;
   history: string[];
   closeCuts: number;
@@ -105,7 +109,7 @@ export class Broadcast {
   private seed: number;
   private otsWho = 0;
   private heroWho = 0;
-  readonly tele: BcTelemetry = { cuts: 0, impacts: 0, lineCrosses: 0, lengths: [], shortCuts: 0, history: [], closeCuts: 0 };
+  readonly tele: BcTelemetry = { cuts: 0, impacts: 0, lineCrosses: 0, lengths: [], lenMin: 99, lenSum: 0, lenN: 0, shortCuts: 0, history: [], closeCuts: 0 };
   // replay camera
   private replay: { on: boolean; t: number; style: number; focus: Vector3; dx: number; dz: number; dur: number } = { on: false, t: 0, style: 0, focus: new Vector3(), dx: 1, dz: 0, dur: 3 };
   private rng: Rng;
@@ -132,8 +136,12 @@ export class Broadcast {
 
   // ---- events ---------------------------------------------------------------------------------------------------
 
+  /** tools: hold one shot type (no cuts, no punch-ins) */
+  pin: ShotId | '' = '';
+
   /** a hit landed at (x, y, z): big ones get an impact punch-in */
   hit(x: number, y: number, z: number, force: number, crit: boolean, knockdown: boolean, detach: boolean): void {
+    if (this.pin) return;
     if (this.replay.on) return;
     const big = detach || knockdown || crit || force >= 0.9;
     if (!big) return;
@@ -178,6 +186,9 @@ export class Broadcast {
   private enter(s: ShotId, forced = false): void {
     if (this.shot !== 'impact' && this.shot !== 'replay' && this.shot !== 'knock' && this.shotT > 0.05) {
       this.tele.lengths.push(+this.shotT.toFixed(2));
+      if (!forced) this.tele.lenMin = Math.min(this.tele.lenMin, this.shotT);
+      this.tele.lenSum += this.shotT;
+      this.tele.lenN++;
       if (this.shotT < 1.5 - 0.05 && !forced) this.tele.shortCuts++;
     }
     if (this.shot !== s) {
@@ -277,6 +288,8 @@ export class Broadcast {
         this.enter('master', true);
         this.shotLen = 2.2;
       }
+    } else if (this.pin) {
+      if (this.shot !== this.pin) this.enter(this.pin, true);
     } else {
       const minLen = Math.max(1.5, this.shotLen);
       // a phase change may end a shot early, but never below the 1.5 s floor

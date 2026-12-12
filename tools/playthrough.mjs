@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Full-flow test through the real UI: title -> home -> map -> cup -> VS -> fight (autoplay) -> results -> next fight.
+// Full-flow test through the real UI: title -> home -> map -> cup -> VS -> fight (spectator) -> results -> next fight.
 //   node tools/playthrough.mjs [WxH] [fights]
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
@@ -39,9 +39,8 @@ for (let f = 0; f < FIGHTS; f++) {
   if (f === 0) await click('.btn', 'FIGHT');
   await waitScreen('vs'); await shot(`05_vs_${f}`);
   await click('.btn', 'FIGHT');
-  // match: autoplay the player, then force the end so the test does not take minutes in software GL
+  // match: the fight plays itself (AI vs AI), then force the end so the test does not take minutes in software GL
   await page.waitForFunction(() => window.__bb.scene()?.id === 'fight', null, { timeout: 120000 });
-  await page.evaluate(() => window.__bb.setAutoPlay(true));
   await sleep(1500);
   await page.evaluate(() => window.__bb.skipTo('fight'));
   await sleep(2500);

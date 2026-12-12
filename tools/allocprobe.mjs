@@ -4,7 +4,7 @@
 import { open, ready } from './lib.mjs';
 const args = process.argv.slice(2);
 const N = +(args.find((a) => /^\d+$/.test(a)) ?? 400);
-const { browser, page, logs } = await open('scene=fight&seed=4&quality=low&difficulty=3&a=kodiak&b=zephyr&autoplay=1', 480, 270);
+const { browser, page, logs } = await open('scene=fight&seed=4&quality=low&difficulty=3&a=kodiak&b=zephyr', 480, 270);
 await ready(page);
 await page.evaluate(() => { __bb.setTimeScale(0); __bb.skipTo('fight'); __bb.step(6000); __bb.freeze?.(true); const g = __bb.scene().gl; const r = g.render; g.render = () => {}; for (let i = 0; i < 300; i++) __bb.step(1); g.render = r; for (let i = 0; i < 60; i++) __bb.step(1); });
 const PRE = args.find((a) => a.startsWith('--pre='))?.slice(6);

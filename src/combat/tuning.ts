@@ -3,14 +3,14 @@ export const TUNE = {
   /** global damage multiplier on top of move damage x fighter power */
   dmgScale: 1.25,
   /** heads are protected by the helmet: more HP, less damage */
-  headHpMul: 2.0,
+  headHpMul: 2.3,
   headDmgMul: 0.85,
   /** the reactor housing is the biggest target on the bot: more HP keeps REACTOR OVERLOAD from being the default ending */
   chestHpMul: 1.7,
   /** legs are slimmer than the torso: kicks to the shins hurt more (makes leg KOs reachable) */
   legDmgMul: 1.45,
   /** neck bolts hold: scales the detach chance of the head */
-  headDetachMul: 0.35,
+  headDetachMul: 0.3,
   /** qualifying hits (part >= 70% damaged, forceful) a part must take before a detach roll is allowed */
   headQualHits: 2,
   limbQualHits: 2,

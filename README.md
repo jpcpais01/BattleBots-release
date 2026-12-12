@@ -18,14 +18,16 @@ The game saves to `localStorage` (Capacitor Preferences on Android). `?reset=1` 
 
 ## Controls
 
-- Touch: left thumb is the joystick, right side has JAB, HEAVY, KICK, SPECIAL, DODGE and BLOCK buttons.
-- Keyboard: `WASD` or arrows move, `J` jab, `K` heavy, `L` kick, `U` special, `Space` block, `Shift` dodge, `Esc` or `P` pauses.
-- Gamepad is supported.
+Fights are spectator matches: you build the bot, then your bot and the opponent fight on their own (AI against AI), shown like a televised prize fight. There are no fight controls for the player.
+
+- Before the fight, the VS screen has a **Fighting Style** picker (Balanced, Aggressor, Counter-puncher, Out-boxer, Brawler, Limb Hunter). It is saved per player and steers how your bot fights; every cup opponent has a style of its own.
+- During the fight: **1x / 2x** speed, **SKIP** (fast-forwards to the result), and **Pause** (`P` or `Esc`). Keyboard shortcuts: `F` cycles speed, `S` skips.
+- A fight is 3 rounds of 60 s with a 5 s corner break (stat card plus a replay of the round's best moment). A KO ends it at once, otherwise the judges decide on damage.
 
 ## Dev tools
 
 URL params: `?scene=garage|fight|...` jumps into a dev scene, `?screen=<id>` opens a UI screen, `?quality=low|med|high`, `?dpr=0.6`, `?dynres=0`.
-In the console, `window.__bb` exposes `goto(screen)`, `save.reset()`, `save.grantCredits(n)`, `save.grantAll()`, `save.unlockAll()`, `setAutoPlay(true)`, `skipTo('victory')` and more.
+In the console, `window.__bb` exposes `goto(screen)`, `save.reset()`, `save.grantCredits(n)`, `save.grantAll()`, `save.unlockAll()`, `quickMatch({ a, b, styleA, styleB, difficulty, seed })`, `getState()`, `skipTo('victory')`, `setTimeScale(n)`, `step(n)`, `freeze(true)` and more. A fight can be opened directly with `?scene=fight&a=kodiak&b=zephyr&styleA=brawler&styleB=outboxer&seed=7`.
 Playwright helpers live in `tools/` (`uishots.mjs`, `playthrough.mjs`, `interact.mjs`); screenshots go to the gitignored `tools/shots/`.
 
 ## Android APK
