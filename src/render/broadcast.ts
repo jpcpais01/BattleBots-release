@@ -375,7 +375,8 @@ export class Broadcast {
         // solve |M + d * t| = R for t > 0
         const bq = mx * dx + mz * dz;
         const cq = mx * mx + mz * mz - R * R;
-        const t = -bq + Math.sqrt(Math.max(0, bq * bq - cq));
+        // never from across the whole ring: past ~6 m the bots shrink to dots, so the camera steps in over the ropes instead
+        const t = Math.min(6.2, -bq + Math.sqrt(Math.max(0, bq * bq - cq)));
         y = MIN_OUT_Y;
         lookY = 1.05;
         fovMin = 22;
