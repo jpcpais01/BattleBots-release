@@ -127,21 +127,23 @@ export function buildEnvironment(renderer: WebGLRenderer, cfg: EnvConfig, size =
   return tex;
 }
 
-/** Dark moody arena: warm overhead truss, cool rim panels, LED ring glow. */
+/**
+ * Dark venue seen from the ring: a black hall with a bright, neutral-white overhead rig (truss lamps + one big soft box above the ring)
+ * that the bots reflect, two coloured rim panels behind the fighters and a dim LED ring. Nothing warm: themes only tint the rim panels.
+ */
 export function arenaEnvConfig(accentA = 0x2a9dff, accentB = 0xff4a8a): EnvConfig {
   return {
-    gradient: [0x0b1020, 0x1a2236, 0x05060a],
-    gradientScale: [0.55, 0.8, 0.4],
+    gradient: [0x070a12, 0x0d121c, 0x030406],
+    gradientScale: [0.35, 0.5, 0.3],
     lights: [
-      { pos: [-5, 9, 6], size: [9, 6], color: 0xfff0dd, intensity: 5.5 }, // warm key box
-      { pos: [7, 6, -7], size: [8, 4], color: accentA, intensity: 6 }, // cool rim A
-      { pos: [-8, 5, -6], size: [7, 3], color: accentB, intensity: 4.5 }, // rim B
-      { pos: [0, 12, 0], size: [10, 10], color: 0xcfe2ff, intensity: 1.4 }, // soft top fill
-      { pos: [10, 3, 8], size: [5, 5], color: 0xffd8a8, intensity: 1.6 },
-      { pos: [0, 4, -14], size: [18, 5], color: 0x4466aa, intensity: 1.2 }, // far screen glow
+      { pos: [-2, 10, 4], size: [8, 6], color: 0xf2f6ff, intensity: 7 }, // key soft box over the ring
+      { pos: [7, 6, -7], size: [8, 4], color: accentA, intensity: 5 }, // rim A
+      { pos: [-8, 5, -6], size: [7, 3], color: accentB, intensity: 3.6 }, // rim B
+      { pos: [0, 12, 0], size: [12, 12], color: 0xdce8ff, intensity: 1.0 }, // top fill
+      { pos: [0, 4, -14], size: [18, 5], color: 0x40506a, intensity: 0.7 }, // far screen glow
     ],
-    ledRing: { radius: 13, y: 0.9, color: accentA, intensity: 5, segments: 16 },
-    lamps: { n: 8, radius: 6.5, y: 10.5, color: 0xfff3e2, intensity: 14, size: 0.55 },
+    ledRing: { radius: 13, y: 0.9, color: accentA, intensity: 2.4, segments: 16 },
+    lamps: { n: 8, radius: 6.5, y: 10.5, color: 0xf4f7ff, intensity: 16, size: 0.55 },
   };
 }
 
