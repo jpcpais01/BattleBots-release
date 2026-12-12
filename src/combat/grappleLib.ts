@@ -121,9 +121,9 @@ addGrapple({
         [0.22, { ...BRACE, pDrop: 0.12, sPitch: 0.3, nPitch: 0.15 }],
         [0.3, { ...BRACE, pDrop: 0.08, sPitch: 0.5, pPitch: 0.2, pZ: 0.05, nPitch: 0.3 }],
         // lifted off the floor onto the attacker's back, tipped forward
-        [0.22, air(0.78, 0.9, { ...FLAIL, sPitch: 0.2, nPitch: 0.1, pZ: 0 })],
+        [0.22, air(0.9, 0.9, { ...FLAIL, sPitch: 0.2, nPitch: 0.1, pZ: 0 })],
         // the arc: inverted over the hip, legs flying
-        [0.3, air(1.25, 3.0, { ...FLAIL, sPitch: 0.0, nPitch: 0.1 }, 0.25)],
+        [0.3, air(1.45, 3.0, { ...FLAIL, sPitch: 0.0, nPitch: 0.1 }, 0.25)],
         // landing flat on the back
         [0.28, air(-0.04, 4.62, { ...FLAIL, ax0: 0.9, ay0: -0.4, az0: 0, ax1: 0.5, ay1: -0.3, az1: 0.1, sPitch: 0, nPitch: -0.3, pZ: -0.45, sYaw: 0.2 }, 0.1)],
         [0.95, air(-0.1, 4.7, { ax0: 0.95, ay0: -0.4, az0: 0, aex0: 0.4, aey0: -0.6, ax1: 0.12, ay1: -0.38, az1: 0.24, aex1: 0.8, aey1: -0.3, hand0: 1, hand1: 5, pZ: -0.45, sYaw: 0.28, sRoll: -0.1, pRoll: 0.16, nPitch: -0.18, nRoll: 0.35, nYaw: 0.4, aim0: 0, aim1: 0 }, 0.1)],
@@ -131,7 +131,7 @@ addGrapple({
       cues: [{ t: 1.1, type: 'stomp', arg: 2 }],
     };
   },
-  place: [[0, NaN, 0, 0], [0.22, 0.85, 0, 0], [0.4, 0.55, 0.04, 0], [0.74, 0.3, 0.12, 0], [1.04, -0.05, 0.2, 0], [1.32, -0.62, 0.28, 0], [2.2, -0.62, 0.28, 0]],
+  place: [[0, NaN, 0, 0], [0.22, 0.9, 0, 0], [0.4, 0.64, 0.08, 0], [0.74, 0.3, 0.26, 0], [1.04, -0.05, 0.38, 0], [1.32, -0.62, 0.32, 0], [2.2, -0.62, 0.32, 0]],
   root: [[0, 0, 0, 0], [0.3, 0.02, 0, 0], [0.7, 0.14, 0, PI], [1.32, 0.14, 0, PI], [1.8, 0.1, 0, PI * 0.5], [2.2, 0.1, 0, PI * 0.5]],
   atkHolds: [{ hand: 0, a: 'elbow', t0: 0, t1: 0.34 }, { hand: 1, a: 'waist', t0: 0, t1: 0.34 }],
   vicHolds: [{ hand: 0, a: 'shoulder', t0: 0.05, t1: 0.26 }, { hand: 1, a: 'shoulder', t0: 0.05, t1: 0.26 }],
@@ -175,7 +175,9 @@ addGrapple({
     ]),
     cues: [{ t: 1.38, type: 'stomp', arg: 2.4 }],
   }),
-  place: [[0, NaN, 0, 0], [0.24, 0.72, 0, 0], [0.52, 0.55, 0, 0], [0.92, 0.42, 0, PI * 0.5], [1.14, 0.42, 0, PI * 0.5], [1.36, 1.95, 0, 0], [2.45, 1.95, 0, 0]],
+  place: [[0, NaN, 0, 0], [0.24, 0.78, 0, 0], [0.52, 0.64, 0, 0], [0.92, 0.48, 0, PI * 0.5], [1.14, 0.5, 0, PI * 0.5], [1.38, 1.22, 0, 0], [2.45, 1.22, 0, 0]],
+  // the attacker follows the body down: a drive step into the slam, ending bent over it
+  root: [[0, 0, 0, 0], [1.1, 0, 0, 0], [1.4, 0.34, 0, 0], [2.45, 0.34, 0, 0]],
   atkHolds: [{ hand: 0, a: 'waist', t0: 0.1, t1: 1.1 }, { hand: 1, a: 'waist', t0: 0.1, t1: 1.1 }],
   vicHolds: [{ hand: 0, a: 'shoulder', t0: 0.12, t1: 0.5 }, { hand: 1, a: 'shoulder', t0: 0.12, t1: 0.5 }],
   events: [{ t: 1.38, kind: 'slam', dmg: 48, force: 1.15, part: 'chest' }],

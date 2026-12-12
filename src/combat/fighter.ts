@@ -925,10 +925,18 @@ export class Fighter {
     this.lieDir = front ? -1 : 1;
     this.fallSign = front ? 1 : s > 0 ? 1 : -1;
     this.state = 'down';
+    // a falling body does not skate: what the blow left in the knockback goes into the stumble of the fall (the move's own root drive),
+    // only a short scrape is left over
+    const kv = hyp2(this.kbx, this.kbz);
+    if (kv > 2.6) {
+      this.kbx *= 2.6 / kv;
+      this.kbz *= 2.6 / kv;
+    }
     this.runner.start(front ? MOVES.knockFront : MOVES.knockBack, 1);
     this.poise = this.poiseMax * 0.6;
     this.downT = 0;
     this.downLifeT = 0.12;
+    this.triedRise = false;
     this.stirT = 9;
     this.getUpAt = 3;
     this.knockdowns++;
@@ -970,6 +978,7 @@ export class Fighter {
   }
 
   private downLifeT = 0.4;
+  private triedRise = false;
   private stirKind = 0;
   private stirSg = 1;
   private stirAmp = 0;
@@ -1022,6 +1031,7 @@ export class Fighter {
     this.poise = this.poiseMax * 0.6;
     this.downT = 0;
     this.downLifeT = 0.12;
+    this.triedRise = false;
     this.stirT = 9;
     this.getUpAt = 3;
     this.knockdowns++;
@@ -1229,15 +1239,22 @@ export class Fighter {
       rs.kick(RS.chP, Math.sin(this.t * (5.2 + 2 * this.massN)) * 0.35 * dt * 60 * 0.08);
       if (this.downLifeT <= 0) {
         const will = clamp(this.getUpAt < 9 ? 1 - this.downT / Math.max(0.5, this.getUpAt) * 0.3 : 0.35, 0.2, 1);
-        this.downLifeT = (0.2 + this.rng.next() * 0.5) / will;
+        this.downLifeT = (0.1 + this.rng.next() * 0.3) / will;
         const r = this.rng.next();
         const sg = this.rng.sign();
         // a slow stir (0.6-1.1 s, eased in and out) held against the springs, not a twitch: the head lifts to look, the chest curls up,
         // an arm reaches across, the body rolls half onto a shoulder
         this.stirKind = r < 0.35 ? 0 : r < 0.6 ? 1 : r < 0.85 ? 2 : 3;
         this.stirSg = sg;
-        this.stirAmp = will;
+        this.stirAmp = will * 1.25;
         this.stirDur = 0.6 + this.rng.next() * 0.5;
+        // once in the count: a real try to rise (head and chest come well up, the arms brace) that sinks back
+        if (!this.triedRise && this.downT > 1.1) {
+          this.triedRise = true;
+          this.stirKind = 0;
+          this.stirAmp = 1.9 * will + 0.4;
+          this.stirDur = 1.0;
+        }
         this.stirT = 0;
         this.downLifeT += this.stirDur;
       }
