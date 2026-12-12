@@ -968,6 +968,9 @@ export class Animator {
       if (!this.armPresent[i]) continue;
       const k = this.sideOf(i);
       const ao = k === 'L' ? 0 : 1;
+      // the re-solve is a second pass in the same step: it may not add a second full joint step on top of the first (a 2x snap)
+      capStep(J.upperArm[k].quaternion, this.prevQ[JI.upperArm + ao]);
+      capStep(J.forearm[k].quaternion, this.prevQ[JI.forearm + ao]);
       this.currQ[JI.upperArm + ao].copy(J.upperArm[k].quaternion);
       this.currQ[JI.forearm + ao].copy(J.forearm[k].quaternion);
       this.currQ[JI.hand + ao].copy(J.hand[k].quaternion);
