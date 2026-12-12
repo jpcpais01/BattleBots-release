@@ -85,9 +85,9 @@ export function chest(part: PartDef<'chest'>): BuiltPart {
     if (lod() >= 1) for (let k = 0; k < 14; k++) { const a = (k / 14) * Math.PI * 2; g.rivet([Math.sin(a) * w * 0.468, h * y + 0.025, Math.cos(a) * d * 0.5], [Math.sin(a), 0, Math.cos(a)], 0.009); }
   }
   // pressure gauge, valve wheel and steam pipe on the front
-  g.cyl(0.075, 0.075, 0.035, 18, 0.006, { p: [-w * 0.14, h * 0.66, d * 0.49], r: [Math.PI / 2, 0, 0], m: M, v: RUSTY });
-  g.cyl(0.06, 0.06, 0.03, 18, 0, { p: [-w * 0.14, h * 0.66, d * 0.5], r: [Math.PI / 2, 0, 0], m: GL });
-  g.box([0.006, 0.05, 0.006], { p: [-w * 0.14, h * 0.67, d * 0.512], r: [0, 0, 0.8], m: E }, 0.1);
+  g.cyl(0.075, 0.075, 0.035, 18, 0.006, { p: [-w * 0.2, h * 0.48, d * 0.49], r: [Math.PI / 2, 0, 0], m: M, v: RUSTY });
+  g.cyl(0.06, 0.06, 0.03, 18, 0, { p: [-w * 0.2, h * 0.48, d * 0.5], r: [Math.PI / 2, 0, 0], m: GL });
+  g.box([0.006, 0.05, 0.006], { p: [-w * 0.2, h * 0.49, d * 0.512], r: [0, 0, 0.8], m: E }, 0.1);
   g.torus(0.05, 0.008, { p: [w * 0.16, h * 0.55, d * 0.51], radial: 14, tube: 5, m: S, v: RUSTY });
   for (let k = 0; k < 3; k++) g.box([0.1, 0.01, 0.01], { p: [w * 0.16, h * 0.55, d * 0.51], r: [0, 0, k * Math.PI / 3], m: S }, 0.2);
   cable(g, [[w * 0.1, h * 0.3, d * 0.5], [w * 0.28, h * 0.34, d * 0.52], [w * 0.3, h * 0.55, d * 0.52]], 0.018, D, { v: 0 });
@@ -95,7 +95,8 @@ export function chest(part: PartDef<'chest'>): BuiltPart {
   patch(g, [-w * 0.18, h * 0.38, d * 0.5], w * 0.24, h * 0.18, S, 9, [0, 0, 0.1]);
   // hazard bar and stencil
   hazard(g, [w * 0.6, 0.05, 0.012], [0, h * 0.14, d * 0.505], { m: S });
-  label(g, Decal.SCRAP, [0, h * 0.78, d * 0.5], w * 0.5, w * 0.25, [0, 0, 1], 0, P);
+  // curved to follow the drum (osculating radius), sat between the bands and clear of the gauge
+  label(g, Decal.SCRAP, [0, h * 0.72, d * 0.48], w * 0.46, w * 0.23, [0, 0, 1], 0, P, { curve: 0.4 });
   label(g, Decal.CAUTION, [w * 0.2, h * 0.9, d * 0.46], w * 0.2, w * 0.1, [0, 0.3, 1], 0, P);
   g.both((gg, s) => {
     // shoulder yokes: bolted channel iron + big hub
