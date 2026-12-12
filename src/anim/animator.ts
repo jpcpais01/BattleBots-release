@@ -345,7 +345,8 @@ export class Animator {
    * never shorter. Free-body moves (falls) keep their own blend.
    */
   private transitionTime(a: Pose, b: Pose, base: number, freeBody: boolean): number {
-    if (freeBody) return base;
+    // a fall from the middle of a kick: the kicking leg needs a little longer to come down
+    if (freeBody) return a[CHI.fw[0]] > 0.3 || a[CHI.fw[1]] > 0.3 ? base + 0.05 : base;
     let arm = 0;
     let ang = 0;
     for (let i = 0; i < 2; i++) {

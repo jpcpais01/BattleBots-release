@@ -480,6 +480,15 @@ export class World {
     r.lastHitT = r.t;
     r.hitConnected = true;
     this.hitCount++;
+    // recoil of the attacker: landing a punch on a solid body jolts the shoulders and hips back (more when the target is heavy and the strike hard)
+    {
+      const rm = clamp(d.mass / a.mass, 0.6, 1.6);
+      const f = h.force * (0.6 + 0.4 * rm);
+      a.anim.react.kick(RS.chP, -2.0 * f);
+      a.anim.react.kick(RS.spP, -1.0 * f);
+      a.anim.react.kick(RS.pvZ, -0.9 * f);
+      a.anim.react.kick(RS.drop, 0.5 * f);
+    }
 
     // push direction (attacker -> defender, horizontal) + a lift for uppercuts / slams
     let dx = d.x - a.x;

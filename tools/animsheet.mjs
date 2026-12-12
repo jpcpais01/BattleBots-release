@@ -11,22 +11,42 @@ import { open, ready, root } from './lib.mjs';
 const args = process.argv.slice(2);
 const name = args[0];
 const opt = (k, d) => { const i = args.indexOf('--' + k); return i >= 0 ? args[i + 1] : d; };
-const N = +opt('n', 12), EVERY = +opt('every', 3), START = +opt('start', 0), AZ = +opt('az', 90), DIST = +opt('dist', 8.2), FOV = +opt('fov', 22), COLS = +opt('cols', 6);
+const N = +opt('n', 12), EVERY = +opt('every', 3), START0 = +opt('start', 0), AZ = +opt('az', 90), DIST = +opt('dist', 8.2), FOV = +opt('fov', 22), COLS = +opt('cols', 6);
 const CELL = +opt('cell', 360), GAP = +opt('gap', 1.6), A = opt('a', 'kodiak'), B = opt('b', 'zephyr'), PRE = opt('pre', ''), LOOK = +opt('look', 1.3), SHIFT = +opt('shift', 0);
-const C0 = opt('c0', ''), C1 = opt('c1', ''), SA = opt('sa', 'balanced'), SB = opt('sb', 'balanced'), REACT = opt('react', '1'), W = +opt('w', 1200), H = +opt('h', 675), QUALITY = opt('quality', 'low'), ASP = +opt('aspect', 1);
+const C0 = opt('c0', ''), C1 = opt('c1', ''), SA = opt('sa', 'balanced'), SB = opt('sb', 'balanced'), REACT = opt('react', '1'), W = +opt('w', 1200), H = +opt('h', 675), QUALITY = opt('quality', 'low'), ASP = +opt('aspect', 1), CLEAN = opt('clean', '1'), LIVE = opt('live', '0') === '1', HIT = +opt('hit', 0), PREROLL = +opt('preroll', 40), SEED = opt('seed', '2');
+let START = START0;
 const out = join(root, 'tools', 'shots');
 mkdirSync(out, { recursive: true });
-const { browser, page, logs } = await open(`scene=fight&a=${A}&b=${B}&seed=2&quality=${QUALITY}&difficulty=1&styleA=${SA}&styleB=${SB}`, W, H);
+if (LIVE && HIT > 0) {
+  // find the frame of the HIT-th landed hit in a first, tiny pass (the sim is deterministic), then re-run to just before it
+  const p1 = await open(`scene=fight&a=${A}&b=${B}&seed=${SEED}&quality=low&difficulty=1&styleA=${SA}&styleB=${SB}`, 320, 180);
+  await ready(p1.page, 120000);
+  await p1.page.evaluate(() => { __bb.setTimeScale(0); __bb.skipTo('fight'); __bb.step(60); });
+  const F = await p1.page.evaluate((k) => { const s = __bb.scene(); for (let i = 0; i < 20000; i++) { __bb.step(1); if (s.world.hitCount >= k) return i; } return -1; }, HIT);
+  await p1.browser.close();
+  START = Math.max(0, F - PREROLL);
+  console.log('hit', HIT, 'at step', F, '-> start', START);
+}
+const { browser, page, logs } = await open(`scene=fight&a=${A}&b=${B}&seed=${SEED}&quality=${QUALITY}&difficulty=1&styleA=${SA}&styleB=${SB}`, W, H);
 await ready(page, 120000);
 await page.evaluate(() => __bb.setTimeScale(0));
-await page.evaluate(([g, az, dist, fov, look, shift]) => {
+await page.evaluate(([g, az, dist, fov, look, shift, CLEAN, LIVE]) => {
   __bb.skipTo('fight');
   const s = __bb.scene();
-  s.ai[0].paused = true; s.ai[1].paused = true; s.hud.setPhaseVisible(false); s.root.style.visibility = 'hidden';
+  if (!LIVE) { s.ai[0].paused = true; s.ai[1].paused = true; } s.hud.setPhaseVisible(false); s.root.style.visibility = 'hidden';
   s.cam.setMode('free');
+  if (CLEAN === '1') {
+    // plain backdrop for reading poses: crowd, stands, screens and barrier are hidden (ring floor, sky and fighters stay)
+    for (const o of s.scene.children) {
+      if (!o.isMesh || ['contactShadows', 'cables', 'particles', 'trails'].includes(o.name) || !o.geometry) continue;
+      o.geometry.computeBoundingBox();
+      const bb = o.geometry.boundingBox;
+      if (bb.max.x >= 50 || bb.max.y - bb.min.y < 0.5) continue;
+      o.visible = false;
+    }
+  }
   const [a, b] = s.fighters;
-  a.reset(-g / 2, 0, Math.PI / 2); b.reset(g / 2, 0, -Math.PI / 2);
-  s.world.live = true;
+  if (!LIVE) { a.reset(-g / 2, 0, Math.PI / 2); b.reset(g / 2, 0, -Math.PI / 2); s.world.live = true; }
   // free camera: azimuth measured from the -x -> +x fighting line (90 = looking along -z, side-on)
   const r = az * Math.PI / 180;
   const cx = shift, cz = Math.sin(r) * dist, cxx = cx - Math.cos(r) * dist;
@@ -34,7 +54,7 @@ await page.evaluate(([g, az, dist, fov, look, shift]) => {
   s.camera.fov = fov; s.camera.updateProjectionMatrix();
   s.camera.lookAt(cx, look, 0);
   window.__camSpec = { cxx, cz, cx, look, fov };
-}, [GAP, AZ, DIST, FOV, LOOK, SHIFT]);
+}, [GAP, AZ, DIST, FOV, LOOK, SHIFT, CLEAN, LIVE]);
 if (PRE) await page.evaluate(`(() => { const s = __bb.scene(); const f = s.fighters; ${PRE} })()`);
 await page.evaluate(() => __bb.step(60));
 const parse = (str) => str ? str.split(',').map((x) => { const i = x.indexOf(':'); return { t: +x.slice(0, i), m: x.slice(i + 1) }; }) : [];
@@ -51,11 +71,36 @@ const fire = async () => { for (let w = 0; w < 2; w++) for (const c of cmds[w]) 
     else if (k === 'break') { s.world.breakClinch(f); }
   } else f.input.move = m; }, [w, c.m]); };
 let nextShot = START;
-for (step = 0; step <= total + 1; step++) {
+if (LIVE) {
+  // a real fight: no scripted commands, step in bulk and shoot every EVERY steps
+  await page.evaluate((n) => __bb.step(n), START);
+  const placeShot = async (i) => {
+    await page.evaluate(([AZ, DIST]) => { const s = __bb.scene(); const c = window.__camSpec; const [a, b] = s.fighters; const mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2; const ang = Math.atan2(b.z - a.z, b.x - a.x); const r = AZ * Math.PI / 180;
+      const sep = Math.hypot(b.x - a.x, b.z - a.z); const dist = DIST + Math.max(0, sep - 2) * 1.2;
+      const dx = Math.cos(ang), dz = Math.sin(ang), px = -Math.sin(ang), pz = Math.cos(ang);
+      s.camera.position.set(mx + (-dx * Math.cos(r) + px * Math.sin(r)) * dist, c.look + 0.15, mz + (-dz * Math.cos(r) + pz * Math.sin(r)) * dist);
+      s.camera.fov = c.fov; s.camera.updateProjectionMatrix(); s.camera.lookAt(mx, c.look, mz); }, [AZ, DIST]);
+    const f = join(out, `${name}_${String(i).padStart(2, '0')}.png`);
+    await page.evaluate(() => __bb.step(0));
+    await page.screenshot({ path: f });
+    files.push(f);
+  };
+  for (let i = 0; i < N; i++) { await placeShot(i); await page.evaluate((n) => __bb.step(n), EVERY); }
+  nextShot = 1e9;
+}
+for (step = 0; step <= (LIVE ? -1 : total + 1); step++) {
   await fire();
   if (step === nextShot && files.length < N) {
     // keep the camera where it is: the scene's render may re-aim it
-    await page.evaluate(() => { const s = __bb.scene(); const c = window.__camSpec; s.camera.position.set(c.cxx, c.look + 0.15, c.cz); s.camera.fov = c.fov; s.camera.updateProjectionMatrix(); s.camera.lookAt(c.cx, c.look, 0); });
+    await page.evaluate(([LIVE, AZ, DIST]) => { const s = __bb.scene(); const c = window.__camSpec;
+      if (LIVE) {
+        // follow the pair: camera on the perpendicular of the fighting line (azimuth AZ measured from that line), looking at the midpoint
+        const [a, b] = s.fighters; const mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2; const ang = Math.atan2(b.z - a.z, b.x - a.x); const r = AZ * Math.PI / 180;
+        const sep = Math.hypot(b.x - a.x, b.z - a.z); const dist = DIST + Math.max(0, sep - 2) * 1.2;
+        const dx = Math.cos(ang), dz = Math.sin(ang), px = -Math.sin(ang), pz = Math.cos(ang);
+        s.camera.position.set(mx + (-dx * Math.cos(r) + px * Math.sin(r)) * dist, c.look + 0.15, mz + (-dz * Math.cos(r) + pz * Math.sin(r)) * dist);
+        s.camera.fov = c.fov; s.camera.updateProjectionMatrix(); s.camera.lookAt(mx, c.look, mz);
+      } else { s.camera.position.set(c.cxx, c.look + 0.15, c.cz); s.camera.fov = c.fov; s.camera.updateProjectionMatrix(); s.camera.lookAt(c.cx, c.look, 0); } }, [LIVE, AZ, DIST]);
     const f = join(out, `${name}_${String(files.length).padStart(2, '0')}.png`);
     await page.evaluate(() => __bb.step(0));
     await page.screenshot({ path: f });

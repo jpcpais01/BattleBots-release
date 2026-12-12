@@ -17,13 +17,13 @@ const COUNTER_CANCEL = (from: number, to: number): MoveDef['cancel'] => ({
 
 // ---- slips: the head slides off the punch line while the feet stay planted --------------------------------------------------
 for (const dir of [1, -1] as const) {
-  const hands = { ay0: 0.22, az0: 0.36, ay1: 0.22, az1: 0.3 };
+  const hands = { ay0: 0.28, az0: 0.38, ay1: 0.28, az1: 0.32 };
   add({
     id: dir === 1 ? 'slipL' : 'slipR', kind: 'dodge', blendIn: 0.035,
     segs: [
-      seg(ANT, 0.045, E.out2, { pDrop: 0.1, sRoll: 0.08 * dir, ...hands }),
-      seg(ACT, 0.12, E.sinIO, { pDrop: 0.2, sRoll: -0.42 * dir, pRoll: 0.1 * dir, pX: 0.13 * dir, sPitch: 0.26, nRoll: 0.28 * dir, sYaw: -0.32, nPitch: 0.1, pYaw: -0.12, ...hands }),
-      seg(ACT, 0.08, E.lin, { pDrop: 0.2, sRoll: -0.42 * dir, pRoll: 0.1 * dir, pX: 0.13 * dir, sPitch: 0.26, nRoll: 0.28 * dir, sYaw: -0.32, nPitch: 0.1, pYaw: -0.12, ...hands }),
+      seg(ANT, 0.05, E.out2, { pDrop: 0.12, sRoll: 0.12 * dir, pX: -0.04 * dir, ...hands }),
+      seg(ACT, 0.13, E.sinIO, { pDrop: 0.27, sRoll: -0.6 * dir, pRoll: 0.17 * dir, pX: 0.21 * dir, sPitch: 0.3, nRoll: 0.4 * dir, sYaw: -0.46, cYaw: -0.12, nPitch: 0.12, pYaw: -0.18, ...hands }),
+      seg(ACT, 0.08, E.lin, { pDrop: 0.27, sRoll: -0.6 * dir, pRoll: 0.17 * dir, pX: 0.21 * dir, sPitch: 0.3, nRoll: 0.4 * dir, sYaw: -0.46, cYaw: -0.12, nPitch: 0.12, pYaw: -0.18, ...hands }),
       seg(REC, 0.2, E.sinIO),
     ],
     iframes: [0.03, 0.2], evades: STRAIGHT, moveMul: 0.25,
@@ -36,9 +36,9 @@ for (const dir of [1, -1] as const) {
 add({
   id: 'duck', kind: 'dodge', blendIn: 0.04,
   segs: [
-    seg(ANT, 0.05, E.out2, { pDrop: 0.16, sPitch: 0.22, ay0: 0.3, az0: 0.32, ay1: 0.32, az1: 0.28 }),
-    seg(ACT, 0.13, E.sinIO, { pDrop: 0.44, sPitch: 0.5, cPitch: 0.1, nPitch: 0.12, pZ: 0.02, sYaw: -0.1, ay0: 0.36, az0: 0.3, aex0: 0.5, ay1: 0.38, az1: 0.26, aex1: 0.4 }),
-    seg(ACT, 0.12, E.lin, { pDrop: 0.44, sPitch: 0.5, cPitch: 0.1, nPitch: 0.12, pZ: 0.02, sYaw: -0.1, ay0: 0.36, az0: 0.3, aex0: 0.5, ay1: 0.38, az1: 0.26, aex1: 0.4 }),
+    seg(ANT, 0.055, E.out2, { pDrop: 0.2, sPitch: 0.26, ay0: 0.32, az0: 0.32, ay1: 0.34, az1: 0.28 }),
+    seg(ACT, 0.13, E.sinIO, { pDrop: 0.55, sPitch: 0.6, cPitch: 0.14, nPitch: 0.16, pZ: 0.0, sYaw: -0.18, pYaw: -0.1, ay0: 0.4, az0: 0.3, aex0: 0.5, ay1: 0.42, az1: 0.26, aex1: 0.4 }),
+    seg(ACT, 0.12, E.lin, { pDrop: 0.55, sPitch: 0.6, cPitch: 0.14, nPitch: 0.16, pZ: 0.0, sYaw: -0.18, pYaw: -0.1, ay0: 0.4, az0: 0.3, aex0: 0.5, ay1: 0.42, az1: 0.26, aex1: 0.4 }),
     seg(REC, 0.22, E.sinIO),
   ],
   iframes: [0.04, 0.3], evades: SWINGS, moveMul: 0.25,
@@ -51,7 +51,7 @@ add({
   id: 'deflect', kind: 'defense', blendIn: 0.035,
   segs: [
     seg(ANT, 0.045, E.out2, { ax0: 0.16, ay0: 0.26, az0: 0.52, aex0: 0.4, aey0: -1, awp0: -0.3, ay1: 0.22, az1: 0.3, pDrop: 0.1, sPitch: 0.16, nPitch: 0.14 }),
-    seg(ACT, 0.13, E.snap, { ax0: 0.62, ay0: 0.2, az0: 0.6, aex0: 0.7, aey0: -0.6, awr0: -0.7, ay1: 0.24, az1: 0.32, pDrop: 0.12, pYaw: 0.18, sYaw: 0.05, sPitch: 0.16, nPitch: 0.14, pZ: 0.03 }),
+    seg(ACT, 0.13, E.snap, { ax0: 0.9, ay0: 0.22, az0: 0.62, aex0: 0.7, aey0: -0.6, awr0: -0.7, ay1: 0.3, az1: 0.34, pDrop: 0.16, pYaw: 0.34, sYaw: 0.22, cYaw: 0.1, sRoll: -0.1, sPitch: 0.2, nPitch: 0.14, pZ: 0.05 }),
     seg(REC, 0.22, E.sinIO),
   ],
   parry: [0.03, 0.19], moveMul: 0.2,
@@ -66,7 +66,7 @@ add({
     seg(ANT, 0.09, E.out2, {
       ax0: 0.1, ay0: 0.52, az0: 0.3, aex0: 0.15, aey0: -1, awp0: -0.8, awr0: 0.3,
       ax1: 0.06, ay1: 0.54, az1: 0.26, aex1: 0.1, aey1: -1, awp1: -0.8, awr1: -0.3,
-      pDrop: 0.24, sPitch: 0.34, nPitch: 0.3, cPitch: 0.08, sYaw: -0.1, pYaw: -0.12,
+      pDrop: 0.32, sPitch: 0.44, nPitch: 0.34, cPitch: 0.12, sYaw: -0.14, pYaw: -0.16, pZ: -0.03,
     }),
     seg(REC, 0.12, E.io2),
   ],

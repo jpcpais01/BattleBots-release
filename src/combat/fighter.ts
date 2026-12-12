@@ -2,6 +2,7 @@ import { Box3, Vector3 } from 'three';
 import { Animator } from '../anim/animator';
 import { angleDiff, clamp, damp, hyp2, hyp3 } from '../anim/curves';
 import { MOVES } from '../anim/library';
+import { RS } from '../anim/reaction';
 import { MoveRunner, rootAt, type CueDef, type HitSrc, type PartTarget } from '../anim/moves';
 import { Bot } from '../bots/assemble';
 import type { BotBuild, MakerId } from '../bots/data/types';
@@ -59,6 +60,8 @@ export class Fighter {
   /** match stats (specials thrown / landed, dodges thrown); read by getState and the sim tools */
   specialUses = 0;
   specialHits = 0;
+  /** runner serial of the last strike that was already counted as a whiff (over-extension kick) */
+  private whiffSerial = -1;
   /** runner serial of the last special that counted as landed */
   specialHitSerial = -1;
   dodges = 0;
@@ -508,6 +511,20 @@ export class Fighter {
       const t0 = r.t;
       const fin = r.advance(dt, this.cueSink);
       const t1 = r.t;
+      // a strike that swings through the active window without touching anything over-extends: the chest and shoulders carry on, the pelvis
+      // lurches after the fist, the knees give a little (heavier strikes and heavier bots lurch more)
+      const wh = cm.def.hit;
+      if (wh && cm.def.kind === 'strike' && !wh.grab && !r.hitConnected && this.whiffSerial !== r.serial && t1 > cm.actEnd && cm.actEnd > cm.actStart) {
+        this.whiffSerial = r.serial;
+        const f = wh.force;
+        const mk = 0.8 + 0.5 * this.massN;
+        const rs = this.anim.react;
+        rs.kick(RS.chP, (1.5 + 2.2 * f) * mk);
+        rs.kick(RS.spP, (0.9 + 1.2 * f) * mk);
+        rs.kick(RS.pvZ, (0.5 + 0.9 * f) * mk);
+        rs.kick(RS.drop, 0.5 + 0.9 * f);
+        rs.kick(RS.chY, (wh.src === 'fist0' || wh.src === 'foot0' ? 1 : -1) * 1.4 * f * mk);
+      }
       rootDz = (rootAt(cm.def.root, t1, 'z') - rootAt(cm.def.root, t0, 'z')) * this.rootScale;
       if (cm.def.freeBody && cm.def.kind === 'react') rootDz *= this.fallSign;
       rootDx = rootAt(cm.def.root, t1, 'x') - rootAt(cm.def.root, t0, 'x');

@@ -35,8 +35,8 @@ add({
   id: 'jab', kind: 'strike', input: 'jab', arm: 0, blendIn: 0.04,
   segs: [
     seg(ANT, 0.085, E.swing, { ax0: 0.26, ay0: 0.05, az0: 0.34, pDrop: 0.09, pYaw: -0.27, sYaw: -0.24, sPitch: 0.14, pZ: -0.02, aey0: -1, awr0: 0.2 }),
-    seg(ACT, 0.125, E.ext, { ax0: 0.17, ay0: 0.07, az0: 0.97, aex0: 0.15, aim0: 1, pDrop: 0.07, pYaw: -0.08, sYaw: -0.1, sPitch: 0.2, pZ: 0.07, awr0: 1.35, ay1: 0.19, az1: 0.27, nPitch: 0.14 }),
-    seg(ACT, 0.04, E.out2, { ax0: 0.17, ay0: 0.07, az0: 1.0, aex0: 0.15, aim0: 1, pDrop: 0.07, pYaw: -0.05, sYaw: -0.07, sPitch: 0.22, pZ: 0.1, awr0: 1.4, ay1: 0.19, az1: 0.27, nPitch: 0.14 }),
+    seg(ACT, 0.125, E.ext, { hl1: 0.3, hl0: 0.12, ax0: 0.17, ay0: 0.07, az0: 0.97, aex0: 0.15, aim0: 1, pDrop: 0.07, pYaw: -0.08, sYaw: -0.1, sPitch: 0.2, pZ: 0.07, awr0: 1.35, ay1: 0.19, az1: 0.27, nPitch: 0.14 }),
+    seg(ACT, 0.04, E.out2, { hl1: 0.3, hl0: 0.12, ax0: 0.17, ay0: 0.07, az0: 1.0, aex0: 0.15, aim0: 1, pDrop: 0.07, pYaw: -0.05, sYaw: -0.07, sPitch: 0.22, pZ: 0.1, awr0: 1.4, ay1: 0.19, az1: 0.27, nPitch: 0.14 }),
     seg(REC, 0.09, E.spline, { ax0: 0.22, ay0: 0.09, az0: 0.62, pDrop: 0.06, pYaw: -0.15, sYaw: -0.15, sPitch: 0.16, pZ: 0.04, awr0: 0.9 }),
     seg(REC, 0.15, E.spline),
   ],
@@ -49,10 +49,10 @@ add({
 add({
   id: 'cross', kind: 'strike', input: 'jab', arm: 1, blendIn: 0.04,
   segs: [
-    seg(ANT, 0.12, E.swing, { pYaw: -0.52, sYaw: -0.2, pDrop: 0.11, pZ: -0.05, sPitch: 0.14, ax1: 0.14, ay1: 0.12, az1: 0.2, fv1: 1, ay0: 0.15, az0: 0.4, awr1: 0.3 }),
-    seg(ACT, 0.13, E.ext, { pYaw: 0.38, sYaw: -0.12, pDrop: 0.08, pZ: 0.13, sPitch: 0.22, ax1: 0.12, ay1: 0.1, az1: 0.97, aim1: 1, fv1: 1, awr1: 1.35, ay0: 0.17, az0: 0.36, nPitch: 0.14 }),
-    seg(ACT, 0.045, E.out2, { pYaw: 0.44, sYaw: -0.1, pDrop: 0.08, pZ: 0.17, sPitch: 0.24, ax1: 0.12, ay1: 0.1, az1: 1.0, aim1: 1, fv1: 1, awr1: 1.4, ay0: 0.17, az0: 0.36, nPitch: 0.14 }),
-    seg(REC, 0.1, E.spline, { pYaw: 0.15, sYaw: -0.2, pZ: 0.07, pDrop: 0.07, sPitch: 0.18, ax1: 0.16, ay1: 0.13, az1: 0.6, fv1: 1, awr1: 0.8 }),
+    seg(ANT, 0.12, E.swing, { hl1: 0.15, pYaw: -0.52, sYaw: -0.2, pDrop: 0.11, pZ: -0.05, sPitch: 0.14, ax1: 0.14, ay1: 0.12, az1: 0.2, fv1: 1, ay0: 0.15, az0: 0.4, awr1: 0.3 }),
+    seg(ACT, 0.13, E.ext, { hl1: 0.75, pYaw: 0.38, sYaw: -0.12, pDrop: 0.08, pZ: 0.13, sPitch: 0.22, ax1: 0.12, ay1: 0.1, az1: 0.97, aim1: 1, fv1: 1, awr1: 1.35, ay0: 0.17, az0: 0.36, nPitch: 0.14 }),
+    seg(ACT, 0.045, E.out2, { hl1: 0.85, pYaw: 0.44, sYaw: -0.1, pDrop: 0.08, pZ: 0.17, sPitch: 0.24, ax1: 0.12, ay1: 0.1, az1: 1.0, aim1: 1, fv1: 1, awr1: 1.4, ay0: 0.17, az0: 0.36, nPitch: 0.14 }),
+    seg(REC, 0.1, E.spline, { hl1: 0.3, pYaw: 0.15, sYaw: -0.2, pZ: 0.07, pDrop: 0.07, sPitch: 0.18, ax1: 0.16, ay1: 0.13, az1: 0.6, fv1: 1, awr1: 0.8 }),
     seg(REC, 0.18, E.spline),
   ],
   hit: { src: 'fist1', dmg: 26, force: 0.6, kb: 2.4, poise: 13, stun: 0.22, height: 'high', aim: ['head', 'chest'] },
@@ -64,9 +64,9 @@ add({
 add({
   id: 'hook', kind: 'strike', input: 'heavy', arm: 0, blendIn: 0.05,
   segs: [
-    seg(ANT, 0.25, E.sinIO, { ax0: 0.64, ay0: 0.2, az0: 0.24, aex0: 0.6, aey0: 0.7, awr0: 0.6, pYaw: -0.55, sYaw: -0.32, pDrop: 0.14, pZ: -0.05, sPitch: 0.1, sRoll: 0.1, ay1: 0.2, az1: 0.28, nPitch: 0.1 }),
-    seg(ACT, 0.155, E.ext, { ax0: -0.02, ay0: 0.2, az0: 0.84, aex0: 0.5, aey0: 0.5, aim0: 1, awr0: 1.1, pYaw: 0.12, sYaw: -0.12, pDrop: 0.1, pZ: 0.12, sPitch: 0.2, sRoll: -0.12, nPitch: 0.14 }),
-    seg(ACT, 0.05, E.out2, { ax0: -0.05, ay0: 0.2, az0: 0.86, aex0: 0.5, aey0: 0.5, aim0: 1, awr0: 1.15, pYaw: 0.2, sYaw: -0.06, pDrop: 0.1, pZ: 0.16, sPitch: 0.22, sRoll: -0.14, nPitch: 0.14 }),
+    seg(ANT, 0.25, E.sinIO, { hl1: 0.25, ax0: 0.64, ay0: 0.2, az0: 0.24, aex0: 0.6, aey0: 0.7, awr0: 0.6, pYaw: -0.55, sYaw: -0.32, pDrop: 0.14, pZ: -0.05, sPitch: 0.1, sRoll: 0.1, ay1: 0.2, az1: 0.28, nPitch: 0.1 }),
+    seg(ACT, 0.155, E.ext, { hl0: 0.45, hl1: 0.4, ax0: -0.02, ay0: 0.2, az0: 0.84, aex0: 0.5, aey0: 0.5, aim0: 1, awr0: 1.1, pYaw: 0.12, sYaw: -0.12, pDrop: 0.1, pZ: 0.12, sPitch: 0.2, sRoll: -0.12, nPitch: 0.14 }),
+    seg(ACT, 0.05, E.out2, { hl0: 0.5, hl1: 0.45, ax0: -0.05, ay0: 0.2, az0: 0.86, aex0: 0.5, aey0: 0.5, aim0: 1, awr0: 1.15, pYaw: 0.2, sYaw: -0.06, pDrop: 0.1, pZ: 0.16, sPitch: 0.22, sRoll: -0.14, nPitch: 0.14 }),
     seg(REC, 0.12, E.spline, { ax0: 0.1, ay0: 0.18, az0: 0.6, aex0: 0.3, aey0: 0.2, pYaw: 0.02, sYaw: -0.2, pDrop: 0.09, sPitch: 0.16 }),
     seg(REC, 0.26, E.spline),
   ],
@@ -79,9 +79,9 @@ add({
 add({
   id: 'uppercut', kind: 'strike', input: 'heavy', arm: 1, blendIn: 0.05,
   segs: [
-    seg(ANT, 0.25, E.sinIO, { pDrop: 0.26, pYaw: -0.42, sYaw: -0.22, sPitch: 0.02, pZ: -0.03, ax1: 0.2, ay1: -0.45, az1: 0.34, aey1: -1, aex1: 0.1, awr1: 0.4, ay0: 0.2, az0: 0.34, sRoll: -0.1, nPitch: 0.15 }),
-    seg(ACT, 0.155, E.ext, { pDrop: -0.02, pYaw: 0.3, sYaw: -0.1, sPitch: 0.04, pZ: 0.1, ax1: 0.12, ay1: 0.5, az1: 0.78, aim1: 1, aey1: -0.3, awr1: -0.2, awp1: -0.3, sRoll: 0.08, fv1: 1, nPitch: 0.1 }),
-    seg(ACT, 0.05, E.out2, { pDrop: -0.04, pYaw: 0.36, sYaw: -0.06, sPitch: 0.02, pZ: 0.13, ax1: 0.12, ay1: 0.55, az1: 0.8, aim1: 1, aey1: -0.3, awr1: -0.2, awp1: -0.3, sRoll: 0.1, fv1: 1, nPitch: 0.1 }),
+    seg(ANT, 0.25, E.sinIO, { hl1: 0.1, pDrop: 0.26, pYaw: -0.42, sYaw: -0.22, sPitch: 0.02, pZ: -0.03, ax1: 0.2, ay1: -0.45, az1: 0.34, aey1: -1, aex1: 0.1, awr1: 0.4, ay0: 0.2, az0: 0.34, sRoll: -0.1, nPitch: 0.15 }),
+    seg(ACT, 0.155, E.ext, { hl1: 0.7, pDrop: -0.02, pYaw: 0.3, sYaw: -0.1, sPitch: 0.04, pZ: 0.1, ax1: 0.12, ay1: 0.5, az1: 0.78, aim1: 1, aey1: -0.3, awr1: -0.2, awp1: -0.3, sRoll: 0.08, fv1: 1, nPitch: 0.1 }),
+    seg(ACT, 0.05, E.out2, { hl1: 0.8, pDrop: -0.04, pYaw: 0.36, sYaw: -0.06, sPitch: 0.02, pZ: 0.13, ax1: 0.12, ay1: 0.55, az1: 0.8, aim1: 1, aey1: -0.3, awr1: -0.2, awp1: -0.3, sRoll: 0.1, fv1: 1, nPitch: 0.1 }),
     seg(REC, 0.12, E.spline, { pDrop: 0.05, pYaw: 0.1, sYaw: -0.16, sPitch: 0.1, ax1: 0.14, ay1: 0.4, az1: 0.5 }),
     seg(REC, 0.24, E.spline),
   ],
@@ -95,8 +95,8 @@ add({
   id: 'frontKick', kind: 'strike', input: 'kick', leg: 1, blendIn: 0.05,
   segs: [
     seg(ANT, 0.17, E.swing, { fw1: 1, fx1: 0.2, fy1: 0.36, fz1: 0.22, fp1: 0.3, pX: 0.08, sPitch: 0.0, pDrop: 0.06, pYaw: -0.3, ay0: 0.2, az0: 0.38, ay1: 0.12, az1: 0.2 }),
-    seg(ACT, 0.17, E.ext, { fw1: 1, fx1: 0.12, fy1: 0.52, fz1: 0.9, faim1: 1, fp1: -0.3, pX: 0.1, sPitch: -0.12, pDrop: 0.05, pYaw: -0.05, sYaw: -0.1, ay0: 0.22, az0: 0.4, pZ: 0.05 }),
-    seg(ACT, 0.05, E.out2, { fw1: 1, fx1: 0.12, fy1: 0.54, fz1: 0.95, faim1: 1, fp1: -0.35, pX: 0.1, sPitch: -0.14, pDrop: 0.05, pYaw: -0.02, sYaw: -0.1, ay0: 0.22, az0: 0.4, pZ: 0.08 }),
+    seg(ACT, 0.17, E.ext, { hl0: 0.3, fw1: 1, fx1: 0.12, fy1: 0.52, fz1: 0.9, faim1: 1, fp1: -0.3, pX: 0.1, sPitch: -0.12, pDrop: 0.05, pYaw: -0.05, sYaw: -0.1, ay0: 0.22, az0: 0.4, pZ: 0.05 }),
+    seg(ACT, 0.05, E.out2, { hl0: 0.35, fw1: 1, fx1: 0.12, fy1: 0.54, fz1: 0.95, faim1: 1, fp1: -0.35, pX: 0.1, sPitch: -0.14, pDrop: 0.05, pYaw: -0.02, sYaw: -0.1, ay0: 0.22, az0: 0.4, pZ: 0.08 }),
     seg(REC, 0.2, E.spline, { fw1: 1, fx1: 0.2, fy1: 0.36, fz1: 0.25, fp1: 0.3, pX: 0.08, sPitch: 0.0, pYaw: -0.25 }),
     seg(REC, 0.2, E.spline, { fw1: 0, pX: 0.03 }),
   ],
@@ -109,9 +109,9 @@ add({
 add({
   id: 'roundhouse', kind: 'strike', input: 'kick', leg: 1, blendIn: 0.05,
   segs: [
-    seg(ANT, 0.26, E.sinIO, { fw1: 1, fx1: 0.3, fy1: 0.4, fz1: -0.05, fp1: 0.2, pX: 0.09, pYaw: -0.8, sYaw: -0.18, sRoll: 0.14, pDrop: 0.1, fv0: 1, ax0: 0.3, ay0: 0.22, az0: 0.3, ax1: 0.3, ay1: 0.1, az1: 0.25 }),
-    seg(ACT, 0.2, E.ext, { fw1: 1, fx1: 0.1, fy1: 0.72, fz1: 0.8, faim1: 1, fp1: 0.1, pX: 0.12, pYaw: 0.75, sYaw: -0.12, sRoll: -0.22, pDrop: 0.06, fv0: 1, ax0: 0.4, ay0: 0.2, az0: 0.32, ax1: 0.55, ay1: 0.2, az1: 0.2, sPitch: -0.04 }),
-    seg(ACT, 0.06, E.out2, { fw1: 1, fx1: 0.08, fy1: 0.74, fz1: 0.82, faim1: 1, fp1: 0.1, pX: 0.12, pYaw: 0.9, sYaw: -0.1, sRoll: -0.24, pDrop: 0.06, fv0: 1, ax0: 0.4, ay0: 0.2, az0: 0.32, ax1: 0.55, ay1: 0.2, az1: 0.2, sPitch: -0.04 }),
+    seg(ANT, 0.26, E.sinIO, { hl0: 0.25, fw1: 1, fx1: 0.3, fy1: 0.4, fz1: -0.05, fp1: 0.2, pX: 0.09, pYaw: -0.8, sYaw: -0.18, sRoll: 0.14, pDrop: 0.1, fv0: 1, ax0: 0.3, ay0: 0.22, az0: 0.3, ax1: 0.3, ay1: 0.1, az1: 0.25 }),
+    seg(ACT, 0.2, E.ext, { hl0: 0.7, fw1: 1, fx1: 0.1, fy1: 0.72, fz1: 0.8, faim1: 1, fp1: 0.1, pX: 0.12, pYaw: 0.75, sYaw: -0.12, sRoll: -0.22, pDrop: 0.06, fv0: 1, ax0: 0.4, ay0: 0.2, az0: 0.32, ax1: 0.55, ay1: 0.2, az1: 0.2, sPitch: -0.04 }),
+    seg(ACT, 0.06, E.out2, { hl0: 0.8, fw1: 1, fx1: 0.08, fy1: 0.74, fz1: 0.82, faim1: 1, fp1: 0.1, pX: 0.12, pYaw: 0.9, sYaw: -0.1, sRoll: -0.24, pDrop: 0.06, fv0: 1, ax0: 0.4, ay0: 0.2, az0: 0.32, ax1: 0.55, ay1: 0.2, az1: 0.2, sPitch: -0.04 }),
     seg(REC, 0.36, E.spline, { fw1: 1, fx1: 0.2, fy1: 0.22, fz1: 0.1, fp1: 0.2, pX: 0.08, pYaw: 0.2, sYaw: -0.2, fv0: 1 }),
     seg(REC, 0.3, E.spline, { fw1: 0, pX: 0.02 }),
   ],
@@ -125,8 +125,8 @@ add({
   id: 'lowKick', kind: 'strike', input: 'kick', leg: 0, blendIn: 0.05,
   segs: [
     seg(ANT, 0.12, E.swing, { fw0: 1, fx0: 0.22, fy0: 0.12, fz0: 0.2, fp0: 0.1, pX: -0.07, pYaw: -0.4, sYaw: -0.22, pDrop: 0.1, sRoll: -0.12, ax1: 0.12, ay1: 0.2 }),
-    seg(ACT, 0.13, E.ext, { fw0: 1, fx0: 0.05, fy0: 0.16, fz0: 0.86, faim0: 1, fp0: 0.2, pX: -0.1, pYaw: -0.05, sYaw: -0.12, pDrop: 0.12, sRoll: -0.2, sPitch: 0.2 }),
-    seg(ACT, 0.04, E.out2, { fw0: 1, fx0: 0.05, fy0: 0.16, fz0: 0.9, faim0: 1, fp0: 0.2, pX: -0.1, pYaw: 0.0, sYaw: -0.1, pDrop: 0.12, sRoll: -0.2, sPitch: 0.22 }),
+    seg(ACT, 0.13, E.ext, { hl1: 0.3, fw0: 1, fx0: 0.05, fy0: 0.16, fz0: 0.86, faim0: 1, fp0: 0.2, pX: -0.1, pYaw: -0.05, sYaw: -0.12, pDrop: 0.12, sRoll: -0.2, sPitch: 0.2 }),
+    seg(ACT, 0.04, E.out2, { hl1: 0.35, fw0: 1, fx0: 0.05, fy0: 0.16, fz0: 0.9, faim0: 1, fp0: 0.2, pX: -0.1, pYaw: 0.0, sYaw: -0.1, pDrop: 0.12, sRoll: -0.2, sPitch: 0.22 }),
     seg(REC, 0.14, E.spline, { fw0: 1, fx0: 0.2, fy0: 0.1, fz0: 0.3, pX: -0.05, pDrop: 0.1 }),
     seg(REC, 0.14, E.spline, { fw0: 0 }),
   ],
@@ -179,7 +179,7 @@ add({
   id: 'dodgeBack', kind: 'dodge', input: 'dodge', blendIn: 0.04,
   segs: dodgeSeg(
     { pDrop: 0.1, sPitch: 0.0, ay0: 0.2, az0: 0.34, ay1: 0.2, az1: 0.28 },
-    { pDrop: 0.12, sPitch: -0.22, pPitch: -0.04, pZ: -0.1, nPitch: 0.0, ay0: 0.22, az0: 0.36, ay1: 0.22, az1: 0.3, sRoll: 0.0 },
+    { pDrop: 0.14, sPitch: -0.4, pPitch: -0.06, pZ: -0.12, nPitch: -0.14, ay0: 0.3, az0: 0.34, ay1: 0.3, az1: 0.28, sRoll: 0.0 },
   ),
   root: [{ t0: 0.03, t1: 0.24, z: -1.25, ease: E.out3 }],
   iframes: [0.03, 0.27],
@@ -192,7 +192,7 @@ for (const dir of [1, -1] as const) {
     id: dir === 1 ? 'dodgeL' : 'dodgeR', kind: 'dodge', input: 'dodge', blendIn: 0.04,
     segs: dodgeSeg(
       { pDrop: 0.12, sRoll: 0.1 * dir, pX: -0.04 * dir, ay0: 0.2, az0: 0.36 },
-      { pDrop: 0.14, sRoll: -0.3 * dir, pRoll: 0.1 * dir, pX: 0.12 * dir, sPitch: 0.2, nRoll: 0.2 * dir, ay0: 0.2, az0: 0.38, ay1: 0.2, az1: 0.3 },
+      { pDrop: 0.18, sRoll: -0.42 * dir, pRoll: 0.14 * dir, pX: 0.17 * dir, sPitch: 0.24, nRoll: 0.3 * dir, ay0: 0.24, az0: 0.38, ay1: 0.24, az1: 0.3 },
     ),
     root: [{ t0: 0.03, t1: 0.24, x: 1.15 * dir, ease: E.out3 }],
     iframes: [0.03, 0.27],
@@ -205,7 +205,7 @@ add({
   id: 'dodgeSlip', kind: 'dodge', input: 'dodge', blendIn: 0.04,
   segs: [
     seg(ANT, 0.05, E.out2, { pDrop: 0.15 }),
-    seg(ACT, 0.16, E.io2, { pDrop: 0.34, sPitch: 0.34, sRoll: -0.35, pRoll: -0.12, pX: 0.1, nPitch: 0.1, pYaw: -0.4, ay0: 0.2, az0: 0.34, ay1: 0.2, az1: 0.28 }),
+    seg(ACT, 0.16, E.io2, { pDrop: 0.42, sPitch: 0.42, sRoll: -0.5, pRoll: -0.16, pX: 0.16, nPitch: 0.12, pYaw: -0.5, sYaw: -0.2, ay0: 0.24, az0: 0.34, ay1: 0.24, az1: 0.28 }),
     seg(REC, 0.16, E.io2),
   ],
   root: [{ t0: 0.03, t1: 0.2, z: 0.2, ease: E.out2 }],
