@@ -696,7 +696,7 @@ const FRAG_EMISSIVE = /* glsl */ `
   totalEmissiveRadiance += myEmissive * min( 1.0, 1.5 / max( emMax, 1e-3 ) );
   totalEmissiveRadiance += uRim * fres * ( 0.35 + 0.65 * ao ) * uLiv.w;
   // livery-tinted silhouette light: a tight fresnel band in the maker's glow colour so the outline pops against the dark arena
-  totalEmissiveRadiance += uPalC[ 4 ] * 0.05 * pow( 1.0 - ndv, 4.0 ) * ( 0.4 + 0.6 * ao ) * uLiv.w * step( 0.5, uLiv.w );
+  totalEmissiveRadiance += uPalC[ 4 ] * 0.12 * pow( 1.0 - ndv, 4.0 ) * ( 0.4 + 0.6 * ao ) * uLiv.w * step( 0.5, uLiv.w );
   // hit flash: a ~70 ms rim / fresnel glow on the struck part (the body itself stays unlit)
   totalEmissiveRadiance += vec3( 1.0, 0.7, 0.42 ) * uFlash * uFlash * ( 0.03 + 1.5 * pow( 1.0 - ndv, 3.0 ) );
 }

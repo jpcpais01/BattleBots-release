@@ -82,15 +82,15 @@ vec3 floorReflection(vec3 V, vec3 P, float rough){
   c += uRScr * 0.05 * smoothstep(2.3, 3.0, hy);
   float fres = 0.05 + 0.95 * pow(1.0 - clamp(V.y * -1.0, 0.0, 1.0), 4.0);
   float vis = (1.0 - smoothstep(0.35, 0.95, rough)) * fres;
-  return c * vis * 1.4;
+  return c * vis * 0.9;
 }
 `;
 
 /** luminous intensity (cd) of the key spot (about 12.6 m above the ring) and of the rim spots */
 const KEY_CD = 650;
-const RIM_CD = 150;
+const RIM_CD = 360;
 /** themes colour the rim only a little: the bots must keep reading as themselves under neon / ice grading */
-const softRim = (c: number): number => new Color(c).lerp(new Color(0xffffff), 0.4).getHex();
+const softRim = (c: number): number => new Color(c).lerp(new Color(0xffffff), 0.15).getHex();
 
 /** Distance of each fighter from the ring centre at the start of a bout. */
 const START_X = 1.55;
@@ -146,7 +146,7 @@ export class ArenaScene implements GameScene {
     // the low tier has a smaller PMREM, no haze / motes, fewer bloom mips and torso-only shadows, so it reads darker than high at equal values:
     // a lifted grade (exposure + shadow lift) brings its overall exposure back up for free (same post pass, only uniform values change)
     const low = quality.tier === 'low';
-    this.grade = low ? { ...theme.grade, exposure: theme.grade.exposure * 1.06, lift: theme.grade.lift + 0.12 } : theme.grade;
+    this.grade = low ? { ...theme.grade, exposure: theme.grade.exposure * 1.06, lift: theme.grade.lift + 0.04 } : theme.grade;
     const tex = quality.texSize;
     const aniso = Math.min(8, ctx.gl.renderer.capabilities.getMaxAnisotropy());
 
@@ -165,7 +165,7 @@ export class ArenaScene implements GameScene {
       createRimSpot(softRim(theme.rimA), RIM_CD, new Vector3(6.0, 6.4, -6.0), new Vector3(-0.5, 1.3, 0.5), 0.36, 13),
       createRimSpot(softRim(theme.rimB), RIM_CD * 0.8, new Vector3(-6.4, 5.6, -4.6), new Vector3(0.5, 1.3, 0.3), 0.34, 13),
     );
-    setBotRim(washOf(theme), 0.3);
+    setBotRim(washOf(theme), 0.55);
 
     // ---- architecture --------------------------------------------------------------------------
     const geo = buildArenaGeometry(theme);
@@ -203,7 +203,8 @@ export class ArenaScene implements GameScene {
       metalness: 0.22,
       emissive: 0xffffff,
       emissiveMap: this.floorTex.emissive,
-      emissiveIntensity: 2.2,
+      emissiveIntensity: 0.55,
+      color: 0x808080,
       // explicit env so the floor reflects less than the bots (grazing-angle blue wash otherwise)
       envMap: this.envTex,
       envMapIntensity: 0.32,

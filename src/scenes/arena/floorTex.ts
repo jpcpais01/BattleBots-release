@@ -423,28 +423,28 @@ export function buildFloorTextures(theme: ArenaTheme, size: number, extent: numb
   const cx = S / 2, cz = S / 2;
   P.save();
   P.translate(cx, cz);
-  P.strokeStyle = paint;
+  P.strokeStyle = srgb(accent, 0.55);
   P.fillStyle = paint;
   P.lineWidth = L(0.16);
   P.beginPath();
   P.arc(0, 0, L(1.85), 0, Math.PI * 2);
   P.stroke();
   P.lineWidth = L(0.04);
-  P.strokeStyle = srgb(0xf2f2f2, 0.85);
+  P.strokeStyle = srgb(0xf2f2f2, 0.35);
   P.beginPath();
   P.arc(0, 0, L(1.6), 0, Math.PI * 2);
   P.stroke();
-  P.fillStyle = srgb(0xf2f2f2, 0.85);
+  P.fillStyle = srgb(0xf2f2f2, 0.35);
   for (let k = 0; k < 24; k++) {
     P.save();
     P.rotate((k / 24) * Math.PI * 2);
     P.fillRect(L(1.48), -L(0.015), L(0.1), L(0.03));
     P.restore();
   }
-  P.fillStyle = paint;
-  const white = srgb(0xf2f2f2, 0.88);
+  P.fillStyle = srgb(accent, 0.55);
+  const white = srgb(0xf2f2f2, 0.35);
   const art = THEME_ART[theme.id];
-  if (art) art(P, L, paint, white, srgb(theme.trim, 0.95));
+  if (art) art(P, L, srgb(accent, 0.55), white, srgb(theme.trim, 0.6));
   else {
     P.beginPath();
     P.arc(0, 0, L(0.36), 0, Math.PI * 2);

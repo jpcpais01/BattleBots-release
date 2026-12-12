@@ -285,21 +285,21 @@ vec3 rowFog(vec3 col, vec3 w){
   float d = smoothstep(8.6, 19.0, length(w.xz));
   float l = dot(col, vec3(0.3, 0.55, 0.15));
   col = mix(col, vec3(l), 0.5 * d);
-  return mix(col, uFog * 1.7 + uRim * 0.02, d * 0.55);
+  return mix(col, uFog * 1.0 + uRim * 0.02, d * 0.55);
 }
 /** the rows right behind the fight are lit by the same key as the ring: pull them down and mute them so the fighters own the frame */
 vec3 nearMute(vec3 col, vec3 w){
   float n = 1.0 - smoothstep(9.4, 14.0, length(w.xz));
   float l = dot(col, vec3(0.3, 0.55, 0.15));
-  col = mix(col, vec3(l), 0.4 * n);
-  return col * (1.0 - 0.34 * n);
+  col = mix(col, vec3(l), 0.55 * n);
+  return col * (1.0 - 0.62 * n);
 }
 /** pseudo depth-of-field: toward the top of the frame (rows far behind the focal plane) contrast and saturation sink into the fog colour */
 vec3 dofFade(vec3 col, float ny){
   float k = smoothstep(-0.1, 0.85, ny);
   float l = dot(col, vec3(0.3, 0.55, 0.15));
   col = mix(col, vec3(l), 0.4 * k);
-  col = mix(col, mix(uFog * 1.6, vec3(l), 0.5) + 0.01, 0.28 * k);
+  col = mix(col, mix(uFog * 1.6, vec3(l), 0.5) + 0.01, 0.5 * k);
   return col;
 }
 vec3 pants(float k){ float q = fract(k * 7.3); return q < 0.45 ? vec3(0.03, 0.045, 0.1) : q < 0.75 ? vec3(0.03, 0.03, 0.035) : vec3(0.1, 0.085, 0.06); }
@@ -618,7 +618,7 @@ void main(){
     // a third are lighters: a small warm flickering point instead of a cold screen
     bool lighter = fract(vS.y * 17.3) < 0.34;
     col = lighter ? vec3(1.0, 0.55, 0.16) * (2.4 + 1.2 * sin(uTime * 17.0 + vS.x * 60.0) + 4.0 * vFlash * 0.5) : uPhone * (1.6 * blink + 7.0 * vFlash);
-  } else col = dofFade(rowFog(nearMute(col, vW), vW), vNy);
+  } else col = dofFade(rowFog(nearMute(col, vW), vW), vNy) * 0.78;
   float fogF = 1.0 - exp(-((vDist * uFogD)*(vDist * uFogD)));
   col = mix(col, uFog, clamp(fogF, 0.0, 1.0));
   gl_FragColor = vec4(col, 1.0);
@@ -838,7 +838,7 @@ void main(){
     float blink = 0.55 + 0.45 * step(0.4, fract(uTime * 0.37 + vS.y * 9.0));
     bool lighter = fract(vS.y * 17.3) < 0.34;
     lit = lighter ? vec3(1.0, 0.55, 0.16) * (2.4 + 1.2 * sin(uTime * 17.0 + vS.x * 60.0) + 2.0 * vSt.y) : uPhone * (1.6 * blink + 7.0 * vSt.y);
-  } else lit = dofFade(rowFog(nearMute(lit, vW), vW), vNy);
+  } else lit = dofFade(rowFog(nearMute(lit, vW), vW), vNy) * 0.78;
   float fogF = 1.0 - exp(-((vDist * uFogD)*(vDist * uFogD)));
   lit = mix(lit, uFog, clamp(fogF, 0.0, 1.0));
   gl_FragColor = vec4(lit, 1.0);

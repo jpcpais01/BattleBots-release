@@ -148,7 +148,7 @@ export function createPostStack(renderer: WebGLRenderer, scene: Scene, camera: C
 
   const grade = new GradeEffect(DEFAULT_GRADE);
   const tone = new ToneMappingEffect({ mode: ToneMappingMode.AGX });
-  const vignette = new VignetteEffect({ offset: 0.32, darkness: 0.62 });
+  const vignette = new VignetteEffect({ offset: 0.26, darkness: 0.78 });
 
   const effects: Effect[] = [bloom];
   if (chroma) effects.push(chroma);
@@ -182,7 +182,7 @@ export function createPostStack(renderer: WebGLRenderer, scene: Scene, camera: C
     setGrade(cfg: GradeConfig): void {
       grade.apply(cfg);
       bloom.intensity = BLOOM_BASE * bloomK * (cfg.bloom ?? 1);
-      vignette.darkness = 0.62 * (cfg.vignette ?? 1);
+      vignette.darkness = 0.78 * Math.min(cfg.vignette ?? 1, 1.15);
     },
     setToneMode(mode: 'agx' | 'aces'): void {
       tone.mode = mode === 'agx' ? ToneMappingMode.AGX : ToneMappingMode.ACES_FILMIC;

@@ -147,7 +147,7 @@ export function createPoolMaterial(theme: ArenaTheme, u: ArenaUniforms): ShaderM
     polygonOffset: true,
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
-    uniforms: { uTime: u.uTime, uCol: new Uniform(new Color(0xffffff)), uGain: new Uniform(0.15), uRadius: new Uniform(1.45) },
+    uniforms: { uTime: u.uTime, uCol: new Uniform(new Color(0xffffff)), uGain: new Uniform(0.07), uRadius: new Uniform(1.45) },
     vertexShader: /* glsl */ `
       attribute vec3 aApex; attribute vec3 aTarget; attribute float aPhase; attribute vec3 aTint;
       uniform float uTime; uniform float uRadius;
@@ -186,7 +186,7 @@ export function createScreenMaterial(theme: ArenaTheme, u: ArenaUniforms, atlas:
       tCard: new Uniform(card),
       uColA: new Uniform(new Color(theme.screenA)),
       uColB: new Uniform(new Color(theme.screenB)),
-      uGain: new Uniform(1.5),
+      uGain: new Uniform(0.85),
     },
     vertexShader: /* glsl */ `
       attribute float aKind; attribute float aPhase;
