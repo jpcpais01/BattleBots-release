@@ -1,5 +1,5 @@
 import { Box3, Quaternion, Vector3 } from 'three';
-import { newSegHit, segSegDistSq } from './geometry';
+import { newSegHit, segSegDistSq, visR } from './geometry';
 import { Animator } from '../anim/animator';
 import { angleDiff, clamp, damp, hyp2, hyp3 } from '../anim/curves';
 import { MOVES } from '../anim/library';
@@ -1053,7 +1053,7 @@ export class Fighter {
         const oArm = o.part === 'armL' || o.part === 'armR' || o.part === 'fistL' || o.part === 'fistR';
         // locked in a clinch the arms tangle by design; the hands still rest on the partner's plating, never inside it
         if (clinch && oArm) continue;
-        const reach = (h.r + o.r) * VIS_R;
+        const reach = h.r * VIS_R + visR(o.part, o.r);
         const dsq = segSegDistSq(h.ax, h.ay, h.az, h.bx, h.by, h.bz, o.ax, o.ay, o.az, o.bx, o.by, o.bz, _cseg);
         if (dsq >= reach * reach) continue;
         const d = Math.sqrt(dsq);

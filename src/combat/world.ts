@@ -6,7 +6,7 @@ import { Rng } from '../core/rng';
 import { Fighter, type WorldHurt } from './fighter';
 import { GrappleSystem } from './grapple';
 import './grappleLib';
-import { newSegHit, segSegDistSq } from './geometry';
+import { newSegHit, segSegDistSq, visR } from './geometry';
 import { TUNE } from './tuning';
 import { slotOf, type HitEvent, type LossMethod, type PartKey } from './types';
 
@@ -249,7 +249,7 @@ export class World {
         if (!h.alive || !(h.id.startsWith('upperArm') || h.part === 'chest')) continue;
         for (const o of q.hurt) {
           if (!o.alive || !(o.part === 'chest' || o.part === 'head' || o.part === 'core')) continue;
-          const reach = (h.r + o.r) * 0.8;
+          const reach = visR(h.part, h.r) + visR(o.part, o.r);
           const dsq = segSegDistSq(h.ax, h.ay, h.az, h.bx, h.by, h.bz, o.ax, o.ay, o.az, o.bx, o.by, o.bz, seg);
           if (dsq < reach * reach) worst = Math.max(worst, reach - Math.sqrt(dsq));
         }
@@ -445,7 +445,7 @@ export class World {
       if (!h.alive || h.part === 'fistL' || h.part === 'fistR') continue;
       for (const q of o.hurt) {
         if (!q.alive || !(q.part === 'legL' || q.part === 'legR' || q.part === 'core')) continue;
-        const reach = (h.r + q.r) * 0.8;
+        const reach = visR(h.part, h.r) + visR(q.part, q.r);
         const dsq = segSegDistSq(q.ax, q.ay, q.az, q.bx, q.by, q.bz, h.ax, h.ay, h.az, h.bx, h.by, h.bz, seg);
         if (dsq >= reach * reach) continue;
         const pen = reach - Math.sqrt(dsq);
