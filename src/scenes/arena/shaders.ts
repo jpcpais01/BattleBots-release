@@ -323,10 +323,10 @@ export function createBarrierMaterial(theme: ArenaTheme, u: ArenaUniforms): Shad
     depthWrite: false,
     side: DoubleSide,
     blending: AdditiveBlending,
-    uniforms: { uTime: u.uTime, uColA: new Uniform(new Color(theme.led).lerp(new Color(0xdfe8f6), 0.8)), uColB: new Uniform(new Color(theme.led2).lerp(new Color(0xdfe8f6), 0.75)), uGain: new Uniform(0.4) },
+    uniforms: { uTime: u.uTime, uColA: new Uniform(new Color(theme.led).lerp(new Color(0xdfe8f6), 0.8)), uColB: new Uniform(new Color(theme.led2).lerp(new Color(0xdfe8f6), 0.75)), uGain: new Uniform(0.4), uFrost: new Uniform(theme.glass?.haze ?? 0), uFrostCol: new Uniform(new Color(theme.glass?.tint ?? 0xffffff)) },
     vertexShader: /* glsl */ `varying vec2 vUv; varying vec3 vW; void main(){ vUv = uv; vec4 wp = modelMatrix * vec4(position, 1.0); vW = wp.xyz; gl_Position = projectionMatrix * viewMatrix * wp; }`,
     fragmentShader: /* glsl */ `
-      uniform float uTime; uniform vec3 uColA; uniform vec3 uColB; uniform float uGain;
+      uniform float uTime; uniform vec3 uColA; uniform vec3 uColB; uniform float uGain; uniform float uFrost; uniform vec3 uFrostCol;
       varying vec2 vUv; varying vec3 vW;
       float h21(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
       float hexd(vec2 p){ p = abs(p); return max(dot(p, vec2(0.8660254, 0.5)), p.y); }
@@ -341,7 +341,10 @@ export function createBarrierMaterial(theme: ArenaTheme, u: ArenaUniforms): Shad
         float ang = atan(vW.z, vW.x);
         float travel = pow(0.5 + 0.5 * sin(ang * 5.0 - uTime * 1.1), 6.0);
         float top = smoothstep(0.93, 1.0, vUv.y) * 0.6 + smoothstep(0.08, 0.0, vUv.y) * 0.4;
-        float v = edge * (0.02 + 0.1 * travel) * 0.7 + tw * edge * 0.035 + top * 0.2;
+        float dCam = distance(cameraPosition, vW);
+        // the hex grid is a faint energy hint only: about a third of its old strength, and it dies out with distance so the crowd behind reads clean
+        float gridFade = 1.0 - smoothstep(6.0, 15.0, dCam);
+        float v = (edge * (0.02 + 0.1 * travel) * 0.7 + tw * edge * 0.035) * 0.3 * gridFade + top * 0.2;
         v *= 0.55 + 0.45 * smoothstep(0.0, 0.25, vUv.y);
 
         // polycarbonate: panel-local coordinates from the octagon edge this fragment is on
@@ -363,9 +366,15 @@ export function createBarrierMaterial(theme: ArenaTheme, u: ArenaUniforms): Shad
         // fine scratches
         float scr = smoothstep(0.985, 1.0, h21(floor(vec2(uAlong * 80.0 + vW.y * 11.0, vW.y * 60.0))));
         float rim = (1.0 - smoothstep(0.0, 0.018, min(pf, 1.0 - pf))) * 0.9;   // thin lit seam at the panel joints
-        v += sheen * 0.1 + fres * 0.07 + scr * 0.04 + rim * 0.1;
-        v *= smoothstep(2.5, 8.0, distance(cameraPosition, vW));
+        // glass details are strongest at grazing angles / close up and fade out looking straight through at far panels
+        float glass = mix(0.45, 1.0, fres) * (0.5 + 0.5 * gridFade);
+        v += (sheen * 0.1 + fres * 0.07 + scr * 0.04) * glass + rim * 0.1 * (0.5 + 0.5 * gridFade);
+        // frost / dust film on the panels (theme glass.haze): a soft tinted veil, thicker towards the bottom and at the seams, with a little crystalline grain
+        float frost = uFrost * (0.05 + 0.05 * (1.0 - vUv.y) + 0.05 * (1.0 - pEdge) + 0.05 * h21(floor(vec2(uAlong * 14.0, vW.y * 14.0))) + 0.04 * fres);
+        v += frost;
+        v *= smoothstep(2.5, 8.0, dCam);
         vec3 col = mix(uColA, uColB, 0.5 + 0.5 * sin(ang * 3.0 + uTime * 0.4)) * uGain;
+        col = mix(col, uFrostCol * uGain * 1.5, clamp(uFrost * 0.6 * frost / max(v, 0.02), 0.0, 0.85));
         col = mix(col, vec3(0.78, 0.86, 1.0) * uGain, clamp(sheen * 0.8 + rim, 0.0, 1.0));
         gl_FragColor = vec4(col, clamp(v, 0.0, 1.0));
       }`,

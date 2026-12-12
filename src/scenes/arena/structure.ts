@@ -2,7 +2,7 @@ import { BufferGeometry, Float32BufferAttribute, Vector3 } from 'three';
 import { Geo, Mat, quatFromY, Var, type LP, type V3 } from '../../bots/geo/kit';
 import { Color } from 'three';
 import type { TierSpec } from './crowd';
-import type { ArenaTheme } from './themes';
+import { washOf, type ArenaTheme } from './themes';
 import { Ring } from './ringMaterial';
 import { STRIP_CELLS } from './signage';
 
@@ -463,7 +463,7 @@ export function buildArenaGeometry(theme: ArenaTheme): ArenaGeometry {
   // ---- overhead truss ring + spotlights ---------------------------------------------------------
   const spots: Array<{ pos: Vector3; target: Vector3; tint: Color; pool: boolean }> = [];
   // beams are white-ish with only a hint of the theme colour (the venue is dark: coloured spill reads as a colour cast)
-  const tintA = new Color(theme.spot).lerp(new Color(theme.led), 0.3), tintB = new Color(theme.led).lerp(new Color(0xffffff), 0.6), tintC = new Color(theme.led2).lerp(new Color(0xffffff), 0.6);
+  const tintA = new Color(theme.spot).lerp(new Color(washOf(theme)), 0.3), tintB = new Color(washOf(theme)).lerp(new Color(0xffffff), 0.6), tintC = new Color(theme.led2).lerp(new Color(0xffffff), 0.6);
   const trussTargets: V3[] = [[-2.3, 0, -0.9], [2.3, 0, -0.9], [2.3, 0, 0.9], [-2.3, 0, 0.9]];
   const tw = 0.56;
   eachEdge(g, A.trussA, (gg, len, k) => {

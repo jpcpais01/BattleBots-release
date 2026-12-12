@@ -47,7 +47,7 @@ import { ARENA, buildArenaGeometry, C8, T8 } from './structure';
 import { buildThemeProps, type ThemeProps } from './props';
 import { buildWallCard } from './wallcard';
 import { createRingMaterial, type RingMaterial } from './ringMaterial';
-import { arenaLivery, themeFor, type ArenaTheme } from './themes';
+import { arenaLivery, themeFor, washOf, type ArenaTheme } from './themes';
 
 export { THEMES, THEME_IDS } from './themes';
 
@@ -160,7 +160,7 @@ export class ArenaScene implements GameScene {
       createRimSpot(softRim(theme.rimA), RIM_CD, new Vector3(6.0, 6.4, -6.0), new Vector3(-0.5, 1.3, 0.5), 0.36, 13),
       createRimSpot(softRim(theme.rimB), RIM_CD * 0.8, new Vector3(-6.4, 5.6, -4.6), new Vector3(0.5, 1.3, 0.3), 0.34, 13),
     );
-    setBotRim(theme.led, 0.3);
+    setBotRim(washOf(theme), 0.3);
 
     // ---- architecture --------------------------------------------------------------------------
     const geo = buildArenaGeometry(theme);
@@ -205,7 +205,7 @@ export class ArenaScene implements GameScene {
     });
     floorMat.onBeforeCompile = (sh) => {
       sh.uniforms.uTime = this.uniforms.uTime;
-      sh.uniforms.uRA = new Uniform(new Color(theme.led));
+      sh.uniforms.uRA = new Uniform(new Color(washOf(theme)));
       sh.uniforms.uRB = new Uniform(new Color(theme.led2));
       sh.uniforms.uRWall = new Uniform(new Color(theme.wall));
       sh.uniforms.uRScr = new Uniform(new Color(theme.screenB));

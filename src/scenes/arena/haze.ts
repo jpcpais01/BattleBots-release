@@ -1,6 +1,6 @@
 import { AdditiveBlending, BufferGeometry, Color, DoubleSide, Float32BufferAttribute, Mesh, ShaderMaterial, Uniform, Vector3 } from 'three';
 import type { ArenaUniforms } from './shaders';
-import type { ArenaTheme } from './themes';
+import { washOf, type ArenaTheme } from './themes';
 
 /**
  * Atmosphere: ONE draw call, additive, no depth writes.
@@ -86,7 +86,7 @@ export function createHaze(theme: ArenaTheme, u: ArenaUniforms, spots: BeamSpot[
       uTgt: new Uniform(tgt),
       uTint: new Uniform(tint),
       uPh: new Uniform(ph),
-      uFogCol: new Uniform(new Color(theme.led).lerp(new Color(0xffffff), 0.2)),
+      uFogCol: new Uniform(new Color(washOf(theme)).lerp(new Color(0xffffff), 0.2)),
       uSpread: new Uniform(1.7),
     },
     vertexShader: /* glsl */ `

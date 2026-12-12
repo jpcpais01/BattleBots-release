@@ -11,7 +11,7 @@ import {
   Vector3,
 } from 'three';
 import { Rng } from '../../core/rng';
-import type { ArenaTheme } from './themes';
+import { washOf, type ArenaTheme } from './themes';
 import type { ArenaUniforms } from './shaders';
 
 export interface TierSpec {
@@ -739,11 +739,11 @@ export function createCrowd(theme: ArenaTheme, u: ArenaUniforms, tiers: TierSpec
     uFlashK: flashKU,
     uTint: new Uniform(new Color(theme.crowdTint)),
     uKey: new Uniform(new Color(0xe9eefb).lerp(new Color(theme.screenB), 0.15)),
-    uRim: new Uniform(new Color(theme.led).lerp(new Color(0xffffff), 0.4)),
+    uRim: new Uniform(new Color(washOf(theme)).lerp(new Color(0xffffff), 0.4)),
     uFog: new Uniform(new Color(theme.fog)),
     uFogD: new Uniform(theme.fogDensity),
     uPhone: new Uniform(new Color(0xcfe6ff)),
-    uTeam: new Uniform(new Color(theme.led).lerp(new Color(0x9aa4b4), 0.5)),
+    uTeam: new Uniform(new Color(washOf(theme)).lerp(new Color(0x9aa4b4), 0.5)),
     uTeam2: new Uniform(new Color(theme.led2).lerp(new Color(0x9aa4b4), 0.5)),
   });
   const cheerU = new Uniform(0.15), gaspU = new Uniform(0), waveU = new Uniform(-100), flashTU = new Uniform(-100), flashKU = new Uniform(1);
