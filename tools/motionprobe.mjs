@@ -7,7 +7,7 @@ const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf('--' + k); return i >= 0 ? args[i + 1] : d; };
 const pairs = (args[0] ?? 'kodiak:zephyr').split(',').map((s) => s.split(':'));
 const SEEDS = Number(opt('seeds', 2)), STEPS = Number(opt('steps', 5400)), RAW = opt('raw', '0') === '1';
-const { browser, page, logs } = await open('scene=fight&quality=low&difficulty=3', 320, 180);
+const { browser, page, logs } = await open('scene=fight&quality=low&difficulty=3' + (process.env.EXTRA ?? ''), 320, 180);
 await ready(page);
 await page.evaluate(() => __bb.setTimeScale(0));
 const NAMES = ['pelvis', 'spine', 'chest', 'neck', 'head', 'upperArmL', 'upperArmR', 'forearmL', 'forearmR', 'handL', 'handR', 'thighL', 'thighR', 'shinL', 'shinR', 'footL', 'footR'];

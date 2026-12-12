@@ -1,4 +1,5 @@
-import { Box3, Vector3 } from 'three';
+import { Box3, Quaternion, Vector3 } from 'three';
+import { newSegHit, segSegDistSq } from './geometry';
 import { Animator } from '../anim/animator';
 import { angleDiff, clamp, damp, hyp2, hyp3 } from '../anim/curves';
 import { MOVES } from '../anim/library';
@@ -16,6 +17,11 @@ const SRC: Record<HitSrc, number> = { fist0: 0, fist1: 1, foot0: 2, foot1: 3, sh
 const FIST_KEY = { L: 'fist.L.strike', R: 'fist.R.strike' } as const;
 const SOLE_KEY = { L: 'foot.L.sole', R: 'foot.R.sole' } as const;
 const _v = new Vector3();
+const _cq = new Quaternion();
+const _cp = new Vector3();
+const _cseg = newSegHit();
+/** hurt capsules are drawn generously for hit tests; the visible shell is about this fraction of their radius */
+const VIS_R = 0.8;
 const _v2 = new Vector3();
 
 /** world-space capsule of one hurtbox, refreshed once per sim step */
@@ -197,6 +203,7 @@ export class Fighter {
     this.srcR[0] = this.srcR[1] = fd.palmW * 0.72 + 0.04;
     const ld = bot.parts.legs.dims;
     this.srcR[2] = this.srcR[3] = ld.footW * 0.8 + 0.05;
+    this.footW = ld.footW;
     this.srcR[4] = this.srcR[5] = 0.24;
     this.calibrateLying();
   }
@@ -233,6 +240,9 @@ export class Fighter {
     this.lastPosX = x;
     this.lastPosZ = z;
     this.velX = this.velZ = 0;
+    this.tgtX = this.postX = x;
+    this.tgtZ = this.postZ = z;
+    this.svx = this.svz = 0;
     this.cmd = null;
     this.refreshSources(true);
     this.updateHurt();
@@ -545,24 +555,66 @@ export class Fighter {
     let wz = -this.vlx * s + this.vlz * c;
     wx += this.kbx;
     wz += this.kbz;
-    this.x += wx * dt + rootDx * c + rootDz * s;
-    this.z += wz * dt - rootDx * s + rootDz * c;
+    // every displacement source (footwork, a move's root motion, knockback) drives a target; the body follows it through a critically damped
+    // spring, so its velocity never jumps: a lunge accelerates, a stop decelerates, a heavy bot carries its momentum (collision pushes in
+    // World move body and target together, see `stepSpring`)
+    this.tgtX += this.x - this.postX;
+    this.tgtZ += this.z - this.postZ;
+    this.tgtX += wx * dt + rootDx * c + rootDz * s;
+    this.tgtZ += wz * dt - rootDx * s + rootDz * c;
     // a lunge stops at the opponent's body instead of running through it (the torso push in World handles the lean on top of this)
     if (rootDz > 0.0004 && this.state === 'move' && opp.lyingAmt() < 0.3) {
-      const ox = opp.x - this.x;
-      const oz = opp.z - this.z;
+      const ox = opp.x - this.tgtX;
+      const oz = opp.z - this.tgtZ;
       const od = hyp2(ox, oz) || 1e-4;
       const min = this.radius + opp.radius + 0.03;
       if (od < min) {
-        this.x -= (ox / od) * (min - od);
-        this.z -= (oz / od) * (min - od);
+        this.tgtX -= (ox / od) * (min - od);
+        this.tgtZ -= (oz / od) * (min - od);
       }
     }
+    this.stepSpring(dt);
     const kbk = Math.exp(-dt * (3.2 + 2.2 * this.massN));
     this.kbx *= kbk;
     this.kbz *= kbk;
     if (Math.abs(this.kbx) < 0.01) this.kbx = 0;
     if (Math.abs(this.kbz) < 0.01) this.kbz = 0;
+  }
+
+  /** body position target (see step) and the spring that follows it */
+  private tgtX = 0;
+  private tgtZ = 0;
+  private svx = 0;
+  private svz = 0;
+  /** position at the end of the last step: anything that moved the body since (collisions, clinch, ring) moves the target too */
+  private postX = 0;
+  private postZ = 0;
+
+  /** set by World while a scripted grapple places the bodies: no spring, no carried momentum */
+  kinematic = false;
+
+  private stepSpring(dt: number): void {
+    if (this.kinematic) {
+      this.tgtX = this.postX = this.x;
+      this.tgtZ = this.postZ = this.z;
+      this.svx = this.svz = 0;
+      this.cOff[0].set(0, 0, 0);
+      this.cOff[1].set(0, 0, 0);
+      return;
+    }
+    // stiffer for light bots; a knocked-back or falling body follows the hit almost rigidly (the impulse itself is the event)
+    const w = (this.state === 'move' || this.state === 'idle' ? 30 - 8 * this.massN : 42);
+    const e = Math.exp(-w * dt);
+    let y = this.x - this.tgtX;
+    let j = this.svx + w * y;
+    this.x = this.tgtX + (y + j * dt) * e;
+    this.svx = (this.svx - w * j * dt) * e;
+    y = this.z - this.tgtZ;
+    j = this.svz + w * y;
+    this.z = this.tgtZ + (y + j * dt) * e;
+    this.svz = (this.svz - w * j * dt) * e;
+    this.postX = this.x;
+    this.postZ = this.z;
   }
 
   private toIdle(): void {
@@ -573,6 +625,15 @@ export class Fighter {
 
   private onMoveDone(kind: string): void {
     this.runner.stop();
+    if (this.state === 'down') {
+      // back on its feet: the legs take the weight with a dip and a wobble before the guard settles (not a snap to attention)
+      const rs = this.anim.react;
+      rs.kick(RS.drop, 2.6 + 1.2 * this.massN);
+      rs.kick(RS.chP, 1.6);
+      rs.kick(RS.pvX, this.rng.sign() * 0.7);
+      rs.kick(RS.chR, this.rng.sign() * 1.4);
+      this.anim.interrupt(0.2);
+    }
     if (this.state === 'move' || this.state === 'stagger' || this.state === 'down') {
       this.state = 'idle';
       this.stateT = 0;
@@ -848,15 +909,37 @@ export class Fighter {
   }
 
   /** lock up with `p` (clinch): both bots hold each other until the World breaks it */
-  enterClinch(p: Fighter): void {
+  enterClinch(p: Fighter, headSide = 1, grip = 0): void {
     this.state = 'clinch';
     this.clinchWith = p;
     this.clinchT = 0;
     this.clinches++;
     this.cmd = null;
     this.rootScale = 1;
-    this.runner.start(this.idx === 0 ? MOVES.clinchHold : MOVES.clinchHoldB, 1);
+    this.clinchSide = headSide;
+    this.clinchGrip = grip;
+    this.gripAt = 0.6 + 0.5 * this.rng.next();
+    // the pose variant tilts the head toward the lead ('') or the rear ('R') side: pick the one that lands on the shared own-side
+    const leadIsLeft = this.lead === 'L';
+    const v = (headSide > 0) === leadIsLeft ? '' : 'R';
+    this.runner.start(MOVES[(this.idx === 0 ? 'clinchHold' : 'clinchHoldB') + v], 1);
   }
+
+  private downLifeT = 0.4;
+
+  /** sole width (m), for foot placement around the other bot */
+  footW = 0.15;
+
+  /** visible radius of the chest plate (hurt capsule without the hit-test margin) */
+  chestR(): number {
+    for (let i = 0; i < this.hurt.length; i++) if (this.hurt[i].part === 'chest') return this.hurt[i].r * VIS_R;
+    return this.radius * 0.6;
+  }
+
+  /** tie-up: +1 heads to the own left, -1 to the right (both bots share it); grip 0 collar tie + underhook, 1 plum (both hands behind the neck), 2 body lock */
+  clinchSide = 1;
+  clinchGrip = 0;
+  gripAt = 0;
 
   /** callback set by the World: aim the hands for a running grapple (true = handled) */
   grappleAim: ((f: Fighter) => boolean) | null = null;
@@ -917,6 +1000,114 @@ export class Fighter {
     this.hitDz = dz;
   }
 
+  // ---- contact -------------------------------------------------------------------------------------
+
+  /** hurt indices [forearm, hand] per arm index (0 lead, 1 rear), resolved on first use */
+  private armHurt: number[][] | null = null;
+  /** diagnostics: summed hand correction this step (m) */
+  contactPush = 0;
+
+  private readonly cNeed = [new Vector3(), new Vector3()];
+  /** applied (smoothed) hand correction per arm, world space */
+  private readonly cOff = [new Vector3(), new Vector3()];
+
+  /** world-space push that takes arm `i` (hand + forearm) out of the opponent's capsules; false when there is no overlap */
+  private contactNeed(i: number, armShare: number, out: Vector3): boolean {
+    const opp = this.opp;
+    const cm = this.runner.cm;
+    const clinch = this.state === 'clinch' || (this.state === 'move' && !!cm && !!(cm.def.hit?.grab || cm.def.hit?.push));
+    let px = 0, py = 0, pz = 0;
+    for (let c = 0; c < 2; c++) {
+      const hi = this.armHurt![i][c];
+      if (hi < 0) continue;
+      const h = this.hurt[hi];
+      if (!h.alive) continue;
+      for (let j = 0; j < opp.hurt.length; j++) {
+        const o = opp.hurt[j];
+        if (!o.alive) continue;
+        const oArm = o.part === 'armL' || o.part === 'armR' || o.part === 'fistL' || o.part === 'fistR';
+        // locked in a clinch the arms tangle by design; the hands still rest on the partner's plating, never inside it
+        if (clinch && oArm) continue;
+        const reach = (h.r + o.r) * VIS_R;
+        const dsq = segSegDistSq(h.ax, h.ay, h.az, h.bx, h.by, h.bz, o.ax, o.ay, o.az, o.bx, o.by, o.bz, _cseg);
+        if (dsq >= reach * reach) continue;
+        const d = Math.sqrt(dsq);
+        const s = _cseg.s, t = _cseg.t;
+        let nx = h.ax + (h.bx - h.ax) * s - (o.ax + (o.bx - o.ax) * t);
+        let ny = h.ay + (h.by - h.ay) * s - (o.ay + (o.by - o.ay) * t);
+        let nz = h.az + (h.bz - h.az) * s - (o.az + (o.bz - o.az) * t);
+        if (d > 1e-4) { nx /= d; ny /= d; nz /= d; } else { nx = this.x - opp.x; ny = 0; nz = this.z - opp.z; const l = hyp2(nx, nz) || 1; nx /= l; nz /= l; }
+        // the hand moves its own capsule fully; the forearm only near the wrist; arm-on-arm is shared with the other bot
+        const w = (c === 1 ? 1 : 0.25 + 0.75 * s) * (oArm ? armShare : 1);
+        const pen = (reach - d) * w;
+        px += nx * pen; py += ny * pen; pz += nz * pen;
+      }
+    }
+    if (hyp3(px, py, pz) < 0.004) return false;
+    out.set(px, py, pz);
+    return true;
+  }
+
+  /**
+   * Real contact (after both bodies are posed and hits were tested): a fist or forearm that would sink into the other bot's head, body or
+   * arms is pushed back to the surface and the arm is re-solved, so a guard stops a punch on the gloves, a landed punch stops on the plate
+   * and two guards rest against each other instead of passing through. Arm-on-arm contact is split between the two bots.
+   */
+  contactPass(armShare = 0.5): void {
+    this.contactPush = 0;
+    const opp = this.opp;
+    if (this.state === 'ko' || this.lyingAmt() > 0.05 || opp.lyingAmt() > 0.3) {
+      this.cOff[0].set(0, 0, 0);
+      this.cOff[1].set(0, 0, 0);
+      return;
+    }
+    if (!this.armHurt) {
+      this.armHurt = [0, 1].map((i) => {
+        const sd = this.anim.sideOf(i);
+        return [this.hurt.findIndex((h) => h.id === `forearm.${sd}`), this.hurt.findIndex((h) => h.id === `hand.${sd}`)];
+      });
+    }
+    const chest = this.bot.joints.chest;
+    const need = this.cNeed;
+    need[0].set(0, 0, 0);
+    need[1].set(0, 0, 0);
+    // two passes measure the full correction (the first push can slide a forearm onto something else)
+    for (let it = 0; it < 2; it++) {
+      let moved = false;
+      for (let i = 0; i < 2; i++) {
+        if (!this.armPresent(i) || this.anim.limp[i]) continue;
+        if (!this.contactNeed(i, armShare, _cp)) continue;
+        need[i].add(_cp);
+        chest.getWorldQuaternion(_cq).invert();
+        this.anim.contactArm(i, _cp.copy(need[i]).applyQuaternion(_cq));
+        moved = true;
+      }
+      if (!moved) break;
+      this.updateHurt();
+    }
+    // the applied correction is a servo, not a teleport: it engages fast (a guard stops a fist within a frame or two) and lets go smoothly
+    const dt = 1 / 60;
+    for (let i = 0; i < 2; i++) {
+      const off = this.cOff[i];
+      const n = need[i];
+      const nl = n.length();
+      if (nl > 0.3) n.multiplyScalar(0.3 / nl);
+      const ol = off.length();
+      if (nl >= ol) {
+        _cp.subVectors(n, off);
+        const l = _cp.length();
+        const mx = 0.075;
+        off.addScaledVector(_cp, l > mx ? mx / l : 1);
+      } else off.lerp(n, 1 - Math.exp(-14 * dt));
+      if (off.lengthSq() < 1e-6 && nl === 0) { off.set(0, 0, 0); if (ol === 0) continue; }
+      chest.getWorldQuaternion(_cq).invert();
+      this.anim.contactArm(i, _cp.copy(off).applyQuaternion(_cq));
+      this.contactPush += off.length();
+    }
+    this.updateHurt();
+    if (this.contactPush > 0) this.refreshSources();
+  }
+
   // ---- animation ------------------------------------------------------------------------------------
 
   /** push the (collision-resolved) root into the animator, aim IK, solve, and refresh hit data */
@@ -956,6 +1147,37 @@ export class Fighter {
     for (let i = 0; i < opp.hurt.length; i++) if (opp.hurt[i].id === 'head') headHb = opp.hurt[i];
     if (headHb && headHb.alive) a.look.set((headHb.ax + headHb.bx) * 0.5, (headHb.ay + headHb.by) * 0.5, (headHb.az + headHb.bz) * 0.5);
     else a.look.set(opp.x, opp.bot.height * 0.78, opp.z);
+    // footwork knows where the other bot stands: square up in a clinch, never plant a foot on the other bot's feet
+    const lo = a.loco;
+    lo.clinchK = damp(lo.clinchK, this.state === 'clinch' && !this.kinematic ? 1 : 0, 6, dt);
+    lo.avoidN = 0;
+    if (opp.lyingAmt() < 0.3) {
+      const of = opp.anim.loco.feet;
+      for (let i = 0; i < 2; i++) {
+        if (!of[i].present) continue;
+        lo.avoid[lo.avoidN * 2] = of[i].x;
+        lo.avoid[lo.avoidN * 2 + 1] = of[i].z;
+        lo.avoidN++;
+      }
+      lo.avoidR = (this.footW + opp.footW) * 0.75 + 0.06;
+    }
+    // on the floor during the count the body is alive: heavy breathing, a leg that slides and draws up, an arm that paws at the canvas,
+    // the head lifting to look for the referee, more often as the count runs (a bot that will be counted out stirs less)
+    if (this.state === 'down' && this.runner.holding && dt > 0) {
+      const rs = a.react;
+      this.downLifeT -= dt;
+      rs.kick(RS.chP, Math.sin(this.t * (5.2 + 2 * this.massN)) * 0.35 * dt * 60 * 0.08);
+      if (this.downLifeT <= 0) {
+        const will = clamp(this.getUpAt < 9 ? 1 - this.downT / Math.max(0.5, this.getUpAt) * 0.3 : 0.35, 0.2, 1);
+        this.downLifeT = (0.5 + this.rng.next() * 0.9) / will;
+        const r = this.rng.next();
+        const sg = this.rng.sign();
+        if (r < 0.3) { rs.kick(RS.hdP, -2.2 * will); rs.kick(RS.chP, -1.0 * will); }
+        else if (r < 0.55) rs.kick(sg > 0 ? RS.a0Y : RS.a1Y, 2.4 * will);
+        else if (r < 0.8) { rs.kick(RS.pvX, sg * 0.5 * will); rs.kick(RS.chR, sg * 1.4 * will); }
+        else { rs.kick(RS.hdY, sg * 2.0); rs.kick(RS.hdR, -sg * 1.2); }
+      }
+    }
     this.updateAim();
     a.update(dt);
     a.applySim();
@@ -971,7 +1193,7 @@ export class Fighter {
     a.kickHold[0] = a.kickHold[1] = false;
     if (this.state === 'clinch' && this.clinchWith) {
       if (this.grappleAim && this.grappleAim(this)) return;
-      this.twoHandAim(this.clinchWith, 'collar');
+      this.clinchAim(this.clinchWith);
       return;
     }
     const r = this.runner;
@@ -1064,6 +1286,31 @@ export class Fighter {
     a.aim[1].copy(pts[2 + (1 - near0)]);
     a.aimValid[0] = a.aimValid[1] = true;
   }
+  /** tie-up hands: anchors on the partner's back (collar tie behind the neck, underhook behind the shoulder blade, body lock round the waist) */
+  private clinchAim(p: Fighter): void {
+    const a = this.anim;
+    const pr = p.bot.rig;
+    const PM = p.bot.joints.chest.matrixWorld;
+    const Ap = p.anim.A;
+    const J = this.bot.joints;
+    const pts = this.clinchPts;
+    const headKey = this.clinchSide > 0 ? 'L' : 'R';
+    for (let i = 0; i < 2; i++) {
+      if (!this.armPresent(i)) continue;
+      const kind = this.clinchGrip === 1 ? 0 : this.clinchGrip === 2 ? 2 : a.sideOf(i) === headKey ? 1 : 0;
+      for (let k = 0; k < 2; k++) {
+        const sx = k === 0 ? -1 : 1;
+        if (kind === 0) pts[k].set(sx * pr.shoulderX * 0.24, pr.neckY - 0.03 * Ap, -0.14 * Ap);
+        else if (kind === 1) pts[k].set(sx * pr.shoulderX * 1.0, pr.shoulderY - 0.24 * Ap, -0.2 * Ap);
+        else pts[k].set(sx * pr.shoulderX * 0.6, pr.shoulderY - 0.62 * Ap, -0.18 * Ap);
+        pts[k].applyMatrix4(PM);
+      }
+      _v2.set(a.signOf(i) * this.bot.rig.shoulderX, this.bot.rig.shoulderY, 0).applyMatrix4(J.chest.matrixWorld);
+      a.aim[i].copy(pts[0].distanceToSquared(_v2) <= pts[1].distanceToSquared(_v2) ? pts[0] : pts[1]);
+      a.aimValid[i] = true;
+    }
+  }
+
   private readonly clinchPts = [new Vector3(), new Vector3(), new Vector3(), new Vector3()];
 
   /** runner serial of the move whose aim point each hit source last set */

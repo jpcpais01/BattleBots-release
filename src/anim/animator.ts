@@ -55,6 +55,13 @@ const FOOT_SLEW = 8.5;
  * for legs (planted/stepping or kicking) and arms (pose targets blended with the attack-aim target), spine
  * / chest twist with head look-at. Results are stored for render interpolation between sim steps.
  */
+/** slerp `q` back toward `p` so it is at most MAX_JOINT_STEP away */
+function capStep(q: Quaternion, p: Quaternion): void {
+  const d = Math.min(1, Math.abs(p.x * q.x + p.y * q.y + p.z * q.z + p.w * q.w));
+  const ang = 2 * Math.acos(d);
+  if (ang > MAX_JOINT_STEP) q.copy(_ql.copy(p).slerp(q, MAX_JOINT_STEP / ang));
+}
+
 export class Animator {
   readonly bot: Bot;
   readonly runner: MoveRunner;
@@ -303,6 +310,9 @@ export class Animator {
 
   // ---- pose composition -----------------------------------------------------------------------------
 
+  /** countdown to the next idle stance shift */
+  private shiftT = 1;
+
   private composePose(dt: number): void {
     const tgt = this.tgt;
     const t = this.time + this.phase;
@@ -337,12 +347,29 @@ export class Animator {
     tgt[CH.nRoll] += (0.015 * Math.sin(t * 1.3) + P.head * Math.sin(this.phW * 1.37 + 1.1)) * k + 0.03 * n3 * k;
     tgt[CH.nYaw] += P.head * 0.6 * Math.sin(this.phW * 0.83 + 2.3) * k + 0.05 * n2 * k;
     // the two hands drift independently (guard height, reach, width), and a tired / hurt bot lets them sag
-    tgt[CH.ay0] += P.hands - 0.06 * tired - 0.05 * hurtK + (0.014 * Math.sin(t * 3.6) + 0.03 * n2 + 0.01 * br) * k;
-    tgt[CH.az0] += (0.016 * Math.sin(t * 2.8 + 1.2) + 0.03 * n4) * k;
-    tgt[CH.ay1] += P.hands - 0.07 * tired - 0.05 * hurtK + (0.012 * Math.sin(t * 3.1 + 2.0) + 0.03 * n6 + 0.01 * br) * k;
-    tgt[CH.az1] += (0.014 * Math.sin(t * 2.3 + 0.4) + 0.025 * n1) * k;
+    tgt[CH.ay0] += P.hands - 0.06 * tired - 0.05 * hurtK + (0.025 * Math.sin(t * 3.6) + 0.05 * n2 + 0.01 * br) * k;
+    tgt[CH.az0] += (0.035 * Math.sin(t * 2.8 + 1.2) + 0.05 * n4) * k;
+    tgt[CH.ay1] += P.hands - 0.07 * tired - 0.05 * hurtK + (0.02 * Math.sin(t * 3.1 + 2.0) + 0.045 * n6 + 0.01 * br) * k;
+    tgt[CH.az1] += (0.025 * Math.sin(t * 2.3 + 0.4) + 0.04 * n1) * k;
     tgt[CH.ax0] += P.wide + 0.02 * n5 * k;
     tgt[CH.ax1] += P.wide + 0.02 * n3 * k;
+    // rhythm: the weight rocks forward and back on a slow drift (in-and-out like a fighter measuring range), and every second or two a
+    // small "stance shift" (a shoulder feint, a hand pump, a head dip) fires through the reaction springs, so a waiting bot is never a statue
+    tgt[CH.pZ] += 0.03 * Math.sin(this.phS * 0.63 + 1.7) * k * (1 - 0.4 * tired);
+    if (k > 0.5 && dt > 0 && (!this.runner.cm || this.runner.done)) {
+      this.shiftT -= dt;
+      if (this.shiftT <= 0) {
+        const h = Math.sin(t * 12.9898 + this.phase * 78.233) * 43758.5453;
+        const r = h - Math.floor(h);
+        this.shiftT = 0.9 + 1.4 * r;
+        const sg = r < 0.5 ? -1 : 1;
+        const rs = this.react;
+        if (r < 0.3) { rs.kick(RS.chY, sg * 1.3); rs.kick(RS.a0Z, 0.9); }
+        else if (r < 0.55) { rs.kick(RS.hdP, 1.6); rs.kick(RS.drop, 0.5); }
+        else if (r < 0.8) { rs.kick(RS.spY, sg * 1.0); rs.kick(RS.a1Y, 0.7); }
+        else { rs.kick(RS.chR, sg * 0.9); rs.kick(RS.pvX, sg * 0.25); }
+      }
+    }
     // heels: lifted at the top of the bounce (toes stay planted)
     const hl = P.heel * (0.55 - 0.45 * bp) * bounce;
     tgt[CH.hl0] += hl;
@@ -792,7 +819,11 @@ export class Animator {
         }
         _v3.subVectors(_v1, _v2);
         const d = _v3.length();
-        const reach = A * 0.982;
+        // the aim may ask a little past the reach: the IK's soft saturation turns that into a fist still easing out, not a frozen arm
+        // never further than the pose's own extension (+ a little): in the recovery the pose pulls the fist back at once even while the
+        // aim weight is still fading, instead of the arm hanging locked out toward a target that is out of range
+        const pdx = tx - _v2.x, pdy = ty - _v2.y, pdz = tz - _v2.z;
+        const reach = Math.min(A * 1.12, Math.sqrt(pdx * pdx + pdy * pdy + pdz * pdz) + 0.08 * A);
         if (d > reach) _v3.multiplyScalar(reach / d);
         _v1.addVectors(_v2, _v3);
         // a held hand (grapple) is pinned all the way to its anchor; a strike keeps a little of the pose so the fist never locks onto a moving target
@@ -845,6 +876,9 @@ export class Animator {
       }
       _pole.set(side * out[CHI.aex[i]], out[CHI.aey[i]], -0.15);
       if (this.armPerpOk[i] && !instant) limitPoleTwist(_v2, _v1, _pole, this.armPerp[i], 0.42);
+      this.armT[i].copy(_v1);
+      this.armPole[i].copy(_pole);
+      this.armTOk[i] = true;
       solveTwoBone(_v2, _v1, r.upper, r.fore, _pole, _res, 1);
       this.armPerp[i].copy(_res.perp);
       this.armPerpOk[i] = true;
@@ -859,6 +893,43 @@ export class Animator {
       eul(J.hand[k].quaternion, out[CHI.awp[i]], out[CHI.awr[i]] * side, 0);
       this.lim(J.hand[k].quaternion, JI.hand + ao);
     }
+  }
+
+  /** final IK target and pole of each arm this step (chest space): the contact pass re-solves from here */
+  readonly armT = [new Vector3(), new Vector3()];
+  readonly armPole = [new Vector3(), new Vector3()];
+  readonly armTOk = [false, false];
+
+  /**
+   * Contact pass (World, after both bodies are posed): arm `i` is re-solved with its hand target moved by `off` (chest space), so a fist or
+   * forearm that would sink into the other bot rests on its surface instead. The hand keeps its wrist pose. Callable repeatedly: it always
+   * starts from the step's own target, `off` is the total correction.
+   */
+  contactArm(i: number, off: Vector3): void {
+    if (!this.armPresent[i] || !this.armTOk[i]) return;
+    const r = this.bot.rig;
+    const J = this.bot.joints;
+    const k = this.sideOf(i);
+    _v2.set(this.signOf(i) * r.shoulderX, r.shoulderY, 0);
+    _v1.copy(this.armT[i]).add(off);
+    _v3.subVectors(_v1, _v2);
+    const d = _v3.length();
+    const reach = this.A * 0.982;
+    if (d > reach) _v1.copy(_v2).addScaledVector(_v3, reach / d);
+    _pole.copy(this.armPole[i]);
+    limitPoleTwist(_v2, _v1, _pole, this.armPerp[i], 0.42);
+    solveTwoBone(_v2, _v1, r.upper, r.fore, _pole, _res, 1);
+    this.armPerp[i].copy(_res.perp);
+    applyLimbPole(_res, -1, _qa, _qb);
+    const ao = k === 'L' ? 0 : 1;
+    // the correction never turns a joint faster than the servo budget (a hand shoved across the shoulder would whip the arm)
+    capStep(_qa, this.prevQ[JI.upperArm + ao]);
+    capStep(_qb, this.prevQ[JI.forearm + ao]);
+    J.upperArm[k].quaternion.copy(_qa);
+    J.forearm[k].quaternion.copy(_qb);
+    this.currQ[JI.upperArm + ao].copy(_qa);
+    this.currQ[JI.forearm + ao].copy(_qb);
+    J.upperArm[k].updateMatrixWorld(true);
   }
 
   /** hands flagged here are re-solved by `resolveArms` */

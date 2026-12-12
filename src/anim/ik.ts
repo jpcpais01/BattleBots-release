@@ -47,7 +47,17 @@ export function solveTwoBone(root: Vector3, target: Vector3, l1: number, l2: num
   // The folded end is just as touchy (the root->target direction swings wildly when the hand sits on the shoulder), so a hinge never folds past ~145 deg either.
   const maxD = (l1 + l2) * 0.982;
   const minD = Math.max(Math.abs(l1 - l2) + 1e-3, (l1 + l2) * 0.34);
-  let d = Math.min(maxD, Math.max(minD, rawD));
+  // soft saturation near full reach: a target past the reach still moves the limb a little, so a fist driven beyond its range does not freeze
+  // dead straight and then jerk back on the first frame of the retraction (the arm keeps easing out and starts back at once)
+  let dd = rawD;
+  if (soft > 0) {
+    const k0 = maxD * 0.72;
+    if (rawD > k0) {
+      const span = maxD - k0;
+      dd = rawD + (k0 + span * Math.tanh((rawD - k0) / span) - rawD) * soft;
+    }
+  }
+  let d = Math.min(maxD, Math.max(minD, dd));
   out.clamped = rawD > maxD;
   // soft lock-out: over the last stretch of the reach the hinge angle is made linear in reach (instead of ~sqrt), so a hand / foot that
   // travels at constant speed straightens the elbow / knee at constant angular speed (a servo, not a snap)

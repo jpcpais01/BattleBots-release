@@ -77,6 +77,34 @@ export class Locomotion {
   /** the animator allows a hop only while a dodge / strike move runs (a hit shunt is a stumble, not a jump) */
   airAllowed = false;
   onStep: ((foot: number, heavy: number) => void) | null = null;
+  /** 0..1 locked in a clinch: the feet square up and step back under hips that sit back (set by the fighter) */
+  clinchK = 0;
+  /** the other bot's feet (world x,z pairs): a landing spot is never chosen on top of them */
+  readonly avoid = new Float32Array(4);
+  avoidN = 0;
+  avoidR = 0.3;
+  private readonly _ip = { x: 0, z: 0 };
+  private homeAdjX(i: number): number {
+    return this.homeX[i] * (1 + 0.3 * this.clinchK);
+  }
+  private homeAdjZ(i: number): number {
+    return this.homeZ[i] * (1 - 0.65 * this.clinchK) - this.clinchK * 0.22 * this.p.L;
+  }
+  /** push an ideal foot spot (world) out of the other bot's feet */
+  private clear(x: number, z: number): { x: number; z: number } {
+    const o = this._ip;
+    o.x = x;
+    o.z = z;
+    for (let k = 0; k < this.avoidN; k++) {
+      const dx = o.x - this.avoid[k * 2];
+      const dz = o.z - this.avoid[k * 2 + 1];
+      const d = hyp2(dx, dz);
+      if (d >= this.avoidR || d < 1e-5) continue;
+      o.x += (dx / d) * (this.avoidR - d);
+      o.z += (dz / d) * (this.avoidR - d);
+    }
+    return o;
+  }
   private stepH: number;
   private baseT: number;
   private thr: number;
@@ -183,11 +211,12 @@ export class Locomotion {
     for (let i = 0; i < 2; i++) {
       const f = this.feet[i];
       if (!f.present) continue;
-      const hxLocal = this.hop && i === this.hopFoot ? 0 : this.homeX[i];
+      const hxLocal = this.hop && i === this.hopFoot ? 0 : this.homeAdjX(i);
       const ilx = hxLocal + clamp(vlx * leadT, -0.4 * L, 0.4 * L);
-      const ilz = this.homeZ[i] + clamp(vlz * leadT, -0.45 * L, 0.45 * L);
-      const ix = r.x + ilx * c + ilz * s;
-      const iz = r.z - ilx * s + ilz * c;
+      const ilz = this.homeAdjZ(i) + clamp(vlz * leadT, -0.45 * L, 0.45 * L);
+      const cl = this.clear(r.x + ilx * c + ilz * s, r.z - ilx * s + ilz * c);
+      const ix = cl.x;
+      const iz = cl.z;
       const iyaw = r.yaw + this.homeYaw[i];
       if (free || this.suppress[i]) {
         // pose owned: keep the foot where the ideal spot is so it re-plants without a corrective step
@@ -257,11 +286,12 @@ export class Locomotion {
       const f = this.feet[i];
       if (!f.present || !f.planted || this.suppress[i]) continue;
       if (this.hop && i !== this.hopFoot) continue;
-      const hxLocal = this.hop && i === this.hopFoot ? 0 : this.homeX[i];
+      const hxLocal = this.hop && i === this.hopFoot ? 0 : this.homeAdjX(i);
       const ilx = hxLocal + clamp(vlx * leadT, -0.4 * L, 0.4 * L);
-      const ilz = this.homeZ[i] + clamp(vlz * leadT, -0.45 * L, 0.45 * L);
-      const ix = r.x + ilx * c + ilz * s;
-      const iz = r.z - ilx * s + ilz * c;
+      const ilz = this.homeAdjZ(i) + clamp(vlz * leadT, -0.45 * L, 0.45 * L);
+      const cl = this.clear(r.x + ilx * c + ilz * s, r.z - ilx * s + ilz * c);
+      const ix = cl.x;
+      const iz = cl.z;
       const err = hyp2(f.x - ix, f.z - iz);
       const yawErr = Math.abs(angleDiff(f.yaw, r.yaw + this.homeYaw[i]));
       const score = Math.max(err / thr, yawErr / 0.75);
