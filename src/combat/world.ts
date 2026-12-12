@@ -239,7 +239,25 @@ export class World {
     }
     // hold each other at arm's length and wrestle round in a slow circle, drifting toward the middle of the ring
     // chest to chest: the plates just touch (the heads pass each other on one side), hips stay back
-    const want = (a.chestR() + b.chestR()) * 1.06 + 0.05;
+    // a broad bot's upper arms and chest plates differ from the round chest model: where the posed upper arms / chests still sink into
+    // the partner (last step's shells), the pair eases a little further apart
+    let worst = 0;
+    for (let side = 0; side < 2; side++) {
+      const p = side === 0 ? a : b;
+      const q = side === 0 ? b : a;
+      for (const h of p.hurt) {
+        if (!h.alive || !(h.id.startsWith('upperArm') || h.part === 'chest')) continue;
+        for (const o of q.hurt) {
+          if (!o.alive || !(o.part === 'chest' || o.part === 'head' || o.part === 'core')) continue;
+          const reach = (h.r + o.r) * 0.8;
+          const dsq = segSegDistSq(h.ax, h.ay, h.az, h.bx, h.by, h.bz, o.ax, o.ay, o.az, o.bx, o.by, o.bz, seg);
+          if (dsq < reach * reach) worst = Math.max(worst, reach - Math.sqrt(dsq));
+        }
+      }
+    }
+    if (worst > 0.05) this.clinchGap = Math.min(0.3, this.clinchGap + Math.min(0.012, (worst - 0.05) * 0.3));
+    else if (worst < 0.02) this.clinchGap = Math.max(0, this.clinchGap - 0.002);
+    const want = (a.chestR() + b.chestR()) * 1.06 + 0.05 + this.clinchGap;
     let cx = (a.x + b.x) * 0.5;
     let cz = (a.z + b.z) * 0.5;
     const cr = hyp2(cx, cz);
@@ -292,6 +310,9 @@ export class World {
   }
 
   // ---- collisions ------------------------------------------------------------------------------------
+
+  /** extra clinch distance (m) learned from the posed shells, see updateClinch */
+  private clinchGap = 0;
 
   private separate(dt: number): void {
     const [a, b] = this.f;
