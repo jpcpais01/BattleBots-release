@@ -67,7 +67,10 @@ function lungeOf(id: string): number {
   return lunge;
 }
 
-export type HurtMode = 'none' | 'cover' | 'retreat' | 'desperate' | 'clinch';
+export type HurtMode = 'none' | 'cover' | 'retreat' | 'desperate' | 'clinch' | 'angle';
+
+/** what a string of strikes is FOR: it decides the shots, their order and where they go */
+export type PlanIntent = 'exchange' | 'measure' | 'feint' | 'bodyHead' | 'lowSlow' | 'press' | 'punish' | 'interrupt' | 'breakGuard';
 
 interface Threat {
   id: string;
@@ -165,6 +168,34 @@ export class Brain {
   private lastAssessT = -9;
   private lastTauntT = -99;
 
+  // ---- continuous decisions (no turns: the director only shapes the tempo, every brain decides on its own)
+  /** match clock (live seconds, shared by both bots); the director sets it. `rockedUntil` of the fighters runs on it */
+  clock: () => number = () => this.t;
+  /** feeling-out: smaller plans, probes and jabs, no specials (set by the director for the first seconds of round 1) */
+  feel = false;
+  /** tempo multiplier from the director (1 = normal) */
+  tempo = 1;
+  /** extra urge (stalemate breaker): raises the attack rate until it runs out */
+  urge = 0;
+  urgeUntil = 0;
+  private nextThink = 0;
+  /** footwork reset after a burst: no new exchange is started on its own before this */
+  private resetUntil = 0;
+  /** more plans chained into the same burst */
+  private burstLeft = 0;
+  private prevDist = 2;
+  private prevDistT = 0;
+  private closing = 0;
+  /** clean hits taken in a row without answering (resets when this bot throws or after a quiet spell) */
+  private takenRun = 0;
+  private lastTakenT = -9;
+  private lastSurvivalT = -9;
+  /** guard policy: raised while the foe is in striking range, with human-ish lapses */
+  private guardOn = false;
+  private guardToggleAt = 0;
+  private guardLapseUntil = 0;
+  private planTgts: Array<PartTarget | null> = [];
+
   constructor(f: Fighter, temper: Temperament, difficulty: number, rng: Rng) {
     this.f = f;
     this.temper = temper;
@@ -226,16 +257,19 @@ export class Brain {
     this.blockUntil = 0;
     this.coverUntil = 0;
     this.planKind = '';
+    this.burstLeft = 0;
+    this.takenRun = 0;
   }
 
   /** start an exchange: a plan of `len` strikes, executed as soon as the range is right */
-  attack(len: number, kind: string, opts: { feelOut?: boolean } = {}): void {
+  attack(len: number, kind: string, opts: { feelOut?: boolean; intent?: PlanIntent } = {}): void {
     if (this.busy) return;
     this.planKind = kind;
     this.planStart = this.t;
     this.planTarget = this.chooseTarget();
     this.f.aimPref = this.planTarget;
-    this.plan = this.makePlan(len, opts.feelOut === true);
+    this.planTgts = [];
+    this.plan = this.makePlan(len, opts.feelOut === true, opts.intent ?? 'exchange');
     this.specialTarget();
     this.temper.notePlan(this.planTarget);
     this.planI = 0;
@@ -281,6 +315,21 @@ export class Brain {
     else if (kind === 'block' && this.planI < this.plan.length && !this.rng.chance(0.5 + 0.2 * this.style.aggression * this.heat)) this.endPlan();
   }
 
+  /**
+   * this bot took a clean hit. Returns true when it has eaten two in a row without answering: it must stop standing there and get out of the
+   * way (the director picks the survival behaviour: cover, angle off, clinch, fire back)
+   */
+  noteTaken(): boolean {
+    this.takenRun = this.t - this.lastTakenT < 1.6 ? this.takenRun + 1 : 1;
+    this.lastTakenT = this.t;
+    if (this.takenRun >= 2 && this.t - this.lastSurvivalT > 0.9) {
+      this.lastSurvivalT = this.t;
+      this.takenRun = 0;
+      return true;
+    }
+    return false;
+  }
+
   /** the opponent is about to commit to `id` and will be in its hit window in `activeIn` seconds */
   alert(id: string, activeIn: number): void {
     this.assess(id, activeIn, -1);
@@ -324,6 +373,8 @@ export class Brain {
     }
     if (this.threat && this.threat.serial < 0 && o.runner.serial !== this.seenSerial) this.threat.serial = o.runner.serial;
     this.executeThreat();
+    // every brain decides on its own, all the time: openings, counters, interrupts, setups (no turns)
+    if (this.hurt === 'none' && this.t >= this.holdUntil) this.think(dist);
     const guard = this.t < this.blockUntil;
     if (guard) inp.block = true;
     if (this.t < this.coverUntil) inp.cover = true;
@@ -344,7 +395,7 @@ export class Brain {
         side = Math.sin(this.t * 1.9 + this.jitterPh) * 0.25;
       }
       if (lying && this.plan.length) this.endPlan();
-    } else if (this.hurt !== 'none' && this.t < this.hurtUntil) {
+    } else if (this.hurt !== 'none' && this.t < this.hurtUntil && !this.planActive) {
       const m = this.hurtMove(dist);
       fwd = m.fwd;
       side = m.side;
@@ -353,7 +404,6 @@ export class Brain {
       fwd = m.fwd;
       side = m.side;
     } else {
-      if (!this.punishCheck(dist)) this.counterCheck(dist);
       const m = this.neutral(dist);
       fwd = m.fwd;
       side = m.side;
@@ -373,6 +423,8 @@ export class Brain {
       fwd = fwd * (1 - k) + lz * k;
       side = side * (1 - k) + lx * k;
     }
+    // the guard is the default of a bot that is within striking range and not punching
+    if (!guard && !inp.cover && this.guardPolicy(dist, fwd, side)) inp.block = true;
     if (f.state === 'idle' && fwd * fwd + side * side < 0.01 && !guard) this.tele.idleT += dt;
     inp.fwd = clamp(fwd, -1, 1);
     inp.side = clamp(side, -1, 1);
@@ -420,6 +472,38 @@ export class Brain {
     return tmp0(((dx * s + dz * c) / d) * k, ((dx * c - dz * s) / d) * k);
   }
 
+  // ---- guard ----------------------------------------------------------------------------------------------------------------------
+
+  /**
+   * The guard is the default of a bot that is inside striking range and not punching: hands up while it circles, with the lapses of a real
+   * fighter (a skilled, cautious bot rarely drops them; it always drops them while it throws and for a moment after). A strike meets whatever
+   * the guard is doing at contact, nothing is decided in advance.
+   */
+  private guardPolicy(dist: number, fwd: number, side: number): boolean {
+    const f = this.f;
+    const o = f.opp;
+    if (this.planActive || this.counterAt >= 0) return false;
+    if (!(f.armUsable(0) || f.armUsable(1)) || f.energy < 6) return false;
+    if (o.state === 'down' || o.state === 'ko' || o.state === 'clinch') return false;
+    if (f.state !== 'idle' && !f.blocking) return false;
+    const danger = Math.max(this.reachOfFoe('cross'), this.reachOfFoe('roundhouse') * 0.9) + 0.45;
+    if (dist > danger) {
+      this.guardOn = false;
+      return false;
+    }
+    // walking in or out fast (or a lateral burst) takes the hands off the guard: the block move slows the feet
+    if (Math.abs(fwd) > 0.75 || this.t < this.burstUntil) return false;
+    void side;
+    if (this.t < this.guardLapseUntil) return false;
+    if (this.t >= this.guardToggleAt) {
+      const st = this.style;
+      const disc = clamp(0.4 + 0.3 * this.skill + 0.5 * st.guardUp + (this.takenRun > 0 ? 0.18 : 0) + (o.attacking ? 0.2 : 0), 0.25, 0.95);
+      this.guardOn = this.rng.chance(disc);
+      this.guardToggleAt = this.t + this.rng.range(0.3, 0.8);
+    }
+    return this.guardOn;
+  }
+
   // ---- footwork -------------------------------------------------------------------------------------------------
 
   private neutral(dist: number): { fwd: number; side: number } {
@@ -450,10 +534,13 @@ export class Brain {
     const bursting = this.t < this.burstUntil;
     let gap = pr + st.range + st.bounceAmp * Math.sin(this.bph + this.t * Math.PI * 2 * st.bounceHz) + this.rangeNoise;
     gap -= this.pressure * (0.25 + 0.3 * this.pressure);
+    // after a burst the bot steps out and moves on its feet before the next one
+    const resetting = this.t < this.resetUntil;
+    if (resetting) gap += 0.3 * (1 - this.pressure);
     let fwd = clamp((dist - gap) * 2.1, -1, 1);
     // never stand still: a small in-and-out sway on top
     fwd += Math.sin(this.t * 3.3 + this.jitterPh) * 0.16;
-    let side = this.orbitDir * this.orbitAmp * clamp(st.circle * 0.85, 0.2, 1.3);
+    let side = this.orbitDir * this.orbitAmp * clamp(st.circle * 0.85, 0.2, 1.3) * (resetting ? 1.3 : 1);
     if (bursting) {
       side = this.burstSide * 0.95;
       fwd = fwd * 0.5 - 0.1;
@@ -468,14 +555,31 @@ export class Brain {
     return tmp0(fwd, side);
   }
 
-  /** the movement of a hurt bot: cover up and back off, retreat on an angle, or swing wildly */
+  /** the survival behaviour starts: cover, retreat, angle off the line, clinch or fire back */
+  setHurt(mode: HurtMode, secs: number): void {
+    this.hurt = mode;
+    this.hurtUntil = this.t + secs;
+    this.angleDone = false;
+    this.reset();
+  }
+  private angleDone = false;
+
+  /** the movement of a hurt bot: cover up and back off, step off the line, clinch, or swing wildly */
   private hurtMove(dist: number): { fwd: number; side: number } {
     const f = this.f;
+    const o = f.opp;
     const pr = this.punchReach();
-    const guard = this.hurt === 'cover' || this.hurt === 'retreat';
+    const guard = this.hurt === 'cover' || this.hurt === 'retreat' || this.hurt === 'angle';
     if (guard && f.energy > 4 && (f.armUsable(0) || f.armUsable(1))) {
       if (this.hurt === 'cover') this.coverUntil = Math.max(this.coverUntil, this.t + 0.12);
       else this.blockUntil = Math.max(this.blockUntil, this.t + 0.12);
+    }
+    // a hurt bot still answers the foe's mistakes: a whiffed strike next to it draws a quick shot back
+    if (guard && f.canAct && (o.recovering || o.state === 'stun') && dist < this.reachOf('cross') && this.rng.chance(0.05 + 0.1 * this.skill + 0.12 * this.style.trade)) {
+      this.hurt = 'none';
+      this.attack(this.rng.int(1, 2), 'counter', { intent: 'punish' });
+      this.tele.counters++;
+      return tmp0(0, 0);
     }
     if (this.hurt === 'clinch') {
       if (f.canAct && f.state === 'idle' && dist < this.reachOf('clinchIn') - 0.1 && f.resolveCmd('clinchIn')) {
@@ -486,11 +590,26 @@ export class Brain {
       return tmp0(0.9, this.orbitDir * 0.2);
     }
     if (this.hurt === 'desperate') {
-      if (!this.busy && f.canAct && dist < this.reachOf('hook') && f.state === 'idle') this.attack(2, 'desperate');
+      if (!this.busy && f.canAct && dist < this.reachOf('hook') && f.state === 'idle') this.attack(this.rng.int(2, 3), 'rush', { intent: 'press' });
       return tmp0(dist > pr - 0.05 ? 0.8 : 0, this.orbitDir * 0.25);
     }
-    // away from the opponent, angled toward the middle of the ring
     const rad = hyp2(f.x, f.z);
+    if (this.hurt === 'angle') {
+      // off the line: a quick side step (its i-frames dodge what is already on the way), then the guard and the feet keep circling away
+      if (!this.angleDone && f.canAct && f.energy > 12 && dist < pr + 1.2) {
+        this.angleDone = true;
+        f.input.move = this.rng.chance(0.5) ? 'dodgeL' : 'dodgeR';
+        return tmp0(0, 0);
+      }
+      let side = this.orbitDir * 0.9;
+      if (rad > 2.8) {
+        const sy = Math.sin(f.yaw);
+        const cy = Math.cos(f.yaw);
+        side = ((-f.x * cy + f.z * sy) / rad) * 0.9;
+      }
+      return tmp0(dist < pr + 0.5 ? -0.3 : 0, side);
+    }
+    // away from the opponent, angled toward the middle of the ring
     let side = this.orbitDir * 0.55;
     if (rad > 2.4) {
       const sy = Math.sin(f.yaw);
@@ -498,6 +617,21 @@ export class Brain {
       side = ((-f.x * cy + f.z * sy) / rad) * 0.8;
     }
     return tmp0(dist < pr + 1.0 ? -0.75 : -0.1, side);
+  }
+
+  /** cancel the footwork reset (the director wants action now) */
+  resetUntilClear(): void {
+    this.resetUntil = 0;
+    this.nextThink = Math.min(this.nextThink, this.t + 0.05);
+  }
+
+  /** press the advantage (a big shot landed): no footwork reset, the next string comes straight away */
+  press(secs: number): void {
+    this.resetUntil = 0;
+    this.burstLeft = Math.max(this.burstLeft, 1);
+    this.urge = 2.2;
+    this.urgeUntil = this.clock() + secs;
+    this.nextThink = Math.min(this.nextThink, this.t + 0.1);
   }
 
   /** showboat / reset gestures, requested by the director when the moment fits */
@@ -564,7 +698,7 @@ export class Brain {
     return w;
   }
 
-  private pickStrike(prev: string, feel: boolean): StrikeId {
+  private pickStrike(prev: string, feel: boolean, power = false): StrikeId {
     const dist = this.f.opponentDist;
     const row = NEXT[prev] ?? NEXT[''];
     let total = 0;
@@ -572,6 +706,8 @@ export class Brain {
     for (let i = 0; i < row.length; i++) {
       let v = this.strikeWeight(row[i], dist) * (1 + (row.length - i) * 0.12);
       if (feel && (row[i] === 'uppercut' || row[i] === 'hook')) v *= 0.35;
+      // power shots at a foe that is hurt or cornered: the heavy punches and kicks, not the jab
+      if (power) v *= row[i] === 'jab' ? 0.35 : row[i] === 'cross' || row[i] === 'hook' || row[i] === 'uppercut' || row[i] === 'roundhouse' ? 1.5 : 1;
       w.push(v);
       total += v;
     }
@@ -584,21 +720,134 @@ export class Brain {
     return row[0];
   }
 
-  private makePlan(len: number, feel: boolean): string[] {
+  /** may a plain exchange carry a special? Not in the opening seconds, and a bot that is not itself in trouble */
+  private specialOk(): boolean {
+    if (this.temper.has('special')) return true;
+    return this.t > 9 && this.rng.chance(0.4);
+  }
+
+  private makePlan(len: number, feel: boolean, intent: PlanIntent): string[] {
     const out: string[] = [];
-    // a part special is a plan of its own (it cannot be chained into a string): when it is ready and the moment fits it IS the exchange
-    const spc = this.pickSpecial(feel, this.punishing ? 'punish' : 'plan');
-    if (spc) {
-      out.push(spc.move);
-      return out;
+    const f = this.f;
+    const rng = this.rng;
+    const dist = f.opponentDist;
+    // a part special is a plan of its own (it cannot be chained into a string): it needs an opening (the foe is hurt, reeling, cornered, or
+    // sitting behind its guard), never the first seconds of a round
+    if (!feel && this.t > 4) {
+      const mode = intent === 'punish' || intent === 'press' ? 'punish' : intent === 'breakGuard' ? 'plan' : intent === 'exchange' && this.specialOk() ? 'plan' : null;
+      const spc = mode ? this.pickSpecial(feel, mode) : null;
+      if (spc) {
+        out.push(spc.move);
+        return out;
+      }
+    }
+    const legs = f.legUsable(0) && f.legUsable(1);
+    const pr = this.punchReach();
+    const tg = this.planTgts;
+    const pick = (prev: string, power = false): StrikeId => {
+      const id = this.pickStrike(prev, feel, power);
+      return id;
+    };
+    switch (intent) {
+      case 'measure': {
+        // a jab (or a front kick from far out) to find the range
+        const kick = legs && dist > pr + 0.45 && rng.chance(0.35) && this.strikeWeight('frontKick', dist) > 0;
+        out.push(kick ? 'frontKick' : 'jab');
+        if (len > 1 && !kick && this.armOk()) out.push(rng.chance(0.5) ? 'jab' : 'cross');
+        tg.push('head', 'head');
+        return out;
+      }
+      case 'feint': {
+        // a feint makes the foe show its reaction, then the real shot goes where the guard just left
+        const real = rng.pick(['cross', 'hook', 'cross', 'uppercut']) as StrikeId;
+        out.push('feintJab', real);
+        tg.push(null, rng.chance(0.6) ? 'head' : 'chest');
+        this.tele.feints++;
+        if (len > 2 && this.armOk()) {
+          out.push(pick(real));
+          tg.push('head');
+        }
+        return out;
+      }
+      case 'bodyHead': {
+        // body first (the guard comes down), then the head
+        out.push(rng.chance(0.5) ? 'uppercut' : 'hook', rng.chance(0.55) ? 'hook' : 'cross');
+        tg.push(rng.chance(0.5) ? 'core' : 'chest', 'head');
+        if (len > 2) {
+          out.push('cross');
+          tg.push('head');
+        }
+        return out;
+      }
+      case 'lowSlow': {
+        if (!legs) break;
+        // a low kick to slow the legs, then the hands over the top
+        out.push('lowKick', 'cross');
+        tg.push('legs', 'head');
+        if (len > 2) {
+          out.push('hook');
+          tg.push('head');
+        }
+        return out;
+      }
+      case 'breakGuard': {
+        // the foe is behind its guard: a low kick goes under it, a feint pulls it up, a heavy shot drains it, a grab goes round it
+        const r = rng.next();
+        if (r < 0.2 * (0.5 + this.style.grapple * 2) && this.armOk()) {
+          out.push('clinchIn');
+          return out;
+        }
+        if (legs && r < 0.55) {
+          out.push('lowKick');
+          tg.push('legs');
+          if (len > 1) {
+            out.push('cross');
+            tg.push('head');
+          }
+          return out;
+        }
+        if (r < 0.8) {
+          out.push('feintJab', rng.chance(0.5) ? 'hook' : 'uppercut');
+          tg.push(null, rng.chance(0.5) ? 'chest' : 'core');
+          this.tele.feints++;
+          return out;
+        }
+        out.push('jab', rng.chance(0.6) ? 'hook' : 'cross');
+        tg.push('head', 'chest');
+        return out;
+      }
+      case 'interrupt': {
+        // stop the foe's step with the quick shot that reaches: a jab, a front kick when it is still outside the punch
+        const kick = legs && dist > pr + 0.25 && this.strikeWeight('frontKick', dist) > 0 && rng.chance(0.55);
+        out.push(kick ? 'frontKick' : 'jab');
+        if (len > 1 && !kick) out.push('cross');
+        return out;
+      }
+      case 'press':
+      case 'punish': {
+        // heavy shots at a foe that cannot (or can no longer) defend
+        let prev = '';
+        for (let i = 0; i < len; i++) {
+          const id = pick(prev, true);
+          out.push(id);
+          prev = id;
+        }
+        return out;
+      }
+      default:
+        break;
     }
     let prev = '';
     for (let i = 0; i < len; i++) {
-      const id = this.pickStrike(prev, feel);
+      const id = pick(prev);
       out.push(id);
       prev = id;
     }
     return out;
+  }
+
+  private armOk(): boolean {
+    return this.f.armUsable(0) || this.f.armUsable(1);
   }
 
   // ---- part specials (bots/data/specials.ts) -----------------------------------------------------------------------------------
@@ -692,22 +941,161 @@ export class Brain {
     return this.rng.chance(p) ? pick : null;
   }
 
-  /** the foe is stunned, staggering or zapped and cannot defend: hit it now, with the special when it fits */
-  private punishAt = 0;
-  private punishCheck(dist: number): boolean {
+  // ---- continuous decisions -----------------------------------------------------------------------------------------------------
+
+  private get planActive(): boolean {
+    return this.plan.length > this.planI || this.pending !== '';
+  }
+
+  private foeRocked(): boolean {
+    const o = this.f.opp;
+    return o.rockedUntil > this.clock();
+  }
+
+  /** what the foe is showing right now: 0 = composed, guard up .. 1 = helpless; `kind` is the answer to it */
+  private readOpening(dist: number): { open: number; kind: PlanIntent } {
+    const o = this.f.opp;
+    const rad = hyp2(o.x, o.z);
+    if (o.state === 'stun' || o.state === 'stagger' || o.state === 'zapped') return { open: 1, kind: 'punish' };
+    // the foe is in the recovery of its own strike: a whiff is a gift, a blocked or landed one less so
+    if (o.recovering) return { open: o.runner.hitConnected ? 0.5 : 0.95, kind: 'punish' };
+    if (this.foeRocked() || o.hpPct() < 0.28) return { open: 0.75, kind: 'press' };
+    // the foe walks in: stop it with a quick shot
+    if (this.closing > 0.85 && dist < this.reachOf('jab') + 1.0 && !o.attacking) return { open: 0.6, kind: 'interrupt' };
+    if (o.attacking) return { open: 0.25, kind: 'exchange' };
+    if (rad > 3.7 && dist < this.reachOf('cross') + 0.8) return { open: 0.45, kind: 'press' };
+    if (o.blocking || (o.state === 'move' && o.runner.cm?.def.kind === 'defense')) return { open: 0, kind: 'breakGuard' };
+    if (o.state === 'idle') return { open: 0.3, kind: 'exchange' };
+    return { open: 0.1, kind: 'exchange' };
+  }
+
+  /**
+   * The decision loop (~8 Hz, reaction-limited): attack when the foe shows an opening or when the mood says so. It never waits for a turn:
+   * the other bot may be doing the same thing at the same moment, which is how trades and counters happen.
+   */
+  private think(dist: number): void {
     const f = this.f;
     const o = f.opp;
-    if (this.t < this.punishAt || this.busy || !f.canAct || f.state !== 'idle' || this.hurt !== 'none') return false;
-    if (o.state !== 'stun' && o.state !== 'stagger' && o.state !== 'zapped') return false;
-    this.punishAt = this.t + 0.3;
-    if (dist > 3.4 || !this.rng.chance(0.3 + 0.5 * this.skill)) return false;
-    this.punishing = true;
-    this.attack(this.rng.int(1, 3), 'counter');
-    this.punishing = false;
-    this.tele.counters++;
-    return true;
+    const st = this.style;
+    const rng = this.rng;
+    const skill = this.skill;
+    // closing speed of the foe (smoothed)
+    const dtp = this.t - this.prevDistT;
+    if (dtp > 0.09) {
+      const c = (this.prevDist - dist) / dtp;
+      this.closing += (c - this.closing) * 0.5;
+      this.prevDist = dist;
+      this.prevDistT = this.t;
+    }
+    if (this.counterAt >= 0 && !this.planActive) this.counterCheck(dist);
+    if (this.t < this.nextThink) return;
+    this.nextThink = this.t + 0.09 + rng.next() * 0.06 + (1 - skill) * 0.06;
+    if (this.busy || this.hurt !== 'none' || !f.canAct) return;
+    if (f.state === 'move') {
+      const k = f.runner.cm?.def.kind;
+      if (k !== 'defense' && k !== 'dodge') return;
+    } else if (f.state !== 'idle') return;
+    if (o.state === 'down' || o.state === 'ko' || o.state === 'clinch') return;
+    const clk = this.clock();
+    const hurtFoe = this.foeRocked() || o.hpPct() < 0.3;
+    const reachMax = Math.max(this.reachOf('cross'), f.legUsable(0) && f.legUsable(1) ? this.reachOf('frontKick') : 0);
+    // a hurt foe is chased across the ring; otherwise the footwork brings the bot to its range
+    if (dist > reachMax + (hurtFoe ? 2.2 : 0.9)) return;
+    const op = this.readOpening(dist);
+    const energyMul = f.energy < f.energyMax * 0.15 ? 0.5 : 1;
+    const feel = this.feel || this.t < 4;
+    // base appetite (per second) and what the opening adds on top of it; a fresh reset suppresses the base only
+    let rate = 0.62 * st.aggression * this.heat * this.tempo * energyMul * (feel ? 0.5 : 1);
+    if (this.t < this.resetUntil) rate *= 0.12;
+    if (dist > reachMax + 0.2) rate *= 0.4;
+    if (clk < this.urgeUntil) rate += this.urge;
+    // the openings are read with the reaction of the bot: a skilled bot punishes almost every one, a poor one misses many
+    const seen = rng.chance(0.5 + 0.45 * skill);
+    const gain = 5.2 * (0.35 + 0.65 * skill) * (0.7 + 0.5 * st.counter) * (feel ? 0.6 : 1);
+    if (seen) rate += op.open * gain;
+    if (hurtFoe) rate += 1.4 * (0.5 + st.aggression * 0.5) * this.heat;
+    if (this.takenRun > 0 && this.t - this.lastTakenT < 1.2) rate *= 0.5;
+    const p = 1 - Math.exp(-rate * 0.13);
+    if (!rng.chance(p)) return;
+    this.launch(op.kind, op.open, hurtFoe, feel, dist);
   }
-  private punishing = false;
+
+  /** turn a decision into a plan: the intent decides the shots */
+  private launch(kind: PlanIntent, open: number, hurtFoe: boolean, feel: boolean, dist: number): void {
+    const f = this.f;
+    const st = this.style;
+    const rng = this.rng;
+    const skill = this.skill;
+    let intent: PlanIntent = kind;
+    let len = 2;
+    let pk = 'exchange';
+    this.burstLeft = 0;
+    switch (kind) {
+      case 'punish':
+        len = rng.int(2, 4);
+        if (hurtFoe) len++;
+        pk = 'counter';
+        this.tele.counters++;
+        this.onCounter?.(this);
+        break;
+      case 'press':
+        len = rng.int(3, 5);
+        pk = 'pressure';
+        break;
+      case 'interrupt':
+        len = 1 + (rng.chance(0.3) ? 1 : 0);
+        pk = 'counter';
+        break;
+      case 'breakGuard':
+      case 'exchange':
+      default: {
+        // setups with intent: find the range, feint then strike, body then head, low kick to slow, or the plain string
+        const r = rng.next();
+        const pr = this.punchReach();
+        const long = dist > pr + 0.35;
+        intent = kind === 'breakGuard' ? 'breakGuard' : 'exchange';
+        if (feel) {
+          intent = r < 0.55 ? 'measure' : r < 0.8 ? 'feint' : 'exchange';
+          len = rng.int(1, 2);
+        } else if (kind === 'breakGuard') {
+          len = rng.int(2, 3);
+        } else if (long && r < 0.45) {
+          intent = 'measure';
+          len = rng.int(1, 2);
+        } else if (r < 0.62) {
+          intent = r < 0.2 ? 'feint' : r < 0.36 ? 'bodyHead' : r < 0.5 ? 'lowSlow' : 'exchange';
+          len = rng.int(2, 3);
+        } else {
+          const [lo, hi] = st.exchange;
+          len = rng.int(lo, hi + 1);
+          if (this.heat > 1.3) len++;
+        }
+        // bursts: a run of 1-2 more strings straight after this one before the bot resets
+        this.burstLeft = !feel && rng.chance(0.25 + 0.3 * clamp(st.aggression - 0.5, 0, 1)) ? rng.int(1, 2) : 0;
+        break;
+      }
+    }
+    if (this.foe && this.foe.f.hpPct() < f.hpPct() - 0.3) len++;
+    len = clamp(len, 1, 6);
+    this.attack(len, pk, { feelOut: feel, intent });
+    void open;
+    void skill;
+  }
+
+  /** a string ran its course: reset the footwork for a moment (a burst ends), or carry on with the next one */
+  private planDone(): void {
+    this.endPlan();
+    this.guardLapseUntil = this.t + 0.12 + 0.25 * (1 - this.skill);
+    const o = this.f.opp;
+    if (this.burstLeft > 0 && !o.blocking && o.state !== 'down') {
+      this.burstLeft--;
+      this.nextThink = this.t + 0.06;
+      this.resetUntil = 0;
+      return;
+    }
+    const hot = clamp((this.heat - 1) * 1.2, 0, 0.7);
+    this.resetUntil = this.t + this.rng.range(0.5, 1.5) * (1 - hot);
+  }
 
   private tta(id: string): number {
     const cm = MOVES[id];
@@ -729,6 +1117,8 @@ export class Brain {
         this.planI++;
         this.lastFireT = this.t;
         this.planAt = this.t;
+        // the last strike of the string is on its way: the burst is over, reset the footwork (or chain the next string)
+        if (this.planI >= this.plan.length) this.planDone();
       } else if (this.pendingT > 0.24) {
         this.pending = '';
         this.endPlan();
@@ -736,7 +1126,7 @@ export class Brain {
       return tmp0(0, 0);
     }
     if (this.planI >= this.plan.length) {
-      this.endPlan();
+      this.planDone();
       return this.neutral(dist);
     }
     if (o.state === 'down' || o.state === 'ko') {
@@ -784,10 +1174,13 @@ export class Brain {
       if (f.state === 'idle') this.endPlan();
       return tmp0(0, 0);
     }
+    const tgt = this.planTgts[this.planI];
+    f.aimPref = tgt !== undefined ? tgt : this.planTarget;
     f.input.move = id;
     this.pending = id;
     this.pendingSerial = f.runner.serial;
     this.pendingT = 0;
+    this.takenRun = 0;
     this.recent.push(id);
     if (this.recent.length > 12) this.recent.shift();
     this.tele.moves[id] = (this.tele.moves[id] ?? 0) + 1;
@@ -806,6 +1199,33 @@ export class Brain {
     const skill = this.skill;
     const rd = this.reactDelay() + this.rng.range(0, 0.03);
     const avail = tta - rd;
+    // the bot is about to throw something itself: trade blows (when its shot is there first or the mood is for it) or bail out and defend
+    if (this.planActive) {
+      const next = this.plan[this.planI] ?? 'jab';
+      const ours = Math.max(0, this.windAt - this.t) + this.tta(next === 'feintJab' ? 'jab' : next);
+      const sure = !(LOW.has(id) || AOE.has(id) || CHARGE.has(id));
+      let pTrade = 0.2 + 0.9 * st.trade + 0.25 * (st.aggression - 0.8) + (ours < tta + 0.02 ? 0.35 : -0.12) + (this.planKind === 'counter' || this.planKind === 'pressure' ? 0.15 : 0) - (sure ? 0 : 0.2);
+      if (this.hurt !== 'none' || this.f.hpPct() < 0.25) pTrade -= 0.2;
+      if (this.rng.chance(clamp(pTrade, 0.08, 0.92))) {
+        this.tele.defenses.trade = (this.tele.defenses.trade ?? 0) + 1;
+        return;
+      }
+      this.endPlan();
+      this.tele.defenses.bail = (this.tele.defenses.bail ?? 0) + 1;
+    }
+    // counter-punch INTO the strike: a quick shot that is there before the foe's slow one lands (the first to hit interrupts the other)
+    if (!this.planActive && !AOE.has(id) && !CHARGE.has(id) && !LOW.has(id) && f.canAct && (f.armUsable(0) || f.armUsable(1))) {
+      const q = this.tta('jab');
+      if (avail > q + 0.05 && this.hurt === 'none') {
+        const guardHeld0 = this.t < this.blockUntil || f.blocking;
+        const pc = (0.04 + 0.6 * st.trade + 0.1 * st.aggression) * (0.4 + 0.9 * skill) * Math.min(1.4, this.heat) * (guardHeld0 ? 0.65 : 1) * (this.t < this.resetUntil ? 0.6 : 1);
+        if (this.rng.chance(pc)) {
+          this.fireCounter([this.rng.chance(0.7) || avail < this.tta('cross') + 0.05 ? 'jab' : 'cross']);
+          this.tele.defenses.counterInto = (this.tele.defenses.counterInto ?? 0) + 1;
+          return;
+        }
+      }
+    }
     const straight = STRAIGHT.has(id);
     const swing = SWING.has(id);
     const energy = f.energy;
@@ -857,8 +1277,16 @@ export class Brain {
       // inside a cancel window only the answers the move allows
       w.cover = 0;
     }
-    const guardUp = this.t < this.blockUntil;
-    if (guardUp) {
+    // a guard that is already up (the default of a bot in range) holds through the contact and makes the footwork answers less needed
+    const guardUp = this.t < this.blockUntil || f.blocking || (f.state === 'move' && f.runner.cm?.def.id === 'cover');
+    if (guardUp && !LOW.has(id) && !AOE.has(id)) {
+      w.block *= 2.4;
+      w.eat *= 0.25;
+      w.slip *= 0.7;
+      w.duck *= 0.7;
+      w.back *= 0.7;
+      w.side *= 0.7;
+    } else if (this.t < this.blockUntil) {
       w.block *= 2.2;
       w.eat *= 0.4;
     }
@@ -868,7 +1296,7 @@ export class Brain {
     // skilled bots defend more often and eat less
     const dm = (0.45 + skill * 0.95) * surprise;
     for (const k of keys) if (k !== 'eat') w[k] *= dm;
-    w.eat *= (1.45 - skill * 1.1) * (surprise < 1 ? 1.35 : 1);
+    w.eat *= (1.2 - skill * 1.0) * (surprise < 1 ? 1.35 : 1) * 0.7;
     // anything near the wall prefers to cover or block over stepping back
     if (hyp2(f.x, f.z) > 3.9) {
       w.back *= 0.3;
@@ -941,6 +1369,24 @@ export class Brain {
     }
   }
 
+  /** start a counter plan right now (the shots may be a special when the picture says so) */
+  private fireCounter(ids: string[]): void {
+    const f = this.f;
+    this.counterAt = -1;
+    this.planKind = 'counter';
+    this.planStart = this.t;
+    this.planTgts = [];
+    this.planTarget = this.chooseTarget();
+    f.aimPref = this.planTarget;
+    this.plan = ids;
+    this.specialTarget();
+    this.planI = 0;
+    this.windAt = this.t;
+    this.planAt = this.t;
+    this.tele.counters++;
+    this.onCounter?.(this);
+  }
+
   private counterCheck(dist: number): void {
     const f = this.f;
     const o = f.opp;
@@ -951,7 +1397,7 @@ export class Brain {
     }
     if (this.t < this.counterAt) return;
     if (!f.canAct || f.state === 'stun') return;
-    const exposed = o.recovering || o.state === 'stun' || o.state === 'stagger' || (o.state === 'idle' && !o.blocking);
+    const exposed = o.recovering || o.state === 'stun' || o.state === 'stagger' || (o.state === 'idle' && !o.blocking) || (o.state === 'move' && !o.blocking && o.runner.cm?.def.kind !== 'defense' && !o.attacking);
     if (!exposed || o.state === 'down' || o.state === 'ko') {
       this.counterAt = -1;
       return;
@@ -970,21 +1416,10 @@ export class Brain {
       this.counterAt = -1;
       return;
     }
-    this.counterAt = -1;
-    this.planKind = 'counter';
-    this.planStart = this.t;
-    this.planTarget = this.chooseTarget();
-    f.aimPref = this.planTarget;
     // a recovering foe cannot answer a special: the counter may be the big one
     const spc = this.pickSpecial(false, 'counter');
     const second = !spc && this.rng.chance(0.35 + this.skill * 0.25) ? [this.pickStrike(id, false)] : [];
-    this.plan = spc ? [spc.move] : [id, ...second];
-    this.specialTarget();
-    this.planI = 0;
-    this.windAt = this.t;
-    this.planAt = this.t;
-    this.tele.counters++;
-    this.onCounter?.(this);
+    this.fireCounter(spc ? [spc.move] : [id, ...second]);
   }
 }
 

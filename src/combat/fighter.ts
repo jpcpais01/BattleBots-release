@@ -107,6 +107,8 @@ export class Fighter {
   readonly energyMax: number;
   poise: number;
   readonly poiseMax: number;
+  /** match clock (World.matchTime) until which the bot is "rocked": its first poise break staggers it and the next heavy shot can drop it */
+  rockedUntil = 0;
   private lastHitAge = 99;
   specialCd = 0;
   /** control lock (intro, victory scripts): input ignored */

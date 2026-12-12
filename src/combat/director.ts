@@ -11,10 +11,11 @@ import type { HitEvent } from './types';
 import type { World } from './world';
 
 /**
- * The fight director (DESIGN 7.1b): sits above both brains and gives the fight a shape. It decides who starts the next exchange and
- * how long it is, keeps a rhythm of feeling-out -> exchanges -> resets, swings the momentum when somebody lands a big shot, sends the
- * hurt bot into cover / retreat / clinch / desperation, clears the ring for the referee's count, breaks stalemates and keeps the
- * telemetry the sim tools and the commentary read.
+ * The fight director (DESIGN 7.1b): sits above both brains and shapes the TEMPO of the fight; it does not hand out turns. Both brains
+ * decide continuously and independently (brain.ts think()), so trades, counters and interrupts happen on their own. The director keeps
+ * the feeling-out window of round 1, swings the momentum / heat when somebody lands a big shot (the hitter presses, the victim goes into
+ * survival: cover / angle off / retreat / clinch / fire back), clears the ring for the referee's count, breaks stalemates, lets the
+ * grapplers look for the tie-up and keeps the telemetry the sim tools and the commentary read.
  */
 export type DirPhase = 'idle' | 'feel' | 'exchange' | 'reset' | 'pressure' | 'finish' | 'clinch' | 'knockdown' | 'recover' | 'break' | 'ko';
 
@@ -63,12 +64,10 @@ export class FightDirector {
   readonly stats: DirectorStats = { exchanges: 0, probes: 0, counters: 0, swings: 0, stalemates: 0, grapples: 0, strikes: 0, liveT: 0, quietT: 0, quietRawT: 0, idleBoth: 0 };
   onEvent: ((e: DirectorEvent) => void) | null = null;
 
-  private nextBeatAt = 0;
   private feelUntil = 0;
   private lastStrikeT = 0;
   private lastActionT = 0;
-  private lastBeatWho = -1;
-  private beatStreak = 0;
+  private nextTempoAt = 0;
   private downSeen = [false, false];
   private recoverUntil = 0;
   private heatUntil = [0, 0];
@@ -92,6 +91,7 @@ export class FightDirector {
     this.brains[1].foe = this.brains[0];
     for (let i = 0; i < 2; i++) {
       const br = this.brains[i];
+      br.clock = (): number => this.world.matchTime;
       br.onCounter = (x): void => this.onCounter(x);
       br.onStrike = (x, id): void => this.onStrike(x, id);
     }
@@ -108,7 +108,7 @@ export class FightDirector {
     this.roundT = 0;
     this.phase = round === 1 ? 'feel' : 'reset';
     this.feelUntil = round === 1 ? this.rng.range(4.5, 8) : this.rng.range(1.2, 2.6);
-    this.nextBeatAt = this.t + this.rng.range(0.6, 1.4);
+    this.nextTempoAt = this.t + 0.5;
     this.momentum *= 0.3;
     this.lastStrikeT = this.t;
     for (const b of this.brains) {
@@ -118,6 +118,8 @@ export class FightDirector {
       b.holdUntil = 0;
       b.pressure = 0;
       b.heat = 1;
+      b.urge = 0;
+      b.feel = round === 1;
     }
     this.downSeen[0] = this.downSeen[1] = false;
   }
@@ -149,24 +151,32 @@ export class FightDirector {
     B[ia].onResult('hit');
     const big = e.force >= 0.8 || e.crit || e.knockdown || e.stagger || e.detached;
     this.shift(sign * (0.08 + e.force * 0.2 + (e.crit ? 0.1 : 0) + (big ? 0.12 : 0)));
+    // two clean hits in a row without an answer: the bot has to get out of there (cover, angle off, clinch or fire back)
+    const survive = B[id].noteTaken();
     if (big && !e.knockdown) {
-      // a big shot: the hitter gets a pressure window, the victim covers up, retreats, swings back or looks for the clinch
+      // a big shot: the hitter presses (heat, pressure, the next string straight away), the victim covers up, angles off, retreats, swings back or looks for the clinch
       this.heatUntil[ia] = this.t + 2.6;
       this.pressureUntil[ia] = this.t + 3.2;
+      B[ia].press(2.0);
       this.sendHurt(B[id], def);
       this.emit('swing', ia);
       this.stats.swings++;
+    } else if (survive && !e.knockdown && def.state !== 'down') {
+      this.sendHurt(B[id], def);
     }
   }
 
   private sendHurt(b: Brain, f: Fighter): void {
     const st = b.style;
     const low = f.hpPct() < 0.35;
+    const cornered = Math.hypot(f.x, f.z) > 3.6;
+    const arms = f.armUsable(0) || f.armUsable(1);
     const w: Array<[HurtMode, number]> = [
-      ['cover', 0.9 + (low ? 0.5 : 0) + st.defense.cover],
-      ['retreat', 0.8 + st.defense.back],
-      ['desperate', 0.25 + st.trade * 1.4 + st.aggression * 0.3],
-      ['clinch', st.clinch * 3 + (low ? 0.35 : 0)],
+      ['cover', (0.8 + (low ? 0.5 : 0) + st.defense.cover) * (arms ? 1 : 0.2)],
+      ['angle', (0.45 + 0.9 * b.skill + st.circle * 0.3) * (cornered ? 0.5 : 1) * (f.energy > 14 ? 1 : 0.3)],
+      ['retreat', (0.6 + st.defense.back) * (cornered ? 0.25 : 1)],
+      ['desperate', (0.25 + st.trade * 1.4 + st.aggression * 0.3) * (arms ? 1 : 0.2)],
+      ['clinch', (st.clinch * 3 + (low ? 0.35 : 0) + (cornered ? 0.7 : 0)) * (arms ? 1 : 0.2)],
     ];
     let total = 0;
     for (const x of w) total += x[1];
@@ -179,9 +189,7 @@ export class FightDirector {
         break;
       }
     }
-    b.hurt = mode;
-    b.hurtUntil = b.t + this.rng.range(0.9, 1.7);
-    b.reset();
+    b.setHurt(mode, this.rng.range(0.9, 1.6));
   }
 
   private shift(d: number): void {
@@ -253,7 +261,6 @@ export class FightDirector {
 
   onClinchBreak(shover: Fighter): void {
     this.phase = 'reset';
-    this.nextBeatAt = this.t + this.rng.range(0.9, 1.6);
     this.shift(shover.idx === 0 ? 0.06 : -0.06);
     this.emit('shove', shover.idx);
   }
@@ -341,11 +348,9 @@ export class FightDirector {
       st.holdUntil = st.t + 0.7;
       this.emit('getup', idx);
       this.downSeen[0] = this.downSeen[1] = false;
-      this.nextBeatAt = this.t + 1.4;
     }
     if (this.phase === 'clinch' && fa.state !== 'clinch' && fb.state !== 'clinch') {
       this.phase = 'reset';
-      this.nextBeatAt = this.t + 0.8;
     } else if (fa.state === 'clinch' || fb.state === 'clinch') {
       this.phase = 'clinch';
       if (this.world.gs.active) {
@@ -364,23 +369,31 @@ export class FightDirector {
     }
     if (this.phase === 'recover' && this.t >= this.recoverUntil) this.phase = 'reset';
 
-    // ---- beats
-    const busy = A.busy || B.busy;
+    // ---- tempo: no turns. Both brains decide on their own (brain.think); the director only labels the phase and shapes the pace
+    const busy = A.busy || B.busy || fa.state === 'move' && fa.attacking || fb.state === 'move' && fb.attacking;
     if (busy) {
       if (this.phase !== 'exchange' && this.phase !== 'finish' && this.phase !== 'feel') this.phase = this.isFinish() ? 'finish' : 'exchange';
     } else if (this.phase === 'exchange' || this.phase === 'finish') {
       this.phase = this.t < this.feelUntil && this.round === 1 ? 'feel' : 'reset';
-      this.nextBeatAt = Math.max(this.nextBeatAt, this.t + this.resetDur());
     }
     if (this.phase === 'feel' && this.roundT > this.feelUntil) this.phase = 'reset';
-    const free = !busy && fa.state === 'idle' && fb.state === 'idle' && A.hurt === 'none' && B.hurt === 'none' && this.phase !== 'recover';
-    if (free && this.t >= this.nextBeatAt) this.beat();
-    else if (!busy && this.t - this.lastStrikeT > 3.2 && this.phase !== 'recover') {
-      // stalemate: somebody has to do something now
+    if (this.phase === 'recover' && this.t >= this.recoverUntil) this.phase = 'reset';
+    const feel = this.round === 1 && this.roundT < this.feelUntil;
+    A.feel = B.feel = feel;
+    if (this.t >= this.nextTempoAt) {
+      this.nextTempoAt = this.t + 0.5;
+      this.tempoCheck(busy);
+    }
+    // stalemate breaker: nobody has thrown for a while and nothing else is going on
+    if (!busy && this.t - this.lastStrikeT > 3.0 && this.phase !== 'recover' && !feel) {
       this.stats.stalemates++;
       this.emit('stalemate', 0);
-      this.nextBeatAt = 0;
-      if (free) this.beat(true);
+      const mc = this.world.matchTime;
+      for (const br of this.brains) {
+        br.urge = 1.6 + 1.4 * br.style.aggression;
+        br.urgeUntil = mc + 1.8;
+        br.resetUntilClear();
+      }
       this.lastStrikeT = this.t - 1.2;
     }
     A.update(dt);
@@ -419,12 +432,6 @@ export class FightDirector {
     return this.brains[0].f.hpPct() < 0.28 || this.brains[1].f.hpPct() < 0.28;
   }
 
-  private resetDur(): number {
-    const avg = (this.brains[0].style.aggression * this.brains[0].heat + this.brains[1].style.aggression * this.brains[1].heat) * 0.5;
-    const base = this.phase === 'feel' ? this.rng.range(1.2, 2.2) : this.isFinish() ? this.rng.range(0.25, 0.7) : this.rng.range(0.45, 1.35);
-    return base * clamp(1.35 - avg * 0.4, 0.6, 1.4);
-  }
-
   private neutralCorner(stand: Fighter, down: Fighter): { x: number; z: number } {
     // the corner (of the 8) furthest from the downed bot among the ones the standing bot is near
     let best = 0;
@@ -443,77 +450,39 @@ export class FightDirector {
     return { x: Math.cos(ang) * 3.9, z: Math.sin(ang) * 3.9 };
   }
 
-  /** choose who starts the next exchange and what it is */
-  private beat(urgent = false): void {
-    const [A, B] = this.brains;
-    const ws: number[] = [];
-    let total = 0;
-    for (let i = 0; i < 2; i++) {
-      const b = this.brains[i];
-      const sgn = i === 0 ? 1 : -1;
-      let w = b.style.aggression * b.heat * (1 + 0.8 * this.momentum * sgn);
-      // an exchange starter does not start twice in a row all the time: the other gets a say
-      if (this.lastBeatWho === i) w *= this.beatStreak >= 2 ? 0.35 : 0.8;
-      if (b.f.hpPct() < 0.25) w *= 0.7;
-      if (b.f.energy < b.f.energyMax * 0.12) w *= 0.5;
-      ws.push(Math.max(0.05, w));
-      total += ws[i];
-    }
-    const who = this.rng.next() * total < ws[0] ? 0 : 1;
-    const br = this.brains[who];
-    const foe = this.brains[1 - who];
-    if (this.lastBeatWho === who) this.beatStreak++;
-    else this.beatStreak = 1;
-    this.lastBeatWho = who;
-    const feel = this.phase === 'feel' || (this.round === 1 && this.roundT < this.feelUntil);
+  /**
+   * Twice a second: the things that are not a bot's own decision. The dominant bot may showboat when the moment is really quiet (never with
+   * the foe hurt or in reach), a grappler goes looking for the tie-up, and the tempo of the opening of round 1 stays low (feel).
+   */
+  private tempoCheck(busy: boolean): void {
+    if (busy) return;
+    const feel = this.round === 1 && this.roundT < this.feelUntil;
     const finish = this.isFinish();
-    const lead = this.momentum * (who === 0 ? 1 : -1);
-
-    // showboating: the dominant bot taunts when the moment is quiet
-    if (!feel && !finish && lead > 0.45 && this.t - this.lastTauntT > 12 && this.rng.chance(br.style.taunt * 1.6) && br.f.opponentDist > 1.6) {
-      if (br.gesture('taunt')) {
-        this.lastTauntT = this.t;
-        this.nextBeatAt = this.t + 1.6;
-        this.emit('taunt', who);
+    if (feel || finish || this.phase === 'recover' || this.phase === 'knockdown') return;
+    for (let i = 0; i < 2; i++) {
+      const br = this.brains[i];
+      const foe = this.brains[1 - i];
+      const lead = this.momentum * (i === 0 ? 1 : -1);
+      const f = br.f;
+      const o = foe.f;
+      if (f.state !== 'idle' || o.state !== 'idle' || br.hurt !== 'none' || foe.hurt !== 'none') continue;
+      const dist = f.opponentDist;
+      const foeHurt = o.rockedUntil > this.world.matchTime || o.hpPct() < 0.4;
+      // showboating: the dominant bot taunts only when the foe is well out of reach and not hurt (never over a foe it should be finishing)
+      if (lead > 0.45 && !foeHurt && this.t - this.lastTauntT > 12 && dist > 2.6 && this.rng.chance(br.style.taunt * 0.35)) {
+        if (br.gesture('taunt')) {
+          this.lastTauntT = this.t;
+          this.emit('taunt', i);
+          return;
+        }
+      }
+      // a grappler looks for the tie-up when the moment is quiet (the brain walks in and reaches; the director turns the clinch into a throw)
+      if (this.t - this.lastGrabT > 8 && dist < 2.6 && !br.busy && this.rng.chance(br.style.grapple * 0.05 * (lead < 0 ? 1.4 : 1))) {
+        br.setHurt('clinch', 1.2);
+        this.lastGrabT = this.t;
         return;
       }
     }
-    // a grappler looks for the tie-up when the moment is quiet (the brain walks in and reaches; the director turns the clinch into a throw)
-    if (!feel && !finish && !urgent && this.t - this.lastGrabT > 8 && br.hurt === 'none' && br.f.opponentDist < 2.6 && this.rng.chance(br.style.grapple * 0.22 * (lead < 0 ? 1.4 : 1))) {
-      br.hurt = 'clinch';
-      br.hurtUntil = br.t + 1.2;
-      br.reset();
-      this.lastGrabT = this.t;
-      this.nextBeatAt = this.t + 1.0;
-      return;
-    }
-    if (feel && this.rng.chance(0.62)) {
-      br.probe(this.rng.chance(0.45));
-      this.stats.probes++;
-      this.emit('probe', who);
-      this.nextBeatAt = this.t + 0.5;
-      this.phase = 'feel';
-      return;
-    }
-    if (!feel && !finish && !urgent && this.rng.chance(0.07 + (1 - br.skill) * 0.03)) {
-      br.probe(true);
-      this.stats.probes++;
-      this.emit('probe', who);
-      return;
-    }
-    const [lo, hi] = br.style.exchange;
-    let len = this.rng.int(lo, hi + 1);
-    if (feel) len = Math.min(len, this.rng.int(1, 3));
-    if (finish) len += 1;
-    if (lead > 0.35) len += this.rng.chance(0.5) ? 1 : 0;
-    if (foe.f.hpPct() < br.f.hpPct() - 0.3) len += 1;
-    len = clamp(len, 1, 6);
-    br.attack(len, urgent ? 'rush' : lead > 0.4 ? 'pressure' : 'exchange', { feelOut: feel });
-    this.stats.exchanges++;
-    this.emit(finish ? 'finish' : 'exchange', who);
-    void A;
-    void B;
-    this.phase = finish ? 'finish' : feel ? 'feel' : 'exchange';
   }
 
   summary(): Record<string, unknown> {

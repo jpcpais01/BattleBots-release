@@ -735,9 +735,22 @@ export class World {
     let knock = false;
     d.poise -= h.poise * pw;
     if (d.poise <= 0 || (d.state === 'stagger' && (h.knock ?? 0.1) > 0.2 && rng.chance(0.5))) {
-      d.poise = d.poiseMax * 0.55;
-      if (rng.chance(clamp((h.knock ?? 0.12) * 1.2, 0.05, 1))) knock = true;
-      else stagger = true;
+      // a knockdown is earned: the first poise break only ROCKS the bot (stagger, wobbling legs for ~3 s); a heavy clean shot on a
+      // bot that is already rocked, or on one that is badly hurt, takes it off its feet
+      const rocked = d.rockedUntil > this.matchTime;
+      const kn = h.knock ?? 0.12;
+      const heavy = kn >= 0.25 && (h.force >= 0.85 || crit || kn >= 0.5);
+      const hurtBad = d.hpPct() < 0.4 || d.partFrac(part) > 0.7;
+      d.poise = d.poiseMax * (rocked ? 0.55 : 0.7);
+      let pk = 0;
+      if (rocked && heavy) pk = clamp(kn * 1.1 + (hurtBad ? 0.25 : 0) + (crit ? 0.15 : 0), 0.15, 0.95);
+      else if (hurtBad && heavy) pk = clamp(kn * 0.6, 0, 0.5);
+      else if (rocked) pk = kn * 0.25;
+      if (rng.chance(pk)) knock = true;
+      else {
+        stagger = true;
+        d.rockedUntil = this.matchTime + 2.6 + 0.5 * rng.next();
+      }
     }
     if (h.zap) {
       this.sink.zap?.(d);
