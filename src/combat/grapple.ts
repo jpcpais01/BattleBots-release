@@ -624,10 +624,10 @@ export function tieUpStrength(f: Fighter, skill: number, grapple: number, now: n
 
 /** chance that the bot being thrown (or kneed) beats the attempt: sprawls, wrenches free or reverses */
 export function throwDefence(atk: Fighter, vic: Fighter, atkS: number, vicS: number, vicSkill: number, knee: boolean, now: number): number {
-  let p = 0.2 + 0.62 * (vicS - atkS) + 0.2 * clamp(vic.poise / vic.poiseMax, 0, 1) + 0.16 * vicSkill + 0.1 * clamp(vic.mass / atk.mass - 1, -0.5, 0.5);
+  let p = 0.28 + 0.55 * (vicS - atkS) + 0.2 * clamp(vic.poise / vic.poiseMax, 0, 1) + 0.16 * vicSkill + 0.1 * clamp(vic.mass / atk.mass - 1, -0.5, 0.5);
   if (vic.rockedUntil > now) p -= 0.18;
-  if (knee) p *= 0.75;
-  return clamp(p, 0.06, 0.72);
+  if (knee) p *= 0.8;
+  return clamp(p, 0.08, 0.75);
 }
 
 /**

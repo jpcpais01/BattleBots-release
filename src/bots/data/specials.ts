@@ -40,19 +40,19 @@ const D = (d: SpecialDef): SpecialDef => d;
 export const SPECIALS: Record<SpecialId, SpecialDef> = {
   piston: D({
     id: 'piston', slot: 'fists', maker: 'kodiak', name: 'Piston Punch', callout: 'PISTON PUNCH!', move: 'sp_piston', energy: 50, cooldown: 9.5, range: [0.9, 2.25],
-    desc: 'A hydraulic ram fires out of the fist on impact. Huge knockback, breaks the guard and the stance.', effects: ['knockback', 'stagger', 'knockdown'],
+    desc: 'A hydraulic ram fires out of the fist on impact. Huge knockback, breaks the guard and the stance; a bot flung into the ropes takes a wall slam.', effects: ['knockback', 'stagger', 'knockdown'],
   }),
   jet: D({
     id: 'jet', slot: 'fists', maker: 'zephyr', name: 'Jet Fist', callout: 'JET FIST!', move: 'sp_jet', energy: 40, cooldown: 7.5, range: [2.0, 4.4],
-    desc: 'Wrist thrusters ignite: the bot rockets three metres forward and punches through the end of the dash.', effects: ['gapclose', 'knockback'],
+    desc: 'Wrist thrusters ignite: the bot rockets three metres forward and punches through the end of the dash, already on its target when it lands.', effects: ['gapclose', 'knockback'],
   }),
   saw: D({
     id: 'saw', slot: 'fists', maker: 'talon', name: 'Buzzsaw Knuckles', callout: 'BUZZSAW!', move: 'sp_saw', energy: 50, cooldown: 9.0, range: [0.9, 2.1],
-    desc: 'Spinning knuckle blades chew through plating: a string of hits that leaves the part bleeding.', effects: ['multihit', 'bleed'],
+    desc: 'Spinning knuckle blades chew through plating and guards: a short burst of bites that leaves the part bleeding, then the target tears free. Risky at close range.', effects: ['multihit', 'bleed'],
   }),
   tesla: D({
     id: 'tesla', slot: 'fists', maker: 'volta', name: 'Tesla Punch', callout: 'TESLA PUNCH!', move: 'sp_tesla', energy: 50, cooldown: 9.0, range: [0.9, 2.3],
-    desc: 'A lightning arc leaps from the knuckles and jumps across the body: stuns for over a second, extra damage to the head.', effects: ['stun'],
+    desc: 'A lightning arc leaps from the knuckles and jumps across the body, guard or not: stuns for over a second, drains the foe cells into its own, extra damage to the head.', effects: ['stun'],
   }),
   bash: D({
     id: 'bash', slot: 'fists', maker: 'aegis', name: 'Shield Bash', callout: 'SHIELD BASH!', move: 'parry', energy: 30, cooldown: 4, range: [0.8, 1.9],
@@ -60,7 +60,7 @@ export const SPECIALS: Record<SpecialId, SpecialDef> = {
   }),
   wreck: D({
     id: 'wreck', slot: 'fists', maker: 'scrapyard', name: 'Wrecking Haymaker', callout: 'WRECKING HAYMAKER!', move: 'sp_wreck', energy: 45, cooldown: 10.0, range: [0.9, 2.35],
-    desc: 'The chain pays out and a scrap wrecking ball comes over the top. Slow, wild and enormously heavy.', effects: ['knockdown', 'chain'],
+    desc: 'The chain pays out and a scrap wrecking ball comes over the top. Slow, wild and enormously heavy: it crushes the arms that try to block it.', effects: ['knockdown', 'chain'],
   }),
   quake: D({
     id: 'quake', slot: 'legs', maker: 'kodiak', name: 'Earthquake Stomp', callout: 'EARTHQUAKE!', move: 'sp_quake', energy: 55, cooldown: 15.0, range: [0, 2.7],
@@ -68,15 +68,15 @@ export const SPECIALS: Record<SpecialId, SpecialDef> = {
   }),
   knee: D({
     id: 'knee', slot: 'legs', maker: 'zephyr', name: 'Rocket Knee', callout: 'ROCKET KNEE!', move: 'sp_knee', energy: 45, cooldown: 9.0, range: [1.7, 4.2],
-    desc: 'A knee booster launches the bot into a flying knee to the head.', effects: ['gapclose', 'stun', 'knockback'],
+    desc: 'A knee booster launches the bot into a flying knee to the head: devastating against a bot that steps in.', effects: ['gapclose', 'stun', 'knockback'],
   }),
   blade: D({
     id: 'blade', slot: 'legs', maker: 'talon', name: 'Blade Kick', callout: 'BLADE KICK!', move: 'sp_blade', energy: 40, cooldown: 8.0, range: [0.9, 1.95],
-    desc: 'A spinning kick with a razor heel blade: a deep gash that keeps bleeding.', effects: ['bleed'],
+    desc: 'A spinning kick with a razor heel blade: a deep gash that keeps bleeding for seconds.', effects: ['bleed'],
   }),
   sweep: D({
     id: 'sweep', slot: 'legs', maker: 'volta', name: 'Arc Sweep', callout: 'ARC SWEEP!', move: 'sp_sweep', energy: 45, cooldown: 12.0, range: [0.9, 2.1],
-    desc: 'A low electrified sweep that takes the legs out from under the target and zaps it on the way down.', effects: ['trip', 'knockdown', 'stun'],
+    desc: 'A low electrified sweep that goes under a guard, drains energy and takes the legs of a bot that is already off balance.', effects: ['trip', 'knockdown', 'stun'],
   }),
   ram: D({
     id: 'ram', slot: 'legs', maker: 'aegis', name: 'Ram Charge', callout: 'RAM CHARGE!', move: 'sp_ram', energy: 50, cooldown: 11.0, range: [1.9, 4.6],
@@ -84,7 +84,7 @@ export const SPECIALS: Record<SpecialId, SpecialDef> = {
   }),
   flame: D({
     id: 'flame', slot: 'legs', maker: 'scrapyard', name: 'Exhaust Flame Kick', callout: 'FLAME KICK!', move: 'sp_flame', energy: 40, cooldown: 9.0, range: [0.8, 2.3],
-    desc: 'The leg exhaust ignites into a flamethrower kick that sets the target on fire.', effects: ['burn'],
+    desc: 'The leg exhaust ignites into a flamethrower kick that sets the target on fire, even through a guard, and drives it back.', effects: ['burn'],
   }),
 };
 

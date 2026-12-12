@@ -1136,6 +1136,9 @@ export class Brain {
     let rate = 0.62 * st.aggression * this.heat * this.tempo * energyMul * (feel ? 0.5 : 1);
     if (this.t < this.resetUntil) rate *= 0.12;
     if (dist > reachMax + 0.2) rate *= 0.4;
+    // having just been hit takes the edge off the urge to start something... but not the urge to answer an opening (that is how a hit gets answered)
+    const rattled = this.takenRun > 0 && this.t - this.lastTakenT < 1.2;
+    if (rattled) rate *= 0.5;
     if (clk < this.urgeUntil) rate += this.urge;
     // impatience: when neither bot has thrown for a while (a guard-against-guard standoff) the appetite grows until somebody goes
     const lull = Math.min(this.stalled, this.foe ? this.foe.stalled : 9);
@@ -1143,9 +1146,9 @@ export class Brain {
     // the openings are read with the reaction of the bot: a skilled bot punishes almost every one, a poor one misses many
     const seen = rng.chance(0.5 + 0.45 * skill);
     const gain = 5.2 * (0.35 + 0.65 * skill) * (0.7 + 0.5 * st.counter) * (feel ? 0.6 : 1);
-    if (seen) rate += op.open * gain;
+    // a bot that is being beaten up looks harder for the answer: a whiffed or blocked strike next to it draws the return shot
+    if (seen) rate += op.open * gain * (1 + 0.3 * clamp(this.beat - 0.8, 0, 2));
     if (hurtFoe) rate += 1.4 * (0.5 + st.aggression * 0.5) * this.heat;
-    if (this.takenRun > 0 && this.t - this.lastTakenT < 1.2) rate *= 0.5;
     if (this.saving() && !hurtFoe) rate *= 0.4;
     const p = 1 - Math.exp(-rate * 0.13);
     if (!rng.chance(p)) return;
@@ -1319,7 +1322,7 @@ export class Brain {
     if (sp && !sp.reactive) {
       // the highlight is used: the next one needs a while (shorter under the coach's "special!" order, longer for a bot that is not into them)
       this.spThrown++;
-      this.spNextOk = this.t + (this.rng.range(20, 34) / clamp(this.style.special, 0.7, 1.3)) * (this.temper.has('special') ? 0.4 : 1);
+      this.spNextOk = this.t + (this.rng.range(24, 40) / clamp(this.style.special, 0.75, 1.25)) * (this.temper.has('special') ? 0.4 : 1);
     }
     this.tele.moves[id] = (this.tele.moves[id] ?? 0) + 1;
     this.onStrike?.(this, id);
@@ -1357,7 +1360,7 @@ export class Brain {
       if (avail > q + 0.05 && this.hurt === 'none') {
         const guardHeld0 = this.t < this.blockUntil || f.blocking;
         // a grab that is seen coming is stuffed with a quick shot (a bot that is mid-strike cannot be grabbed, and the grabber is jolted out of it)
-        const pc = (0.04 + 0.6 * st.trade + 0.1 * st.aggression) * (0.4 + 0.9 * skill) * Math.min(1.4, this.heat) * (guardHeld0 ? 0.65 : 1) * (this.t < this.resetUntil ? 0.6 : 1) * (id === 'clinchIn' ? 2.4 : 1);
+        const pc = (0.04 + 0.6 * st.trade + 0.1 * st.aggression) * (0.4 + 0.9 * skill) * Math.min(1.4, this.heat) * (guardHeld0 ? 0.65 : 1) * (this.t < this.resetUntil ? 0.6 : 1) * (id === 'clinchIn' ? 2.4 : 1) * (1 + 1.6 * clamp((this.beat - 1.6) / 2, 0, 1));
         if (this.rng.chance(pc)) {
           this.fireCounter([this.rng.chance(0.7) || avail < this.tta('cross') + 0.05 ? 'jab' : 'cross']);
           this.tele.defenses.counterInto = (this.tele.defenses.counterInto ?? 0) + 1;

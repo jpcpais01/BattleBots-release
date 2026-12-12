@@ -203,7 +203,7 @@ export class SpecialsSystem {
 
   /**
    * Buzzsaw Knuckles: every tick grinds. A blocked tick drains the guard and chews the forearm plating, the third one shreds the guard open;
-   * a clean tick takes extra plating off the part, the third one throws the victim clear (the blades only bite for a moment: a bot that is
+   * a clean tick takes extra plating off the part, the second one throws the victim clear (the blades only bite for a moment: a bot that is
    * hit steps out of them, it is never chained through the whole move) and the saw stops.
    */
   private sawTick(e: HitEvent, a: Fighter, d: Fighter): void {
@@ -215,7 +215,7 @@ export class SpecialsSystem {
     const n = ++this.sawTicks[i];
     const w = this.world;
     if (e.part && !d.detached[e.part as PartKey]) {
-      const extra = e.damage * (e.blocked ? 2.2 : 0.55);
+      const extra = e.damage * (e.blocked ? 2.2 : 0.9);
       w.applyDamage(a, d, e.part as PartKey, extra, true);
       a.damageDealt += extra;
     }
@@ -232,7 +232,7 @@ export class SpecialsSystem {
           w.sink.callout?.('GUARD SHREDDED', 'warn', d);
         }
       }
-    } else if (n >= 3) {
+    } else if (n >= 2) {
       a.runner.lastHitT = a.runner.t + 99;
       d.kbx += e.dx * 3.2;
       d.kbz += e.dz * 3.2;

@@ -200,7 +200,7 @@ export class FightDirector {
       ['cover', (0.8 + (low ? 0.5 : 0) + st.defense.cover) * (arms ? 1 : 0.2)],
       ['angle', (0.45 + 0.9 * b.skill + st.circle * 0.3) * (cornered ? 0.5 : 1) * (f.energy > 14 ? 1 : 0.3)],
       ['retreat', (0.6 + st.defense.back) * (cornered ? 0.25 : 1)],
-      ['desperate', (0.25 + st.trade * 1.4 + st.aggression * 0.3) * (arms ? 1 : 0.2)],
+      ['desperate', (0.25 + st.trade * 1.4 + st.aggression * 0.3 + 0.55 * clamp((b.beat - 1.5) / 2, 0, 1)) * (arms ? 1 : 0.2)],
       ['clinch', (st.clinch * 3 + (low ? 0.35 : 0) + (cornered ? 0.7 : 0)) * (arms ? 1 : 0.2)],
     ];
     let total = 0;
