@@ -76,12 +76,16 @@ export function getDecalTexture(): CanvasTexture {
     c.textBaseline = 'middle';
     c.textAlign = 'center';
     c.letterSpacing = `${spacing}px`;
+    // trailing letter-spacing is part of the measured width but not of the ink: discount it so the ink centres and fits its cell
     const m = c.measureText(s);
-    if (m.width > maxW) {
-      const k = maxW / m.width;
+    const inkW = m.width - spacing;
+    if (inkW > maxW) {
+      // long words shrink uniformly (height follows width, no extreme squash) down to 70%, then squash the rest horizontally
+      const k = maxW / inkW;
+      const ku = Math.max(k, 0.7);
       c.save();
-      c.translate(x, y);
-      c.scale(k, 1);
+      c.translate(x + spacing * 0.5 * k, y);
+      c.scale(k, ku);
       c.fillText(s, 0, 0);
       c.restore();
     } else c.fillText(s, x, y);
@@ -104,7 +108,7 @@ export function getDecalTexture(): CanvasTexture {
   cell(Decal.TALON, (w, h) => text('TALON', BC, w / 2, h / 2 + 2, 118, 6));
   cell(Decal.VOLTA, (w, h) => text('VOLTA', OX, w / 2, h / 2, 82, 12));
   cell(Decal.AEGIS, (w, h) => text('AEGIS', OX, w / 2, h / 2, 82, 10));
-  cell(Decal.SCRAP, (w, h) => text('SCRAPYARD', BC, w / 2, h / 2 + 2, 96, 2));
+  cell(Decal.SCRAP, (w, h) => text('SCRAPYARD', BC, w / 2, h / 2 + 2, 84, 2, CW - 56));
   // chevrons
   cell(Decal.CHEVRON, (w, h) => {
     for (let i = 0; i < 4; i++) {

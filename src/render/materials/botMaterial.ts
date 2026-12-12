@@ -213,6 +213,9 @@ vec4 d1 = texture2D( uDetail, bbUV * 1.15 );
 // texel footprint: high-frequency damage terms (bump, bare-steel glints, flakes) fade out as detail drops below a pixel
 vec2 bbFw = fwidth( bbUV );
 float bbAA = 1.0 - smoothstep( 0.0026, 0.012, max( bbFw.x, bbFw.y ) );
+// finer cut-off for the hashed / stepped micro-detail (breach PCB traces, nodes, wires, arcs, flakes; 22-190 cells per UV unit):
+// gone once a cell is only a few pixels wide, so minified damaged bots never shimmer into pink/black speckle
+float bbAAT = 1.0 - smoothstep( 0.0011, 0.0045, max( bbFw.x, bbFw.y ) );
 #ifdef BOT_LITE
 vec4 d1b = d1.brga;
 vec4 e1 = d1.agbr;
@@ -486,7 +489,7 @@ if ( dmg > 0.001 || uHitCount > 0.5 ) {
     float crack = smoothstep( 0.52, 0.9, e1c.r ) * region * smoothstep( 0.2, 0.46, max( dmg, scorch * 0.8 ) ) * clamp( loc * 1.5 + spread * 0.5, 0.0, 1.0 );
     float flick = 0.75 + 0.25 * sin( uTime * 11.0 + bbP.x * 17.0 + bbP.z * 13.0 ) * sin( uTime * 7.3 + bbP.y * 19.0 );
     if ( bbI <= 3 ) {
-      base = mix( base, vec3( 0.01 ), crack * 0.8 );
+      base = mix( base, vec3( 0.01 ), crack * 0.8 * mix( 0.45, 1.0, bbAA ) );
       // hot glow lives only in the thin cracks and only right after a hit (heat decays in ~1.5 s); a wrecked part keeps a dim ember
       float hotC = min( heat, 1.0 );
       myEmissive += vec3( 1.0, 0.3, 0.06 ) * crack * ( hotC * 0.8 + 0.04 * smoothstep( 0.85, 1.0, uDamage ) ) * flick * bbAA * clamp( loc * 1.8 + 0.1, 0.0, 1.0 );
@@ -507,12 +510,12 @@ if ( dmg > 0.001 || uHitCount > 0.5 ) {
       vec2 gB = bbUV * 22.0 + uSeed.xy * 7.0;
       vec2 cellB = floor( gB );
       float hB = bbHash( cellB.x * 17.0 + cellB.y * 131.0 + uSeed.z * 29.0 );
-      float trace = max( step( 0.9, fract( gB.x + floor( gB.y ) * 0.37 ) ), step( 0.9, fract( gB.y + floor( gB.x * 0.5 ) * 0.21 ) ) );
-      float nodeB = step( 0.93, hB ) * smoothstep( 0.4, 0.15, length( fract( gB ) - 0.5 ) );
+      float trace = max( step( 0.9, fract( gB.x + floor( gB.y ) * 0.37 ) ), step( 0.9, fract( gB.y + floor( gB.x * 0.5 ) * 0.21 ) ) ) * bbAAT;
+      float nodeB = step( 0.93, hB ) * smoothstep( 0.4, 0.15, length( fract( gB ) - 0.5 ) ) * bbAAT;
       float wireW = bbUV.x * 9.0 + sin( bbUV.y * 11.0 + uSeed.x * 6.0 ) * 0.45;
-      float wire = smoothstep( 0.2, 0.0, abs( fract( wireW ) - 0.5 ) - 0.2 ) * step( 0.55, bbHash( floor( wireW ) + uSeed.y * 13.0 ) );
+      float wire = smoothstep( 0.2, 0.0, abs( fract( wireW ) - 0.5 ) - 0.2 ) * step( 0.55, bbHash( floor( wireW ) + uSeed.y * 13.0 ) ) * bbAAT;
       vec3 wireC = mix( vec3( 0.55, 0.06, 0.04 ), vec3( 0.04, 0.12, 0.5 ), step( 0.5, bbHash( floor( wireW ) * 3.1 ) ) );
-      float arc = step( 0.95, bbHash( floor( uTime * 9.0 ) * 1.7 + hB * 40.0 ) ) * step( 0.86, hB );
+      float arc = step( 0.95, bbHash( floor( uTime * 9.0 ) * 1.7 + hB * 40.0 ) ) * step( 0.86, hB ) * bbAAT;
       vec3 inner = vec3( 0.012, 0.012, 0.015 ) + wireC * wire * 0.4 + uPalC[ 4 ] * 0.05 * trace;
       // torn rim: bright bare metal, hot when freshly hit
       vec3 rimCol = mix( uPalC[ 2 ] * 0.32, vec3( 0.05, 0.04, 0.035 ), 0.4 + 0.3 * grainV );
@@ -572,7 +575,7 @@ if ( bbI <= 1 && uDamage > 0.12 ) {
   bbMiss = miss;
   // charred plates: blackened scorched paint, blistered, glowing only along the seams right after a hit
   if ( charP > 0.5 ) {
-    float cn = bbVN( bbUV * 6.0 + h1 * 40.0 ) * 0.6 + bbVN( bbUV * 17.0 + h1 * 9.0 ) * 0.4;
+    float cn = bbVN( bbUV * 6.0 + h1 * 40.0 ) * 0.6 + mix( 0.5, bbVN( bbUV * 17.0 + h1 * 9.0 ), bbAA ) * 0.4;
     float darkK = mix( 0.6, 0.34, sChar );
     base = mix( base, base * vec3( 0.46, 0.4, 0.36 ) * darkK * ( 0.7 + 1.0 * cn ), 0.85 );
     base = mix( base, vec3( 0.2, 0.15, 0.11 ) * 0.3 * seamL, seamL * 0.3 * ( 1.0 - cn ) );
@@ -645,7 +648,7 @@ if ( bbI <= 3 ) {
 }
 bbCoat = isPaint * bbCoatK * ( 1.0 - bbMiss ) * ( 1.0 - wearMask ) * ( 1.0 - 0.75 * grime ) * ( 1.0 - 0.9 * clamp( dmg * 1.4, 0.0, 1.0 ) * 0.7 ) * ( 1.0 - 0.9 * decA ) * ( 1.0 - rustAmt * 0.6 );
 // metallic flake in the paint: tiny view-dependent glints
-bbFlake = isPaint * bbAA * ( 1.0 - dmg ) * step( 0.5, myMetal ) * step( 0.992, bbHash( floor( bbUV.x * 190.0 ) * 7.0 + floor( bbUV.y * 190.0 ) * 131.0 + uSeed.x * 17.0 ) );
+bbFlake = isPaint * bbAAT * ( 1.0 - dmg ) * step( 0.5, myMetal ) * step( 0.992, bbHash( floor( bbUV.x * 190.0 ) * 7.0 + floor( bbUV.y * 190.0 ) * 131.0 + uSeed.x * 17.0 ) );
 diffuseColor.rgb = base;
 `;
 

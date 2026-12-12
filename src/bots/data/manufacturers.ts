@@ -58,7 +58,7 @@ export const MANUFACTURERS: Record<MakerId, Manufacturer> = {
     designLanguage: 'Rounded capsules, glowing coils, transparent energy cells',
     accent: 0xa55cff,
     livery: {
-      primary: 0x3f1f86, secondary: 0x141c44, metal: 0xa3adc9, dark: 0x0b0a1b,
+      primary: 0x5a34c0, secondary: 0x24307a, metal: 0xa3adc9, dark: 0x0b0a1b,
       emissive: 0xa855ff, emissive2: 0x17f0d4, glass: 0x4a2c9c,
       paintRough: 0.2, paintMetal: 0.55, secRough: 0.3, secMetal: 0.45, rust: 0, glow: 2.1,
       block: 0.3, blockColor: 0x1d3a8c,
