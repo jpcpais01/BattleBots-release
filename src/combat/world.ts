@@ -240,7 +240,7 @@ export class World {
     }
     // hold each other at arm's length and wrestle round in a slow circle, drifting toward the middle of the ring
     // chest to chest: the plates just touch (the heads pass each other on one side), hips stay back
-    const want = (a.chestR() + b.chestR()) * 0.92 + 0.04;
+    const want = (a.chestR() + b.chestR()) * 1.06 + 0.05;
     let cx = (a.x + b.x) * 0.5;
     let cz = (a.z + b.z) * 0.5;
     const cr = hyp2(cx, cz);
@@ -308,7 +308,7 @@ export class World {
       const dz = b.z - a.z;
       const d = hyp2(dx, dz) || 1e-4;
       const locked = a.state === 'clinch' && b.state === 'clinch';
-      const min = locked ? (a.chestR() + b.chestR()) * 0.85 : a.radius + b.radius;
+      const min = locked ? (a.chestR() + b.chestR()) * 0.98 : a.radius + b.radius;
       if (d < min) {
         const over = min - d;
         const nx = dx / d;
@@ -344,7 +344,7 @@ export class World {
         const hb = b.hurt[j];
         if (!hb.alive || (hb.part !== 'chest' && hb.part !== 'core' && hb.part !== 'head')) continue;
         const dsq = segSegDistSq(ha.ax, ha.ay, ha.az, ha.bx, ha.by, ha.bz, hb.ax, hb.ay, hb.az, hb.bx, hb.by, hb.bz, seg);
-        const reach = locked ? (ha.r + hb.r) * 0.82 : (ha.r + hb.r) * 1.12 + 0.03;
+        const reach = locked ? (ha.r + hb.r) * 0.9 : (ha.r + hb.r) * 1.12 + 0.03;
         if (dsq >= reach * reach) continue;
         const pen = reach - Math.sqrt(dsq);
         if (pen <= worst) continue;

@@ -627,6 +627,15 @@ export class Fighter {
 
   private onMoveDone(kind: string): void {
     this.runner.stop();
+    if (this.state === 'down') {
+      // back on its feet: the legs take the weight with a dip and a wobble before the guard settles (not a snap to attention)
+      const rs = this.anim.react;
+      rs.kick(RS.drop, 2.6 + 1.2 * this.massN);
+      rs.kick(RS.chP, 1.6);
+      rs.kick(RS.pvX, this.rng.sign() * 0.7);
+      rs.kick(RS.chR, this.rng.sign() * 1.4);
+      this.anim.interrupt(0.2);
+    }
     if (this.state === 'move' || this.state === 'stagger' || this.state === 'down') {
       this.state = 'idle';
       this.stateT = 0;
@@ -918,6 +927,8 @@ export class Fighter {
     this.runner.start(MOVES[(this.idx === 0 ? 'clinchHold' : 'clinchHoldB') + v], 1);
   }
 
+  private downLifeT = 0.4;
+
   /** sole width (m), for foot placement around the other bot */
   footW = 0.15;
 
@@ -1152,6 +1163,23 @@ export class Fighter {
       }
       lo.avoidR = (this.footW + opp.footW) * 0.75 + 0.06;
     }
+    // on the floor during the count the body is alive: heavy breathing, a leg that slides and draws up, an arm that paws at the canvas,
+    // the head lifting to look for the referee, more often as the count runs (a bot that will be counted out stirs less)
+    if (this.state === 'down' && this.runner.holding && dt > 0) {
+      const rs = a.react;
+      this.downLifeT -= dt;
+      rs.kick(RS.chP, Math.sin(this.t * (5.2 + 2 * this.massN)) * 0.35 * dt * 60 * 0.08);
+      if (this.downLifeT <= 0) {
+        const will = clamp(this.getUpAt < 9 ? 1 - this.downT / Math.max(0.5, this.getUpAt) * 0.3 : 0.35, 0.2, 1);
+        this.downLifeT = (0.5 + this.rng.next() * 0.9) / will;
+        const r = this.rng.next();
+        const sg = this.rng.sign();
+        if (r < 0.3) { rs.kick(RS.hdP, -2.2 * will); rs.kick(RS.chP, -1.0 * will); }
+        else if (r < 0.55) rs.kick(sg > 0 ? RS.a0Y : RS.a1Y, 2.4 * will);
+        else if (r < 0.8) { rs.kick(RS.pvX, sg * 0.5 * will); rs.kick(RS.chR, sg * 1.4 * will); }
+        else { rs.kick(RS.hdY, sg * 2.0); rs.kick(RS.hdR, -sg * 1.2); }
+      }
+    }
     this.updateAim();
     a.update(dt);
     a.applySim();
@@ -1275,7 +1303,7 @@ export class Fighter {
       for (let k = 0; k < 2; k++) {
         const sx = k === 0 ? -1 : 1;
         if (kind === 0) pts[k].set(sx * pr.shoulderX * 0.24, pr.neckY - 0.03 * Ap, -0.14 * Ap);
-        else if (kind === 1) pts[k].set(sx * pr.shoulderX * 0.8, pr.shoulderY - 0.24 * Ap, -0.2 * Ap);
+        else if (kind === 1) pts[k].set(sx * pr.shoulderX * 1.0, pr.shoulderY - 0.24 * Ap, -0.2 * Ap);
         else pts[k].set(sx * pr.shoulderX * 0.6, pr.shoulderY - 0.62 * Ap, -0.18 * Ap);
         pts[k].applyMatrix4(PM);
       }

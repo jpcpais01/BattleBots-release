@@ -310,6 +310,9 @@ export class Animator {
 
   // ---- pose composition -----------------------------------------------------------------------------
 
+  /** countdown to the next idle stance shift */
+  private shiftT = 1;
+
   private composePose(dt: number): void {
     const tgt = this.tgt;
     const t = this.time + this.phase;
@@ -344,12 +347,29 @@ export class Animator {
     tgt[CH.nRoll] += (0.015 * Math.sin(t * 1.3) + P.head * Math.sin(this.phW * 1.37 + 1.1)) * k + 0.03 * n3 * k;
     tgt[CH.nYaw] += P.head * 0.6 * Math.sin(this.phW * 0.83 + 2.3) * k + 0.05 * n2 * k;
     // the two hands drift independently (guard height, reach, width), and a tired / hurt bot lets them sag
-    tgt[CH.ay0] += P.hands - 0.06 * tired - 0.05 * hurtK + (0.014 * Math.sin(t * 3.6) + 0.03 * n2 + 0.01 * br) * k;
-    tgt[CH.az0] += (0.016 * Math.sin(t * 2.8 + 1.2) + 0.03 * n4) * k;
-    tgt[CH.ay1] += P.hands - 0.07 * tired - 0.05 * hurtK + (0.012 * Math.sin(t * 3.1 + 2.0) + 0.03 * n6 + 0.01 * br) * k;
-    tgt[CH.az1] += (0.014 * Math.sin(t * 2.3 + 0.4) + 0.025 * n1) * k;
+    tgt[CH.ay0] += P.hands - 0.06 * tired - 0.05 * hurtK + (0.025 * Math.sin(t * 3.6) + 0.05 * n2 + 0.01 * br) * k;
+    tgt[CH.az0] += (0.035 * Math.sin(t * 2.8 + 1.2) + 0.05 * n4) * k;
+    tgt[CH.ay1] += P.hands - 0.07 * tired - 0.05 * hurtK + (0.02 * Math.sin(t * 3.1 + 2.0) + 0.045 * n6 + 0.01 * br) * k;
+    tgt[CH.az1] += (0.025 * Math.sin(t * 2.3 + 0.4) + 0.04 * n1) * k;
     tgt[CH.ax0] += P.wide + 0.02 * n5 * k;
     tgt[CH.ax1] += P.wide + 0.02 * n3 * k;
+    // rhythm: the weight rocks forward and back on a slow drift (in-and-out like a fighter measuring range), and every second or two a
+    // small "stance shift" (a shoulder feint, a hand pump, a head dip) fires through the reaction springs, so a waiting bot is never a statue
+    tgt[CH.pZ] += 0.03 * Math.sin(this.phS * 0.63 + 1.7) * k * (1 - 0.4 * tired);
+    if (k > 0.5 && dt > 0 && (!this.runner.cm || this.runner.done)) {
+      this.shiftT -= dt;
+      if (this.shiftT <= 0) {
+        const h = Math.sin(t * 12.9898 + this.phase * 78.233) * 43758.5453;
+        const r = h - Math.floor(h);
+        this.shiftT = 0.9 + 1.4 * r;
+        const sg = r < 0.5 ? -1 : 1;
+        const rs = this.react;
+        if (r < 0.3) { rs.kick(RS.chY, sg * 1.3); rs.kick(RS.a0Z, 0.9); }
+        else if (r < 0.55) { rs.kick(RS.hdP, 1.6); rs.kick(RS.drop, 0.5); }
+        else if (r < 0.8) { rs.kick(RS.spY, sg * 1.0); rs.kick(RS.a1Y, 0.7); }
+        else { rs.kick(RS.chR, sg * 0.9); rs.kick(RS.pvX, sg * 0.25); }
+      }
+    }
     // heels: lifted at the top of the bounce (toes stay planted)
     const hl = P.heel * (0.55 - 0.45 * bp) * bounce;
     tgt[CH.hl0] += hl;

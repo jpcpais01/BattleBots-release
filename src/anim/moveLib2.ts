@@ -88,20 +88,23 @@ function fall(id: string, dir: 1 | -1, lie: number, getup: boolean, ko: boolean)
   const away = dir === 1 ? -1 : 1; // travel in the victim's frame (the victim faces the attacker in a back fall)
   const segs: SegDef[] = dir === 1
     ? [
-      // 0 recoil: the chest takes the hit, knees give
-      sp(REC, 0.12, { free: 1, pPitch: -0.34, pDrop: 0.1, sPitch: -0.1, nPitch: -0.4, look: 0.4, fw0: 1, fw1: 1, fx0: 0.2, fx1: 0.24, fy0: 0.0, fy1: 0.0, fz0: 0.1, fz1: -0.12, fp0: 0, fp1: 0, ax0: 0.72, ay0: 0.12, az0: 0.12, aex0: 0.9, ax1: 0.72, ay1: 0.12, az1: 0.12, aex1: 0.9 }),
-      // 1 topple: tips over the heels, legs kick up and forward, arms fling out
-      sp(REC, 0.3, { free: 1, look: 0.3, pPitch: -0.95, pY: 0.42, pZ: -0.3, nPitch: -0.3, sPitch: -0.05, fw0: 1, fw1: 1, fx0: 0.22, fx1: 0.26, fy0: 0.42, fy1: 0.3, fz0: 0.5, fz1: 0.36, fp0: 0.2, fp1: 0.2, fk0: 0.2, fk1: 0.2, ax0: 0.75, ay0: 0.25, az0: -0.1, aex0: 0.9, ax1: 0.7, ay1: 0.2, az1: -0.1, aex1: 0.9, hand0: 1, hand1: 1 }),
-      // 2 land: back plate slams the floor, legs follow down
+      // 0 buckle: the chest takes the hit and snaps back, the knees fold under it and the hips drop toward the heels (a body giving way,
+      //   not a plank tipping over its ankles); one foot stumbles back, the arms come up and out for balance
+      sp(REC, 0.2, { free: 1, look: 0.35, pPitch: -0.32, pY: 0.48, pZ: -0.16, pDrop: 0.2, sPitch: -0.16, nPitch: -0.45, fw0: 1, fw1: 1, fx0: 0.24, fx1: 0.28, fy0: 0.0, fy1: 0.03, fz0: 0.16, fz1: -0.16, fp0: 0, fp1: 0.1, fk0: 0.5, fk1: 0.45, ax0: 0.62, ay0: 0.18, az0: 0.3, aex0: 0.9, ax1: 0.6, ay1: 0.12, az1: 0.26, aex1: 0.9, hand0: 1, hand1: 1 }),
+      // 1 sit: the seat hits the floor first with the knees still bent and the feet sliding out in front, torso falling back
+      sp(REC, 0.22, { free: 1, look: 0.25, pPitch: -0.82, pY: 0.08, pZ: -0.22, sPitch: -0.1, nPitch: -0.2, fw0: 1, fw1: 1, fx0: 0.26, fx1: 0.3, fy0: 0.03, fy1: 0.08, fz0: 0.3, fz1: 0.16, fp0: -0.1, fp1: 0.1, fk0: 0.45, fk1: 0.6, ax0: 0.7, ay0: -0.2, az0: 0.0, aex0: 0.9, ax1: 0.62, ay1: -0.28, az1: -0.05, aex1: 0.9, hand0: 1, hand1: 1 }),
+      // 2 land: the back plate slaps down and the legs swing up a little with the momentum
       // (the arms only open to their rest pose in the rebound: swinging the second arm across the chest while the torso flips made the elbow plane snap)
-      sp(REC, 0.2, { ...base, pPitch: -1.56, pY: -0.06, nPitch: -0.45, ax0: 0.85, ay0: -0.1, az0: 0.0, ax1: 0.5, ay1: -0.05, az1: 0.05, aex1: 0.9, aey1: -0.2 }),
-      // 3 rebound settle
+      sp(REC, 0.2, { ...base, pPitch: -1.56, pY: -0.06, nPitch: -0.45, fy0: 0.2, fy1: 0.26, fz1: 0.36, ax0: 0.85, ay0: -0.1, az0: 0.0, ax1: 0.5, ay1: -0.05, az1: 0.05, aex1: 0.9, aey1: -0.2 }),
+      // 3 rebound settle: the legs drop back, the head bounces
       sp(REC, 0.16, { ...base, pPitch: -1.47, pY: -0.04 }),
       sp(REC, lie, { ...base, nPitch: base.nPitch! - 0.04 }),
     ]
     : [
-      sp(REC, 0.12, { free: 1, pPitch: 0.3, pDrop: 0.1, sPitch: 0.1, nPitch: 0.1, look: 0.4, fw0: 1, fw1: 1, fx0: 0.2, fx1: 0.24, fy0: 0.0, fy1: 0.0, fz0: 0.1, fz1: -0.1, fp0: 0, fp1: 0, ax0: 0.72, ay0: 0.12, az0: 0.12, aex0: 0.9, ax1: 0.72, ay1: 0.12, az1: 0.12, aex1: 0.9 }),
-      sp(REC, 0.3, { free: 1, look: 0.3, pPitch: 0.9, pY: 0.45, pZ: 0.25, nPitch: -0.2, fw0: 1, fw1: 1, fx0: 0.22, fx1: 0.24, fy0: 0.3, fy1: 0.25, fz0: -0.4, fz1: -0.45, fp0: 0.5, fp1: 0.5, ax0: 0.45, ay0: 0.0, az0: 0.5, aex0: 0.6, aex1: 0.6, ax1: 0.5, ay1: 0.0, az1: 0.4, hand0: 1, hand1: 1 }),
+      // 0 buckle forward: the knees go first (dropping toward the floor), the hips fold, the hands start reaching out to catch the fall
+      sp(REC, 0.2, { free: 1, look: 0.4, pPitch: 0.42, pY: 0.5, pZ: 0.06, sPitch: 0.22, nPitch: 0.2, fw0: 1, fw1: 1, fx0: 0.22, fx1: 0.26, fy0: 0.0, fy1: 0.04, fz0: -0.06, fz1: -0.3, fp0: 0.2, fp1: 0.4, fk0: 0.2, fk1: 0.2, ax0: 0.4, ay0: -0.1, az0: 0.55, aex0: 0.6, ax1: 0.42, ay1: -0.12, az1: 0.5, aex1: 0.6, hand0: 1, hand1: 1 }),
+      // 1 knees: the knees hit the floor, the torso pitches on over them, the hands reach for the floor
+      sp(REC, 0.22, { free: 1, look: 0.25, pPitch: 0.95, pY: 0.32, pZ: 0.2, sPitch: 0.2, nPitch: -0.1, fw0: 1, fw1: 1, fx0: 0.22, fx1: 0.24, fy0: 0.05, fy1: 0.05, fz0: -0.45, fz1: -0.5, fp0: 0.6, fp1: 0.6, fk0: 0.2, fk1: 0.2, ax0: 0.42, ay0: -0.5, az0: 0.6, aex0: 0.5, ax1: 0.45, ay1: -0.5, az1: 0.55, aex1: 0.5, hand0: 1, hand1: 1 }),
       sp(REC, 0.2, { ...base, pPitch: 1.4, pY: 0.1 }),
       sp(REC, 0.16, { ...base, pPitch: 1.34, pY: 0.07 }),
       sp(REC, lie, { ...base, nPitch: base.nPitch! + 0.05 }),
@@ -126,12 +129,12 @@ function fall(id: string, dir: 1 | -1, lie: number, getup: boolean, ko: boolean)
       segs.push(sp(REC, 0.26));
     }
   }
-  const landT = 0.12 + 0.3 + 0.2;
+  const landT = 0.2 + 0.22 + 0.2;
   return {
     id, kind: 'react', blendIn: 0.11, freeBody: true,
     segs,
-    // the body slides away from the attacker while it topples, then stays put
-    root: [{ t0: 0, t1: 0.52, z: away * (dir === 1 ? 0.55 : 0.35), ease: E.out2 }],
+    // the body is driven back by the blow while it buckles (the feet stumble), then the seat / knees land and it stops: no gliding plank
+    root: [{ t0: 0, t1: 0.3, z: away * (dir === 1 ? 0.3 : 0.18), ease: E.out2 }, { t0: 0.3, t1: 0.56, z: away * (dir === 1 ? 0.12 : 0.1), ease: E.io2 }],
     iframes: ko ? [0, 99] : [0.12, 99],
     holdAfter: 4,
     cues: [{ t: landT, type: 'stomp', arg: 2 }],
