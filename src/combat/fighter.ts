@@ -1311,8 +1311,8 @@ export class Fighter {
     } else {
       // a body on the floor: never plant a foot on it (head, chest, hips and both legs are keep-out discs)
       for (const h of opp.hurt) {
-        if (!h.alive || lo.avoidN >= 6) continue;
-        if (h.part !== 'head' && h.part !== 'chest' && h.part !== 'core' && h.part !== 'legL' && h.part !== 'legR') continue;
+        // (the flung arms too: a thrower used to plant a foot on the victim's outstretched forearm)
+        if (!h.alive || lo.avoidN >= 10) continue;
         lo.avoid[lo.avoidN * 2] = (h.ax + h.bx) * 0.5;
         lo.avoid[lo.avoidN * 2 + 1] = (h.az + h.bz) * 0.5;
         lo.avoidN++;
@@ -1367,6 +1367,7 @@ export class Fighter {
         }
       }
     }
+    this.lastDt = dt;
     this.updateAim();
     a.update(dt);
     a.applySim();
@@ -1502,11 +1503,29 @@ export class Fighter {
       }
       _v2.set(a.signOf(i) * this.bot.rig.shoulderX, this.bot.rig.shoulderY, 0).applyMatrix4(J.chest.matrixWorld);
       a.aim[i].copy(pts[0].distanceToSquared(_v2) <= pts[1].distanceToSquared(_v2) ? pts[0] : pts[1]);
+      // over-under: where this arm sinks into one of the partner's arms, the first bot's hand rides up over it and the second's digs
+      // under it (eased, so the arms slide past each other instead of passing through)
+      const myArm = a.sideOf(i) === 'L' ? 'armL' : 'armR';
+      let pen = 0;
+      for (const h of this.hurt) {
+        if (!h.alive || h.part !== myArm) continue;
+        for (const o of p.hurt) {
+          if (!o.alive || (o.part !== 'armL' && o.part !== 'armR')) continue;
+          const reach = visR(h.part, h.r) + visR(o.part, o.r);
+          const dsq = segSegDistSq(h.ax, h.ay, h.az, h.bx, h.by, h.bz, o.ax, o.ay, o.az, o.bx, o.by, o.bz, _cseg);
+          if (dsq < reach * reach) pen = Math.max(pen, reach - Math.sqrt(dsq));
+        }
+      }
+      const want = Math.min(0.32, pen * 3 + (pen > 0.01 ? 0.06 : 0));
+      this.clinchLift[i] = want > this.clinchLift[i] ? damp(this.clinchLift[i], want, 10, this.lastDt) : damp(this.clinchLift[i], want, 1.5, this.lastDt);
+      a.aim[i].y += (this.idx === 0 ? 1 : -1) * this.clinchLift[i];
       a.aimValid[i] = true;
     }
   }
 
   private readonly clinchPts = [new Vector3(), new Vector3(), new Vector3(), new Vector3()];
+  private readonly clinchLift = [0, 0];
+  private lastDt = 1 / 60;
 
   /** runner serial of the move whose aim point each hit source last set */
   private readonly aimSerial = [-1, -1, -1, -1, -1, -1];

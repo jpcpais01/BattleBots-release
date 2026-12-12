@@ -504,6 +504,25 @@ export class World {
 
   private ring(f: Fighter): void {
     const lie = f.lyingAmt();
+    if (lie > 0.05) {
+      // a falling or lying body: every part (head and shoulders included, not just the root) stays inside the walls
+      for (let k = 0; k < 8; k++) {
+        const n = WALL_N[k];
+        let worst = 0;
+        for (const h of f.hurt) {
+          if (!h.alive) continue;
+          const lim = this.apothem - 0.08 - h.r * 0.8;
+          const oa = h.ax * n[0] + h.az * n[1] - lim;
+          const ob = h.bx * n[0] + h.bz * n[1] - lim;
+          if (oa > worst) worst = oa;
+          if (ob > worst) worst = ob;
+        }
+        if (worst > 0) {
+          f.x -= n[0] * worst;
+          f.z -= n[1] * worst;
+        }
+      }
+    }
     if (lie > 0.3) {
       // keep the head and feet of a lying body inside the walls
       f.lieSegment(lie, seg2);
