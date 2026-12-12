@@ -1253,7 +1253,8 @@ export class Broadcast {
         const dx = POST_X[k] - P.x;
         const dz = POST_Z[k] - P.z;
         const dist = Math.sqrt(dx * dx + dz * dz);
-        if (dist < 1.0) return this.no('post');
+        // (strict placements keep a post out of the foreground: a big dark column at the edge of the picture reads as a mistake)
+        if (dist < (reg === 0 ? (this.relax === 0 ? 2.2 : this.relax === 1 ? 1.5 : 1.0) : 1.0)) return this.no('post');
         if (dist < Math.min(3.6, fl - 0.8)) {
           const cosA = (dx * fx + dz * fz) / dist;
           if (cosA > 0 && Math.acos(clamp(cosA, -1, 1)) < 0.17) return this.no('postFrame');

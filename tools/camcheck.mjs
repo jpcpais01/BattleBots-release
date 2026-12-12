@@ -70,7 +70,7 @@ await page.evaluate((hud) => {
     shots: {}, // per shot: samples
     occ: { arena: 0, bot: 0, anyRay: 0, headHidden: 0, bodyHidden: 0, fullHidden: 0, headHiddenByBot: 0, headHiddenByArena: 0 },
     occByShot: {}, // shot -> { n, headHidden, bodyHidden, fullHidden, anyRay }
-    fr: { headInHud: 0, feetLow: 0, xOut: 0, behind: 0, any: 0, headTop: -9 },
+    fr: { headInHud: 0, feetLow: 0, xOut: 0, behind: 0, any: 0, headTop: -9, postNear: 0 },
     frByShot: {}, elev: {}, minY: 99, maxY: 0, maxR: 0, fovMin: 99, fovMax: 0, minDist: 99, rows: [], bad: [],
     kick: { maxRoll: 0 }, shotSeq: [], minRoll: 0, badHud: [],
   };
@@ -155,6 +155,15 @@ await page.evaluate((hud) => {
       if (tmp2.y < -0.93) feetLow = true;
       if (Math.abs(tmp2.x) > 0.97) xOut = true;
     }
+    // a corner post close to the lens and inside the picture (a big dark column in the foreground)
+    if (!['victory', 'stretcher', 'closeup', 'ko'].includes(shot)) {
+      let near = false;
+      for (let k = 0; k < 8; k++) {
+        const th = (k + 0.5) * (Math.PI / 4), px = Math.cos(th) * 5.36, pz = Math.sin(th) * 5.36;
+        if (Math.hypot(px - P.x, pz - P.z, Math.max(0, P.y - 2.55)) < 2.0) { tmp2.set(px, 1.5, pz); tmp2.project(cam); if (tmp2.z < 1 && Math.abs(tmp2.x) < 1.05) near = true; }
+      }
+      if (near) c.fr.postNear++;
+    }
     if (inHud) { c.fr.headInHud++; fb.headInHud++; if (c.badHud.length < 40) c.badHud.push({ t: +c.t.toFixed(2), shot, dir: s.director.phase, ndc: bots.map((q) => { tmp2.copy(q.head); tmp2.y += 0.28; tmp2.project(cam); return [+tmp2.x.toFixed(2), +tmp2.y.toFixed(2)]; }), fov: +cam.fov.toFixed(1) }); }
     if (feetLow) { c.fr.feetLow++; fb.feetLow++; }
     if (xOut) { c.fr.xOut++; fb.xOut++; }
@@ -232,7 +241,7 @@ const sumBy = (o, k) => Object.fromEntries(Object.entries(o).filter(([, v]) => v
 console.log(JSON.stringify({
   tag, seed, vp: `${W}x${H}`, hudBand: { top: +res.hud.topNdc.toFixed(3), bot: +res.hud.botNdc.toFixed(3) }, samples: res.n,
   occ: { anyRay: res.occ.anyRay, arena: res.occ.arena, bot: res.occ.bot, headHidden: res.occ.headHidden, bodyHidden: res.occ.bodyHidden, fullHidden: res.occ.fullHidden, anyRayPct: pct(res.occ.anyRay), byShot: sumBy(res.occByShot, 'headHidden'), fullByShot: sumBy(res.occByShot, 'fullHidden') },
-  frame: { headInHud: res.fr.headInHud, feetLow: res.fr.feetLow, xOut: res.fr.xOut, any: res.fr.any, maxHeadNdc: +res.fr.headTop.toFixed(3), hudByShot: sumBy(res.frByShot, 'headInHud') },
+  frame: { postNear: res.fr.postNear, headInHud: res.fr.headInHud, feetLow: res.fr.feetLow, xOut: res.fr.xOut, any: res.fr.any, maxHeadNdc: +res.fr.headTop.toFixed(3), hudByShot: sumBy(res.frByShot, 'headInHud') },
   shots: res.shots, elev: res.elev, cuts: lens.length, shortCuts, lenMin: Math.min(...lens), lenAvg: +(lens.reduce((a, b) => a + b, 0) / Math.max(1, lens.length)).toFixed(2), cutsPerMin: +((lens.length * 60) / secs).toFixed(1),
   minD: res.minDistToBot, maxR: res.maxCamRadius, camY: res.camY, fov: res.fov, accMax: res.accMax, accAvg: res.accAvg, velMax: res.velMax,
   tele: { cutWhy: res.tele.cutWhy, frames: res.tele.frames, msAvg: +(res.tele.ms / Math.max(1, res.tele.frames)).toFixed(3), msMax: +res.tele.msMax.toFixed(2), blocked: res.tele.blocked, why: res.tele.why, fixes: res.tele.fixes, noPlace: res.tele.noPlace, impacts: res.tele.impacts, cuts: res.tele.cuts },
