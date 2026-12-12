@@ -912,6 +912,17 @@ export class World {
     const sy = Math.sin(d.yaw);
     const cy = Math.cos(d.yaw);
     d.anim.react.hit(hp, dx * cy - dz * sy, ev.dy * 0.4, dx * sy + dz * cy, force * 0.7, 0, rng.range(-0.3, 0.3));
+    if (slam) {
+      // the body slaps the canvas: the arms flop out and bounce, the head snaps, the chest and hips rebound off the floor
+      const rs = d.anim.react;
+      rs.kick(RS.a0X, rng.range(1.5, 3.0));
+      rs.kick(RS.a1X, -rng.range(1.5, 3.0));
+      rs.kick(RS.a0Y, rng.range(1.5, 3.2));
+      rs.kick(RS.a1Y, rng.range(1.5, 3.2));
+      rs.kick(RS.hdP, -4.5 * force);
+      rs.kick(RS.chP, -2.5 * force);
+      rs.kick(RS.drop, -2.0 * force);
+    }
     d.bot.hitPart(slotOf(part).slot, slotOf(part).side, clamp(0.3 + force * 0.5, 0.3, 1), tmpPoint(ev));
     d.setLastHit(dx, dz);
     this.sink.damaged?.(d, part, d.partFrac(part));

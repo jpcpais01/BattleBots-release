@@ -175,9 +175,9 @@ addGrapple({
     ]),
     cues: [{ t: 1.38, type: 'stomp', arg: 2.4 }],
   }),
-  place: [[0, NaN, 0, 0], [0.24, 0.78, 0, 0], [0.52, 0.64, 0, 0], [0.92, 0.48, 0, PI * 0.5], [1.14, 0.5, 0, PI * 0.5], [1.38, 1.22, 0, 0], [2.45, 1.22, 0, 0]],
+  place: [[0, NaN, 0, 0], [0.24, 0.78, 0, 0], [0.52, 0.64, 0, 0], [0.92, 0.48, 0, PI * 0.5], [1.14, 0.5, 0, PI * 0.5], [1.38, 1.3, 0, PI * 0.42], [2.45, 1.3, 0, PI * 0.42]],
   // the attacker follows the body down: a drive step into the slam, ending bent over it
-  root: [[0, 0, 0, 0], [1.1, 0, 0, 0], [1.4, 0.34, 0, 0], [2.45, 0.34, 0, 0]],
+  root: [[0, 0, 0, 0], [1.1, 0, 0, 0], [1.4, 0.24, 0, 0], [2.45, 0.24, 0, 0]],
   atkHolds: [{ hand: 0, a: 'waist', t0: 0.1, t1: 1.1 }, { hand: 1, a: 'waist', t0: 0.1, t1: 1.1 }],
   vicHolds: [{ hand: 0, a: 'shoulder', t0: 0.12, t1: 0.5 }, { hand: 1, a: 'shoulder', t0: 0.12, t1: 0.5 }],
   events: [{ t: 1.38, kind: 'slam', dmg: 48, force: 1.15, part: 'chest' }],
