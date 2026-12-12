@@ -27,6 +27,8 @@ export interface Livery {
   glow: number;
   /** procedural detail frequency multiplier (1 = bot scale; <1 = coarser, for architecture) */
   detailScale?: number;
+  /** scale of the global fresnel rim glow (1 = bots; the arena architecture uses a trace so the venue stays dark) */
+  rim?: number;
 }
 
 export interface Manufacturer {

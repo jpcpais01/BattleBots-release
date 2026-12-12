@@ -1,4 +1,4 @@
-import { DirectionalLight, type Object3D, Vector3 } from 'three';
+import { DirectionalLight, type Object3D, SpotLight, Vector3 } from 'three';
 import type { QualitySettings } from './quality';
 
 /**
@@ -45,5 +45,40 @@ export function createRimLight(color: number, intensity: number, pos: Vector3, t
   const l = new DirectionalLight(color, intensity);
   l.position.copy(pos);
   if (target) l.target = target;
+  return l;
+}
+
+/**
+ * The overhead key rig of the arena: one hard, shadow-casting spot above the ring (TV prize-fight look). Its cone is fit to the ring
+ * so the venue around it stays dark; the falloff is the physical inverse square, `penumbra` softens the edge of the pool.
+ * `intensity` is in candela: about E * d^2 for the irradiance E wanted at the ring centre, d metres below the lamp.
+ */
+export function createKeySpot(
+  q: QualitySettings,
+  color: number,
+  intensity: number,
+  pos: Vector3,
+  target: Vector3,
+  angle: number,
+  penumbra: number,
+): SpotLight {
+  const l = new SpotLight(color, intensity, 0, angle, penumbra, 2);
+  l.position.copy(pos);
+  l.target.position.copy(target);
+  l.castShadow = q.shadowMap > 0;
+  l.shadow.mapSize.set(q.shadowMap, q.shadowMap);
+  l.shadow.bias = -0.00035;
+  l.shadow.normalBias = 0.03;
+  l.shadow.radius = 2.5;
+  l.shadow.camera.near = Math.max(2, pos.distanceTo(target) - 9);
+  l.shadow.camera.far = pos.distanceTo(target) + 14;
+  return l;
+}
+
+/** A coloured, non-shadowing rim spot aimed at the ring from behind a fighter's shoulder; `reach` (m) is where its light dies out. */
+export function createRimSpot(color: number, intensity: number, pos: Vector3, target: Vector3, angle: number, reach: number): SpotLight {
+  const l = new SpotLight(color, intensity, reach, angle, 0.9, 2);
+  l.position.copy(pos);
+  l.target.position.copy(target);
   return l;
 }

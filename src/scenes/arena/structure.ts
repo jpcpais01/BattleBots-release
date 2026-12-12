@@ -181,7 +181,7 @@ export function buildArenaGeometry(theme: ArenaTheme): ArenaGeometry {
   });
   eachEdge(led, A.barrierA, (gg, len) => gg.box([len * 0.96, 0.03, 0.05], { p: [0, A.apronY + 1.085, -0.05], m: E, v: 2 }, 0.1));
   eachVertex(g, A.barrierA, (gg) => gg.cyl(0.2, 0.22, 1.2, 8, 0.02, { p: [0, A.apronY + 0.6, 0], m: S, v: Var.B, facet: true }));
-  ribbonRing(A.barrierA - 0.186, A.apronY + 0.62, 0.34, -0.4, 1.0, 3);
+  ribbonRing(A.barrierA - 0.186, A.apronY + 0.62, 0.34, -0.4, 0.7, 3);
 
   // bleacher bowl as one stepped lathe (outer -> inner so normals face up/inward): lower bowl, cross-over aisle, upper bowl
   const tiers: TierSpec[] = [];
@@ -213,7 +213,7 @@ export function buildArenaGeometry(theme: ArenaTheme): ArenaGeometry {
     gg.cbox([len * 0.99, 0.07, 0.07], 0.015, { p: [0, stepY(A.crossRow - 1) + 0.92, -0.62], m: M, v: Var.A });
   });
   eachEdge(led, cx0 - 0.02, (gg, len) => gg.box([len * 0.97, 0.03, 0.03], { p: [0, stepY(A.crossRow - 1) + 0.12, 0], m: E, v: 2 }, 0.1));
-  ribbonRing(cx0 - 0.015, stepY(A.crossRow - 1) + 0.56, 0.62, 0.45, 1.15, 5);
+  ribbonRing(cx0 - 0.015, stepY(A.crossRow - 1) + 0.56, 0.62, 0.45, 0.5, 5);
   // aisle stairs at the octagon corners: LED nosing + handrails
   for (let k = 0; k < 8; k++) {
     const th = (k + 0.5) * (Math.PI / 4);
@@ -273,7 +273,7 @@ export function buildArenaGeometry(theme: ArenaTheme): ArenaGeometry {
   eachEdge(led, A.backA, (gg, len) => {
     gg.box([len * 0.94, 0.03, 0.03], { p: [0, 3.15, -0.2], m: E, v: 1 }, 0.1);
   });
-  ribbonRing(A.backA - 0.27, beamY + 0.02, 0.4, -0.3, 1.0, 7);
+  ribbonRing(A.backA - 0.27, beamY + 0.02, 0.4, -0.3, 0.45, 7);
   eachEdge(g, A.backA, (gg, len) => {
     gg.cbox([len + 0.5, 0.5, 0.5], 0.05, { p: [0, beamY, 0], m: S, v: Var.A });
     gg.cbox([len + 0.5, 0.12, 0.62], 0.02, { p: [0, beamY - 0.3, 0], m: D, v: Var.B });
@@ -282,7 +282,8 @@ export function buildArenaGeometry(theme: ArenaTheme): ArenaGeometry {
 
   // ---- overhead truss ring + spotlights ---------------------------------------------------------
   const spots: Array<{ pos: Vector3; target: Vector3; tint: Color; pool: boolean }> = [];
-  const tintA = new Color(theme.spot), tintB = new Color(theme.led), tintC = new Color(theme.led2);
+  // beams are white-ish with only a hint of the theme colour (the venue is dark: coloured spill reads as a colour cast)
+  const tintA = new Color(theme.spot), tintB = new Color(theme.led).lerp(new Color(0xffffff), 0.6), tintC = new Color(theme.led2).lerp(new Color(0xffffff), 0.6);
   const trussTargets: V3[] = [[-2.3, 0, -0.9], [2.3, 0, -0.9], [2.3, 0, 0.9], [-2.3, 0, 0.9]];
   const tw = 0.56;
   eachEdge(g, A.trussA, (gg, len, k) => {
@@ -454,7 +455,7 @@ export function buildArenaGeometry(theme: ArenaTheme): ArenaGeometry {
       pa.push(s.pos.x, s.pos.y, s.pos.z);
       pt.push(s.target.x, s.target.y, s.target.z);
       pph.push(i * 1.9);
-      pTint.push(s.tint.r, s.tint.g, s.tint.b);
+      pTint.push(tintA.r * 0.94 + s.tint.r * 0.06, tintA.g * 0.94 + s.tint.g * 0.06, tintA.b * 0.94 + s.tint.b * 0.06);
     }
     pidx.push(pb, pb + 1, pb + 2, pb, pb + 2, pb + 3);
   });

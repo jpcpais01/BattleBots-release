@@ -1,13 +1,14 @@
 import {
   CircleGeometry,
 
-  DirectionalLight,
   FogExp2,
   Mesh,
   MeshStandardMaterial,
+  Raycaster,
   PerspectiveCamera,
   Scene,
   SphereGeometry,
+  SpotLight,
   Texture,
   Uniform,
   Color,
@@ -23,7 +24,7 @@ import { ContactShadows } from '../../fx/contactShadow';
 import { DebrisField } from '../../fx/debris';
 import { FightRig, OrbitRig } from '../../render/cameraRigs';
 import { arenaEnvConfig, buildEnvironment } from '../../render/environment';
-import { createKeyLight, createRimLight } from '../../render/lights';
+import { createKeySpot, createRimSpot } from '../../render/lights';
 import { BotMaterialHandle, setBotRim } from '../../render/materials/botMaterial';
 import type { GradeConfig } from '../../render/post';
 import type { GameScene, SceneContext } from '../types';
@@ -79,6 +80,10 @@ vec3 floorReflection(vec3 V, vec3 P, float rough){
 }
 `;
 
+/** luminous intensity (cd) of the key spot (about 12.6 m above the ring) and of the rim spots */
+const KEY_CD = 650;
+const RIM_CD = 150;
+
 /** Distance of each fighter from the ring centre at the start of a bout. */
 const START_X = 1.55;
 
@@ -102,13 +107,16 @@ export class ArenaScene implements GameScene {
   readonly debris = new DebrisField(0.02);
   private uniforms: ArenaUniforms = { uTime: new Uniform(0) };
   private useFightCam: boolean;
-  private keyLight: DirectionalLight;
+  private keyLight: SpotLight;
   private envTex: Texture;
   private floorTex: FloorTextures;
   private atlas: Texture;
   private strip: Texture;
   private card: MatchCard;
   private structMat: BotMaterialHandle;
+  /** meshes the camera must never look through (padded wall, posts, trim); used by the occlusion tools */
+  private solids: Mesh[] = [];
+  private ray = new Raycaster();
   private crowd: Crowd;
   private contact = new ContactShadows();
   private _cp = new Vector3();
@@ -129,26 +137,37 @@ export class ArenaScene implements GameScene {
     this.scene.fog = new FogExp2(theme.fog, theme.fogDensity);
     this.envTex = buildEnvironment(ctx.gl.renderer, arenaEnvConfig(theme.rimA, theme.rimB), quality.envSize);
     this.scene.environment = this.envTex;
-    this.scene.environmentIntensity = 0.62;
-    this.keyLight = createKeyLight(quality, theme.key, theme.keyIntensity, new Vector3(-0.42, 1.0, 0.62), 5.9, 14);
+    // bots get the full environment (clean reflections of the overhead rig); the venue architecture only a trace of it (set below)
+    this.scene.environmentIntensity = 0.75;
+    // the TV key rig: one hard shadow-casting spot over the ring + two coloured rim spots behind the fighters.
+    // The cones are fit to the ring and die out (distance + penumbra) before the stands: the venue stays dark.
+    const centre = new Vector3(0, 0.5, 0);
+    this.keyLight = createKeySpot(quality, theme.key, KEY_CD, new Vector3(-1.6, 11.6, 4.2), centre, 0.5, 0.62);
     this.scene.add(this.keyLight, this.keyLight.target);
-    this.scene.add(createRimLight(theme.rimA, 1.3, new Vector3(6, 4.6, -6)), createRimLight(theme.rimB, 1.2, new Vector3(-6, 3.6, 6.5)));
-    setBotRim(theme.led, 0.5);
+    this.scene.add(
+      createRimSpot(theme.rimA, RIM_CD, new Vector3(6.0, 6.4, -6.0), new Vector3(-0.5, 1.3, 0.5), 0.36, 13),
+      createRimSpot(theme.rimB, RIM_CD * 0.8, new Vector3(-6.4, 5.6, -4.6), new Vector3(0.5, 1.3, 0.3), 0.34, 13),
+    );
+    setBotRim(theme.led, 0.3);
 
     // ---- architecture --------------------------------------------------------------------------
     const geo = buildArenaGeometry(theme);
     this.geos.push(geo.structure, geo.led, geo.screens, geo.cones, geo.pools, geo.ribbons, geo.barrier);
     this.structTris = (geo.structure.getIndex()!.count + geo.led.getIndex()!.count) / 3;
     this.structMat = new BotMaterialHandle({ livery: arenaLivery(theme), seed: 31 });
+    this.structMat.material.envMap = this.envTex;
+    this.structMat.material.envMapIntensity = 0.28;
     const structure = new Mesh(geo.structure, this.structMat.material);
     structure.receiveShadow = true;
     structure.frustumCulled = false;
     this.scene.add(structure);
+    this.solids.push(structure);
 
     const ledMat = createLedMaterial(theme, this.uniforms);
     const led = new Mesh(geo.led, ledMat);
     led.frustumCulled = false;
     this.scene.add(led);
+    this.solids.push(led);
 
     // ---- floor (textured octagon) --------------------------------------------------------------
     const Rv = ARENA.floorA / C8;
@@ -369,7 +388,23 @@ export class ArenaScene implements GameScene {
     }
   }
 
-  get keyLightRef(): DirectionalLight {
+  /**
+   * Dev / test hook (tools/camcheck.mjs): true when the architecture's triangles (not the see-through barrier) lie between two points.
+   * The camera director has its own analytic occlusion model; this checks it against the real meshes.
+   */
+  debugRayBlocked(ox: number, oy: number, oz: number, tx: number, ty: number, tz: number): boolean {
+    const r = this.ray;
+    r.ray.origin.set(ox, oy, oz);
+    r.ray.direction.set(tx - ox, ty - oy, tz - oz);
+    const d = r.ray.direction.length();
+    if (d < 1e-4) return false;
+    r.ray.direction.multiplyScalar(1 / d);
+    r.near = 0.02;
+    r.far = Math.max(0.05, d - 0.05);
+    return r.intersectObjects(this.solids, false).length > 0;
+  }
+
+  get keyLightRef(): SpotLight {
     return this.keyLight;
   }
 

@@ -340,15 +340,16 @@ void main(){
   else if (vPart < 5.5) base = vec3(0.02);
   else base = skin(vL.x);
   // calmer, slightly desaturated clothes so the ring stays the brightest thing in the room
-  base = mix(vec3(dot(base, vec3(0.3, 0.55, 0.15))), base, 0.74);
-  // light: warm key falling off with distance from the ring, screen glow, a little sky
-  float ring = 1.0 - smoothstep(8.0, 17.5, rad);
-  float hemi = 0.28 + 0.42 * (N.y * 0.5 + 0.5);
-  vec3 col = base * (0.06 + 0.5 * hemi * (0.55 + 0.6 * ring));
-  col += base * uKey * front * (0.2 + 0.85 * ring) * 0.9;
-  col += uRim * pow(1.0 - abs(N.y), 2.0) * front * 0.1 * (0.4 + ring);
-  col *= 0.55 + 0.45 * smoothstep(0.0, 1.5, vHeight + 0.3);
-  col *= (0.8 + 0.4 * vS.w) * (0.62 + 0.38 * ring);
+  base = mix(vec3(dot(base, vec3(0.3, 0.55, 0.15))), base, 0.55);
+  // dark venue: the hall is nearly black, the people nearest the ring catch a little neutral spill from it, and the LED boards
+  // rim their shoulders. Phones and camera flashes (below) are the bright points of the stands.
+  float spill = exp(-max(rad - 8.8, 0.0) * 0.38);
+  float hemi = 0.5 + 0.5 * N.y;
+  vec3 col = base * (0.010 + 0.034 * hemi);
+  col += base * uKey * front * spill * 0.13;
+  col += uRim * pow(1.0 - abs(N.y), 2.0) * front * 0.07 * (0.3 + spill);
+  col *= 0.5 + 0.5 * smoothstep(0.0, 1.5, vHeight + 0.3);
+  col *= 0.8 + 0.4 * vS.w;
   if (vPart > 4.5 && vPart < 5.5) {
     float blink = 0.55 + 0.45 * step(0.4, fract(uTime * 0.37 + vS.y * 9.0));
     col = uPhone * (1.6 * blink + 7.0 * vFlash);
@@ -436,13 +437,13 @@ export function createCrowd(theme: ArenaTheme, u: ArenaUniforms, tiers: TierSpec
       uFlashT: new Uniform(-100),
       uFlashK: new Uniform(1),
       uTint: new Uniform(new Color(theme.crowdTint)),
-      uKey: new Uniform(new Color(theme.screenB).lerp(new Color(1, 0.92, 0.82), 0.45).multiplyScalar(0.95)),
-      uRim: new Uniform(new Color(theme.led)),
+      uKey: new Uniform(new Color(0xe9eefb).lerp(new Color(theme.screenB), 0.15)),
+      uRim: new Uniform(new Color(theme.led).lerp(new Color(0xffffff), 0.4)),
       uFog: new Uniform(new Color(theme.fog)),
       uFogD: new Uniform(theme.fogDensity),
       uPhone: new Uniform(new Color(0xcfe6ff)),
-      uTeam: new Uniform(new Color(theme.led)),
-      uTeam2: new Uniform(new Color(theme.led2)),
+      uTeam: new Uniform(new Color(theme.led).lerp(new Color(0x9aa4b4), 0.5)),
+      uTeam2: new Uniform(new Color(theme.led2).lerp(new Color(0x9aa4b4), 0.5)),
     },
     vertexShader: VERT,
     fragmentShader: FRAG,

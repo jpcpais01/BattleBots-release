@@ -63,7 +63,7 @@ interface PaletteUniforms {
 const paletteCache = new Map<string, PaletteUniforms>();
 
 function liveryKey(l: Livery): string {
-  return [l.primary, l.secondary, l.metal, l.dark, l.emissive, l.emissive2, l.glass, l.paintRough, l.paintMetal, l.secRough, l.secMetal, l.rust, l.glow, l.detailScale ?? 1].join('|');
+  return [l.primary, l.secondary, l.metal, l.dark, l.emissive, l.emissive2, l.glass, l.paintRough, l.paintMetal, l.secRough, l.secMetal, l.rust, l.glow, l.detailScale ?? 1, l.rim ?? 1].join('|');
 }
 
 function paletteFor(l: Livery): PaletteUniforms {
@@ -86,7 +86,7 @@ function paletteFor(l: Livery): PaletteUniforms {
       new Vector4(0, 0, 0, 0),
       new Vector4(0, 0, 0, 0),
     ]),
-    uLiv: new Uniform(new Vector4(l.rust, l.glow, l.detailScale ?? 1, 0)),
+    uLiv: new Uniform(new Vector4(l.rust, l.glow, l.detailScale ?? 1, l.rim ?? 1)),
   };
   paletteCache.set(key, p);
   return p;
@@ -448,7 +448,7 @@ const FRAG_EMISSIVE = /* glsl */ `
   float ndv = clamp( dot( normal, vdir ), 0.0, 1.0 );
   float fres = pow( 1.0 - ndv, 2.6 );
   totalEmissiveRadiance += myEmissive;
-  totalEmissiveRadiance += uRim * fres * ( 0.35 + 0.65 * ao );
+  totalEmissiveRadiance += uRim * fres * ( 0.35 + 0.65 * ao ) * uLiv.w;
   totalEmissiveRadiance += vec3( 1.0, 0.62, 0.3 ) * uFlash * ( 0.18 + 1.6 * fres );
 }
 `;

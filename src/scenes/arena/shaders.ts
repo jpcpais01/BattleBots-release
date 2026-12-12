@@ -25,7 +25,7 @@ export function createLedMaterial(theme: ArenaTheme, u: ArenaUniforms): ShaderMa
       uTime: u.uTime,
       uColA: new Uniform(new Color(theme.led)),
       uColB: new Uniform(new Color(theme.led2)),
-      uGain: new Uniform(1.9),
+      uGain: new Uniform(1.55),
     },
     vertexShader: /* glsl */ `
       attribute float aMat;
@@ -59,7 +59,11 @@ export function createLedMaterial(theme: ArenaTheme, u: ArenaUniforms): ShaderMa
           k = 0.55 + 0.45 * s;
           col = mix(uColA, uColB, s);
         }
-        gl_FragColor = vec4(col * k * uGain, 1.0);
+        // dark venue: the ring's own LEDs and the overhead rig stay bright, the stands' and hall's trim sits back
+        float rr = length(vW.xz);
+        float dim = mix(1.0, 0.3, smoothstep(6.4, 9.2, rr));
+        dim = mix(dim, 0.75, smoothstep(5.0, 8.0, vW.y) * step(rr, 8.0));
+        gl_FragColor = vec4(col * k * uGain * dim, 1.0);
       }`,
   });
 }
@@ -136,8 +140,8 @@ export function createPoolMaterial(theme: ArenaTheme, u: ArenaUniforms): ShaderM
       varying vec2 vQ; varying vec3 vTint;
       void main(){
         float r = length(vQ);
-        float a = smoothstep(1.0, 0.15, r);
-        a *= a;
+        // a hard-edged gobo pool: bright flat disc, a thin crisp rim, a quick falloff
+        float a = smoothstep(1.0, 0.82, r) * (0.62 + 0.38 * smoothstep(0.8, 0.0, r));
         gl_FragColor = vec4(uCol * vTint * a * uGain, a);
       }`,
   });
@@ -279,7 +283,7 @@ export function createBarrierMaterial(theme: ArenaTheme, u: ArenaUniforms): Shad
     depthWrite: false,
     side: DoubleSide,
     blending: AdditiveBlending,
-    uniforms: { uTime: u.uTime, uColA: new Uniform(new Color(theme.led)), uColB: new Uniform(new Color(theme.led2)), uGain: new Uniform(0.95) },
+    uniforms: { uTime: u.uTime, uColA: new Uniform(new Color(theme.led).lerp(new Color(0xdfe8f6), 0.6)), uColB: new Uniform(new Color(theme.led2).lerp(new Color(0xdfe8f6), 0.5)), uGain: new Uniform(0.55) },
     vertexShader: /* glsl */ `varying vec2 vUv; varying vec3 vW; void main(){ vUv = uv; vec4 wp = modelMatrix * vec4(position, 1.0); vW = wp.xyz; gl_Position = projectionMatrix * viewMatrix * wp; }`,
     fragmentShader: /* glsl */ `
       uniform float uTime; uniform vec3 uColA; uniform vec3 uColB; uniform float uGain;
