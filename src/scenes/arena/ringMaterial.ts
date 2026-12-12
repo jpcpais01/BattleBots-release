@@ -133,11 +133,21 @@ float rRough = 0.5; float rMetal = 0.0; float rH = 0.0; float rAO = 1.0; vec3 rE
     rH = puff * 0.01 + (grainN - 0.5) * 0.0006 * (1.0 - far) - stitchP * 0.001 * (1.0 - far);
     vec3 base = vc * (0.8 + 0.4 * puff) * (1.0 - 0.5 * seamG) * (1.0 - 0.25 * band);
     base = mix(base, uAccent * 0.5 + vec3(0.1), stitchP * 0.45 * (1.0 - far));
+    // dome cap: four radial seams, a dashed stitch ring and a sunk button at the crown
+    float rc = length(P.xz - c);
+    float cap = smoothstep(0.25, 0.65, vRN.y) * step(1.34, P.y);
+    float capG = smoothstep(0.014, 0.0, abs(sin(phi * 2.0)) * rc) * smoothstep(0.03, 0.06, rc);
+    float capSt = smoothstep(0.006, 0.0018, abs(rc - 0.168)) * rdash(phi * 0.168, 0.02, 0.58, far);
+    float btn = smoothstep(0.03, 0.018, rc);
+    rH += cap * (-capG * 0.004 - btn * 0.009 - capSt * 0.0008 * (1.0 - far));
+    base *= 1.0 - cap * (0.5 * capG + 0.15);
+    base = mix(base, uAccent * 0.5 + vec3(0.1), capSt * cap * 0.7);
+    base = mix(base, vec3(0.02), btn * cap * 0.8);
     base *= 0.9 + 0.2 * grainN;
     base *= 1.0 - grime * 0.5;
     diffuseColor.rgb = base;
-    rRough = 0.32 + 0.2 * grainN + 0.2 * grime;
-    rAO = 1.0 - 0.4 * seamG;
+    rRough = 0.32 + 0.2 * grainN + 0.2 * grime - 0.08 * cap;
+    rAO = (1.0 - 0.4 * seamG) * (1.0 - 0.4 * cap * capG);
   } else if (rId < 3.5) {
     // ---- painted steel frame ----
     float brush = rvn(vec2(u * 2.0 + P.x * 0.5, P.y * 140.0 + P.z * 8.0)) * (1.0 - far);
@@ -228,6 +238,6 @@ export function createRingMaterial(theme: ArenaTheme, env: Texture, wallC: numbe
       .replace('#include <lights_fragment_end>', FRAG_AO);
   };
   if (lite) m.defines = { RING_LITE: '' };
-  m.customProgramCacheKey = (): string => (lite ? 'ring-v1-lite' : 'ring-v1');
+  m.customProgramCacheKey = (): string => (lite ? 'ring-v2-lite' : 'ring-v2');
   return { material: m, dispose: () => m.dispose() };
 }

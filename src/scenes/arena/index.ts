@@ -275,7 +275,7 @@ export class ArenaScene implements GameScene {
     for (const o of this.props.objects) this.scene.add(o);
 
     // ---- crowd ---------------------------------------------------------------------------------
-    const nearBudget = quality.tier === 'high' ? 200 : quality.tier === 'med' ? 150 : 100;
+    const nearBudget = quality.tier === 'high' ? 175 : quality.tier === 'med' ? 130 : 86;
     this.crowd = createCrowd(theme, this.uniforms, geo.tiers, quality.crowd, nearBudget);
     for (const m of this.crowd.meshes) this.scene.add(m);
 

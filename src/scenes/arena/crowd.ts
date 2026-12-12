@@ -116,45 +116,56 @@ function finish(g: GB): PersonLod {
   return { geo, tris: g.idx.length / 3 };
 }
 
-/** near LOD: ~170 tris, shaped torso with shoulders, neck, head with hair, bendable arms, legs, phone */
+/**
+ * near LOD (~550 tris incl. the optional cap / long hair / sign / hood, ~400 always visible): 8-sided shaped torso with sloping
+ * shoulders (no hexagon section), a 4-ring head (chin / cheek / brow / crown) under a half-ellipsoid of hair, nose, bendable arms with a
+ * rounded shoulder, forearm taper and a fist mass at the wrist, legs, phone. All normals are smooth ellipse normals.
+ */
 export function personNear(): PersonLod {
   const g: GB = { pos: [], nor: [], part: [], arm: [], idx: [] };
-  // torso: hips -> waist -> chest -> shoulders
+  // torso: hips -> waist -> chest -> shoulders -> a short neck base (replaces the old separate collar flare)
   loft(g, [
     { y: 0.74, rx: 0.17, rz: 0.1 },
     { y: 0.98, rx: 0.15, rz: 0.095 },
     { y: 1.2, rx: 0.205, rz: 0.115 },
-    { y: 1.36, rx: 0.23, rz: 0.105 },
-    { y: 1.42, rx: 0.12, rz: 0.075 },
-  ], 6, 0, { capBot: true });
+    { y: 1.34, rx: 0.236, rz: 0.108 },
+    { y: 1.385, rx: 0.165, rz: 0.092 },
+    { y: 1.428, rx: 0.058, rz: 0.056 },
+  ], 8, 0, { capBot: true });
   // legs
   for (const sx of [-1, 1]) loft(g, [{ y: 0.0, rx: 0.065, rz: 0.075, x: sx * 0.085 }, { y: 0.4, rx: 0.075, rz: 0.08, x: sx * 0.09 }, { y: 0.78, rx: 0.09, rz: 0.095, x: sx * 0.085 }], 5, 4, { capBot: true });
-  // neck + head + hair
+  // neck + head (chin, cheek, brow, crown: a rounded skull, narrow jaw) + hair
   loft(g, [{ y: 1.4, rx: 0.045, rz: 0.045 }, { y: 1.5, rx: 0.04, rz: 0.04 }], 5, 6);
-  ellipsoid(g, 0, 1.62, 0.005, 0.088, 0.115, 0.1, 7, 3, 1);
-  ellipsoid(g, 0, 1.655, -0.012, 0.098, 0.095, 0.108, 7, 2, 2, true);
-  // ears, nose (skin, move with the head) and a collar flare round the neck
+  loft(g, [
+    { y: 1.51, rx: 0.048, rz: 0.058, z: 0.026 },
+    { y: 1.572, rx: 0.084, rz: 0.094, z: 0.01 },
+    { y: 1.655, rx: 0.088, rz: 0.1, z: 0.004 },
+    { y: 1.73, rx: 0.05, rz: 0.062, z: -0.004 },
+  ], 8, 1, { capTop: true, capBot: true });
+  ellipsoid(g, 0, 1.655, -0.012, 0.098, 0.095, 0.108, 8, 2, 2, true);
+  // nose (skin, moves with the head)
   ellipsoid(g, 0, 1.603, 0.098, 0.016, 0.026, 0.022, 4, 1, 1);
-  loft(g, [{ y: 1.36, rx: 0.135, rz: 0.095 }, { y: 1.4, rx: 0.088, rz: 0.07 }, { y: 1.445, rx: 0.062, rz: 0.058 }], 6, 0, {});
-  // arms (shoulder at y 1.36, elbow t = 0.5): 5-sided, 3 rings
+  // arms (shoulder at y 1.36, elbow t = 0.5): rounded shoulder, upper arm, elbow, forearm taper, wrist, fist mass
   for (const side of [-1, 1]) {
     const x = side * 0.265;
     loft(g, [
-      { y: 1.36, rx: 0.052, rz: 0.052, x, t: 0 },
-      { y: 1.1, rx: 0.045, rz: 0.045, x: x + side * 0.01, t: 0.5 },
-      { y: 0.84, rx: 0.036, rz: 0.038, x: x + side * 0.015, t: 0.92 },
-      { y: 0.78, rx: 0.04, rz: 0.04, x: x + side * 0.015, t: 1 },
+      { y: 1.385, rx: 0.03, rz: 0.03, x, t: 0 },
+      { y: 1.355, rx: 0.056, rz: 0.054, x, t: 0 },
+      { y: 1.1, rx: 0.047, rz: 0.046, x: x + side * 0.01, t: 0.5 },
+      { y: 0.88, rx: 0.036, rz: 0.038, x: x + side * 0.015, t: 0.92 },
+      { y: 0.83, rx: 0.05, rz: 0.054, x: x + side * 0.015, t: 1 },
+      { y: 0.775, rx: 0.032, rz: 0.036, x: x + side * 0.015, t: 1 },
     ], 5, 3, { side, capTop: true, capBot: true });
   }
   // phone (rides the right hand)
   loft(g, [{ y: 0.74, rx: 0.026, rz: 0.006, x: 0.28, z: 0.04, t: 1.1 }, { y: 0.88, rx: 0.026, rz: 0.006, x: 0.28, z: 0.04, t: 1.1 }], 4, 5, { side: 1, capTop: true, capBot: true, rot: Math.PI / 4 });
   // cap: crown + flat brim (part 7, only drawn for "cap" people)
-  ellipsoid(g, 0, 1.665, -0.008, 0.103, 0.075, 0.112, 6, 2, 7, true);
-  loft(g, [{ y: 1.652, rx: 0.075, rz: 0.058, z: 0.135 }, { y: 1.658, rx: 0.07, rz: 0.05, z: 0.14 }], 6, 7, { capTop: true, capBot: true });
+  ellipsoid(g, 0, 1.665, -0.008, 0.103, 0.075, 0.112, 8, 2, 7, true);
+  loft(g, [{ y: 1.652, rx: 0.075, rz: 0.058, z: 0.135 }, { y: 1.658, rx: 0.07, rz: 0.05, z: 0.14 }], 6, 7, { capTop: true });
   // long hair / ponytail behind the head and shoulders (part 8, only drawn for "long hair" people)
-  loft(g, [{ y: 1.7, rx: 0.095, rz: 0.06, z: -0.065 }, { y: 1.52, rx: 0.108, rz: 0.06, z: -0.095 }, { y: 1.3, rx: 0.1, rz: 0.04, z: -0.115 }, { y: 1.16, rx: 0.05, rz: 0.03, z: -0.12 }], 6, 8, { capTop: true, capBot: true });
+  loft(g, [{ y: 1.7, rx: 0.095, rz: 0.06, z: -0.065 }, { y: 1.52, rx: 0.108, rz: 0.06, z: -0.095 }, { y: 1.3, rx: 0.1, rz: 0.04, z: -0.115 }, { y: 1.16, rx: 0.05, rz: 0.03, z: -0.12 }], 6, 8, { capTop: true });
   // hand-held sign: pole + board (part 9, aArm follows the right hand like the phone, board extends along the raised arm)
-  loft(g, [{ y: 0.8, rx: 0.012, rz: 0.012, x: 0.285, z: 0.03, t: 1.1 }, { y: 0.1, rx: 0.012, rz: 0.012, x: 0.285, z: 0.03, t: 1.1 }], 4, 9, { side: 1, capTop: true, capBot: true, rot: Math.PI / 4 });
+  loft(g, [{ y: 0.8, rx: 0.012, rz: 0.012, x: 0.285, z: 0.03, t: 1.1 }, { y: 0.1, rx: 0.012, rz: 0.012, x: 0.285, z: 0.03, t: 1.1 }], 4, 9, { side: 1, rot: Math.PI / 4 });
   loft(g, [{ y: -0.12, rx: 0.3, rz: 0.008, x: 0.285, z: 0.03, t: 1.1 }, { y: 0.34, rx: 0.3, rz: 0.008, x: 0.285, z: 0.03, t: 1.1 }], 4, 9, { side: 1, capTop: true, capBot: true, rot: Math.PI / 4 });
   // hood bunched behind the neck and over the shoulders (part 10, only drawn for "hoodie" people)
   loft(g, [{ y: 1.3, rx: 0.19, rz: 0.075, z: -0.07 }, { y: 1.46, rx: 0.15, rz: 0.1, z: -0.085 }, { y: 1.56, rx: 0.075, rz: 0.06, z: -0.07 }], 6, 10, { capTop: true });
@@ -301,8 +312,11 @@ vec3 sweepLight(vec3 w){
 vec3 crowdIrradiance(vec3 w){
   float rad = length(w.xz);
   float spill = exp(-max(rad - 8.8, 0.0) * 0.3);
-  float rowDark = 1.0 - 0.5 * smoothstep(9.0, 18.0, rad);
-  return (uKey * spill * 0.16 + sweepLight(w) * 0.5 * (0.45 + 0.55 * smoothstep(0.0, 1.2, uCheer + 0.4))) * rowDark;
+  float rowDark = 1.0 - 0.36 * smoothstep(9.0, 18.0, rad);
+  // venue fill: a faint theme-tinted ambient (house lights / reflected glow) so the bowl never sinks to black in wide shots; kept low
+  // enough that the ring and the near rows still carry the focus
+  vec3 fill = mix(uKey, uRim, 0.45) * 0.045 * (0.6 + 0.4 * smoothstep(9.0, 15.0, rad));
+  return (uKey * spill * 0.16 + fill + sweepLight(w) * 0.62 * (0.45 + 0.55 * smoothstep(0.0, 1.2, uCheer + 0.4))) * rowDark;
 }
 `;
 
@@ -464,7 +478,7 @@ void main(){
   else if (vPart < 6.5) base = skin(vL.x);
   vec3 irr = vIrr;
   float hemi = 0.5 + 0.5 * N.y;
-  vec3 col = base * (0.02 + 0.04 * hemi);
+  vec3 col = base * (0.03 + 0.05 * hemi);
   float wrap = smoothstep(-0.35, 1.0, dot(N, toC));
   float isFace = (vPart > 0.5 && vPart < 1.5) || (vPart > 5.5 && vPart < 6.5) ? 1.0 : 0.0;
   col += base * irr * (0.3 + 0.7 * wrap) * (1.2 + 0.4 * isFace);
@@ -619,7 +633,7 @@ void main(){
   // lighting: dark hall, the ring's spill, the sweeping house lights, rim light on every silhouette edge
   vec3 irr = vIrr;
   float topL = smoothstep(0.6, 1.75, yy);
-  vec3 lit = col * (0.022 + 0.04 * topL) + col * irr * (0.5 + 0.7 * topL);
+  vec3 lit = col * (0.032 + 0.05 * topL) + col * irr * (0.5 + 0.7 * topL);
   lit += col * irr * 0.3 * step(dHead, 0.0) * step(d, 0.0);   // faces a touch lifted: soft shading, never a black band
   lit += uRim * edge * (0.045 + 0.12 * irr.r + 0.05 * topL) * smoothstep(0.3, 1.2, yy) * exp(-max(length(vW.xz) - 8.8, 0.0) * 0.18);
   lit *= 0.8 + 0.4 * vS.w;

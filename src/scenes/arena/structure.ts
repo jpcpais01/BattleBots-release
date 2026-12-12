@@ -196,14 +196,22 @@ export function buildArenaGeometry(theme: ArenaTheme): ArenaGeometry {
       gg.cyl(0.222, 0.222, 0.04, 12, 0, { p: [0, yy, 0], m: Ring.STEEL });
       gg.box([0.075, 0.09, 0.035], { p: [0, yy, -0.232], m: Ring.CHROME });
     }
-    gg.cyl(0.24, 0.24, 0.1, 12, 0, { p: [0, 1.36, 0], m: Ring.STEEL, e: 0.2 });
+    // padded dome cap (smooth lathe, stitched ring + button in the post shader) on a thin steel collar
+    gg.cyl(0.236, 0.236, 0.045, 14, 0, { p: [0, 1.335, 0], m: Ring.STEEL, e: 0.2 });
+    const dome: LP[] = [{ r: 0.236, y: 1.355, e: 0 }, { r: 0.232, y: 1.385, e: 0 }, { r: 0.22, y: 1.41, e: 0 }];
+    for (const f of [0.17, 0.12, 0.065, 0]) dome.push({ r: 0.2 * f / 0.17 * 0.85, y: 1.41 + 0.072 * Math.sqrt(Math.max(0, 1 - (f / 0.17) ** 2)), e: 0 });
+    gg.lathe(dome, 14, { p: [0, 0, 0], m: Ring.POST, v: postTeam(k) === 1 ? 0 : postTeam(k) });
     gg.cyl(0.25, 0.27, 0.16, 12, 0, { p: [0, 0.07, 0], m: Ring.RUBBER });
     // turnbuckle: a steel bar up the inner face with two chrome barrels
     gg.cyl(0.011, 0.011, 0.86, 6, 0, { p: [0, 0.74, -0.215], m: Ring.STEEL, facet: true });
     for (const yy of [0.5, 0.98]) gg.cyl(0.024, 0.024, 0.1, 6, 0, { p: [0, yy, -0.215], m: Ring.CHROME, facet: true });
     // barrier mast above the corner pad
-    gg.cyl(0.07, 0.09, 0.95, 8, 0.01, { p: [0, 1.82, 0], m: Ring.STEEL, facet: true });
-    gg.cyl(0.11, 0.11, 0.1, 8, 0.01, { p: [0, 2.34, 0], m: Ring.CHROME, facet: true });
+    gg.cyl(0.07, 0.09, 0.95, 10, 0, { p: [0, 1.82, 0], m: Ring.STEEL });
+    for (const yy of [1.62, 2.0]) gg.cyl(0.092, 0.092, 0.03, 12, 0, { p: [0, yy, 0], m: Ring.CHROME });
+    // beacon head: chrome collar, dark cup, a domed lens (lit in the LED pass) and a small cap
+    gg.cyl(0.1, 0.08, 0.05, 12, 0, { p: [0, 2.315, 0], m: Ring.CHROME });
+    gg.cyl(0.105, 0.1, 0.07, 12, 0, { p: [0, 2.375, 0], m: Ring.STEEL });
+    gg.cyl(0.03, 0.06, 0.04, 10, 0, { p: [0, 2.5, 0], m: Ring.CHROME });
   });
   eachVertex(led, wallC, (gg, k) => {
     // the two corners behind each fighter wear a team colour (red west, blue east): glowing bands round the padded post
@@ -212,7 +220,9 @@ export function buildArenaGeometry(theme: ArenaTheme): ArenaGeometry {
       gg.cyl(0.228, 0.228, 0.05, 12, 0, { p: [0, 0.54, 0], m: E, v: team, facet: true });
       gg.cyl(0.228, 0.228, 0.05, 12, 0, { p: [0, 0.94, 0], m: E, v: team, facet: true });
     }
-    gg.sphere(0.055, { p: [0, 2.44, 0], m: E, v: team || 2, radial: 10, rings: 5 });
+    // glowing ring on the pad dome + the beacon lens (kind 7: shaded dome, hot core, fresnel rim)
+    gg.torus(0.122, 0.006, { p: [0, 1.462, 0], m: E, v: team || 2, radial: 16, tube: 3 });
+    gg.sphere(0.075, { p: [0, 2.435, 0], s: [1, 0.85, 1], m: E, v: 7, radial: 12, rings: 6 });
     gg.box([0.035, 0.8, 0.035], { p: [0, 1.82, -0.08], m: E, v: 2 }, 0.1);
   });
   // LED: rail chase on the wall tops, base chase around the platform, pulse on posts
