@@ -25,12 +25,12 @@ export type StagePreset = 'title' | 'home' | 'garage' | 'shop' | 'cup' | 'result
 
 const FRAMES: Record<StagePreset, FrameSpec> = {
   title: { focusY: 0.5, dist: 2.9, pitch: 0.06, spin: 0.32, shift: 0, yaw: 0.35 },
-  home: { focusY: 0.5, dist: 2.85, pitch: 0.1, spin: 0.22, shift: 0.1, yaw: 0.4 },
-  garage: { focusY: 0.5, dist: 2.6, pitch: 0.1, spin: 0.16, shift: -0.03, yaw: 0.5 },
-  shop: { focusY: 0.5, dist: 2.6, pitch: 0.1, spin: 0.2, shift: 0.0, yaw: 0.5 },
-  cup: { focusY: 0.5, dist: 2.7, pitch: 0.09, spin: 0.18, shift: 0.03, yaw: 0.3 },
-  results: { focusY: 0.5, dist: 2.45, pitch: 0.08, spin: 0.2, shift: -0.22, yaw: 0.4 },
-  settings: { focusY: 0.5, dist: 2.9, pitch: 0.1, spin: 0.14, shift: -0.27, yaw: 0.5 },
+  home: { focusY: 0.5, dist: 2.85, pitch: 0.1, spin: 0.22, shift: 0.0, yaw: 0.4 },
+  garage: { focusY: 0.5, dist: 2.6, pitch: 0.1, spin: 0.16, shift: -0.1, yaw: 0.5 },
+  shop: { focusY: 0.5, dist: 2.6, pitch: 0.1, spin: 0.2, shift: -0.1, yaw: 0.5 },
+  cup: { focusY: 0.5, dist: 2.7, pitch: 0.09, spin: 0.18, shift: 0.0, yaw: 0.3 },
+  results: { focusY: 0.5, dist: 2.45, pitch: 0.08, spin: 0.2, shift: -0.27, yaw: 0.4 },
+  settings: { focusY: 0.5, dist: 2.9, pitch: 0.1, spin: 0.14, shift: -0.33, yaw: 0.5 },
 };
 
 /**
@@ -88,12 +88,13 @@ export class Stage {
     r.pitchTarget = f.pitch ?? 0.1;
     // wide-and-short screens (a phone in landscape): the title block takes the top of the screen, so the bot is framed smaller and lower
     const wideShort = preset === 'title' && this.gl.size.width / Math.max(1, this.gl.size.height) > 1.9;
-    r.focusTarget.set(0, H * ((f.focusY ?? 0.5) + (wideShort ? 0.07 : 0)) + 0.07, 0);
-    r.distTarget = H * (f.dist ?? 2.3) * (wideShort ? 1.16 : 1) + 0.4;
+    r.focusTarget.set(0, H * ((f.focusY ?? 0.5) + (wideShort ? 0.13 : 0)) + 0.07, 0);
+    r.distTarget = H * (f.dist ?? 2.3) * (wideShort ? 1.3 : 1) + 0.4;
     if (f.yaw !== undefined && snap) r.yaw = r.yawTarget = f.yaw;
     // phone landscape: the bot sits in the gap between the (wider, lower) build panel and the part list
     const shortGarage = (preset === 'garage' || preset === 'shop') && this.gl.size.width / Math.max(1, this.gl.size.height) > 2 && this.gl.size.height < 460;
-    g.viewShiftTarget = (f.shift ?? 0) + (shortGarage ? 0.02 : 0);
+    g.viewShiftTarget = f.shift ?? 0;
+    void shortGarage;
     if (snap) {
       g.viewShift = g.viewShiftTarget;
       r.focus.copy(r.focusTarget);

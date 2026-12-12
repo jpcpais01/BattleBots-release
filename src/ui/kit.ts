@@ -5,18 +5,23 @@ import type { BotBuild, MakerId } from '../bots/data/types';
 import { haptics } from '../core/haptics';
 import { sfx } from '../combat/sfxEvents';
 import type { UiSoundKind } from '../combat/sfxEvents';
-import { h, hex, fmt, svg, type Child } from './dom';
+import { h, hex, fmt, type Child } from './dom';
+import { COIN, coinEl, icon, iconEl, type IconName } from './icons';
 
 // ---- buttons ----------------------------------------------------------------------------------------
 
 export interface BtnOpts {
   primary?: boolean;
-  big?: boolean;
-  sm?: boolean;
+  /** large call-to-action */
+  lg?: boolean;
   ghost?: boolean;
-  icon?: boolean;
+  /** square icon-only button (pass the icon as `icon`, the label becomes the aria-label) */
+  iconOnly?: boolean;
   warn?: boolean;
-  stack?: boolean;
+  good?: boolean;
+  /** leading icon */
+  icon?: IconName;
+  /** small second line under the label */
   sub?: string;
   snd?: UiSoundKind | 'none';
   cls?: string;
@@ -27,20 +32,30 @@ export interface BtnOpts {
 
 /** press feedback (click sound + haptic tick) is attached once, globally, by `installPressFeedback` */
 export function button(label: Child, o: BtnOpts = {}): HTMLButtonElement {
+  const kids: Child[] = [];
+  if (o.icon) kids.push(iconEl(o.icon));
+  if (!o.iconOnly) kids.push(h('span', { class: 'lbl' }, label, o.sub ? h('span', { class: 'sub' }, o.sub) : null));
   const b = h('button', {
-    class: ['btn', o.primary && 'primary', o.big && 'big', o.sm && 'sm', o.ghost && 'ghost', o.icon && 'icon', o.warn && 'warn', o.stack && 'stack', o.cls].filter(Boolean).join(' '),
+    class: ['btn', o.primary && 'primary', o.lg && 'lg', o.ghost && 'ghost', o.iconOnly && 'icon', o.warn && 'warn', o.good && 'good', o.cls].filter(Boolean).join(' '),
     type: 'button',
-    'aria-label': o.title,
+    'aria-label': o.title ?? (o.iconOnly && typeof label === 'string' ? label : undefined),
     data: { snd: o.snd ?? 'click' },
-  }, h('span', null, label), o.sub ? h('span', { class: 'sub' }, o.sub) : null);
+  }, ...kids);
   if (o.accent !== undefined) b.style.setProperty('--ac', hex(o.accent));
   if (o.onClick) b.addEventListener('click', (e) => !b.classList.contains('disabled') && o.onClick!(e));
   return b;
 }
 
+/** round icon button (header: settings, etc.) */
+export function iconButton(name: IconName, title: string, onClick: () => void, cls = ''): HTMLButtonElement {
+  const b = h('button', { class: `iconbtn ${cls}`.trim(), type: 'button', 'aria-label': title, data: { snd: 'click' } }, iconEl(name));
+  b.addEventListener('click', onClick);
+  return b;
+}
+
 export function installPressFeedback(root: HTMLElement): void {
   root.addEventListener('pointerdown', (e) => {
-    const b = (e.target as HTMLElement).closest<HTMLElement>('.btn,.seg button,.tab,.pressable');
+    const b = (e.target as HTMLElement).closest<HTMLElement>('.btn,.seg button,.tab,.pressable,.iconbtn');
     if (!b || b.classList.contains('disabled') || (b as HTMLButtonElement).disabled) return;
     b.classList.add('pressed');
     const rel = (): void => {
@@ -60,7 +75,7 @@ export function installPressFeedback(root: HTMLElement): void {
 
 export function stars(n: number, max = 3): HTMLElement {
   const s = h('span', { class: 'stars' });
-  for (let i = 0; i < max; i++) s.appendChild(h('i', { class: i < n ? 'on' : '' }, '★'));
+  for (let i = 0; i < max; i++) s.appendChild(iconEl('star', i < n ? 'on' : ''));
   return s;
 }
 
@@ -71,9 +86,16 @@ export function makerTag(maker: MakerId): HTMLElement {
   return t;
 }
 
+export const coinIcon = (): SVGSVGElement => coinEl();
+
+/** coin + formatted amount (for inline prices) */
+export function price(n: number): HTMLElement {
+  return h('span', { class: 'price', html: `${COIN}<span>${fmt(n)}</span>` });
+}
+
 export function creditsChip(initial: number): { el: HTMLElement; set: (n: number, bump?: boolean) => void } {
   const val = h('span', { class: 'num' }, fmt(initial));
-  const el = h('div', { class: 'chip' }, h('span', { class: 'coin' }), val);
+  const el = h('div', { class: 'chip credits' }, coinEl(), val);
   let cur = initial;
   return {
     el,
@@ -83,27 +105,35 @@ export function creditsChip(initial: number): { el: HTMLElement; set: (n: number
       cur = n;
       val.textContent = fmt(n);
       if (bump) {
-        el.classList.remove('bump');
+        el.classList.remove('bump', 'up', 'dn');
         void el.offsetWidth;
-        el.classList.add('bump');
-        el.style.setProperty('--ac', up ? '#3df58a' : '#ff4a5a');
-        setTimeout(() => el.style.removeProperty('--ac'), 700);
+        el.classList.add('bump', up ? 'up' : 'dn');
+        setTimeout(() => el.classList.remove('up', 'dn'), 800);
       }
     },
   };
 }
 
-export function statBar(label: string, value: number, max: number, text: string, ghost?: number): HTMLElement {
-  const fill = h('div', { class: 'fill' });
-  fill.style.transform = `scaleX(${Math.max(0.02, Math.min(1, value / max))})`;
-  const kids: Child[] = [];
-  if (ghost !== undefined) {
-    const g = h('div', { class: 'fill ghost' });
-    g.style.transform = `scaleX(${Math.max(0.02, Math.min(1, ghost / max))})`;
-    kids.push(g);
+/** labelled stat row: bar (value / max), optional green / red preview segment, number and delta */
+export function statRow(label: string, value: number, max: number, text: string, o: { delta?: string; dir?: 'up' | 'dn'; ghost?: number } = {}): HTMLElement {
+  const frac = (v: number): number => Math.max(0.02, Math.min(1, v / max));
+  const track = h('div', { class: 'bar' });
+  if (o.ghost !== undefined && o.dir) {
+    // preview: the bar shows the larger of old / new; the difference is tinted green (gain) or red (loss)
+    const hi = Math.max(value, o.ghost);
+    const lo = Math.min(value, o.ghost);
+    const a = h('i', { class: o.dir === 'up' ? 'gain' : 'loss' });
+    a.style.transform = `scaleX(${frac(hi)})`;
+    const b = h('i');
+    b.style.transform = `scaleX(${frac(lo)})`;
+    b.style.zIndex = '3';
+    track.append(a, b);
+  } else {
+    const f = h('i');
+    f.style.transform = `scaleX(${frac(value)})`;
+    track.appendChild(f);
   }
-  kids.push(fill);
-  return h('div', { class: 'sbar' }, h('span', null, label), h('div', { class: 'track' }, ...kids), h('span', { class: 'v' }, text));
+  return h('div', { class: 'sbar' }, h('span', null, label), track, h('span', { class: 'v num' }, text, o.delta ? h('span', { class: `d ${o.dir ?? ''}` }, o.delta) : null));
 }
 
 /** animate a number up from 0 (or `from`) with a tick sound */
@@ -139,8 +169,8 @@ export function flyCoins(from: Element, to: Element, n = 6, dur = 640, onArrive?
   return new Promise((res) => {
     if (n <= 0) return res();
     for (let i = 0; i < n; i++) {
-      const c = document.createElement('i');
-      c.className = 'coin fly';
+      const c = coinEl();
+      c.classList.add('fly');
       host.appendChild(c);
       const mx = (sx + ex) / 2 + (Math.random() - 0.5) * 90;
       const my = Math.min(sy, ey) - 34 - Math.random() * 56;
@@ -220,80 +250,6 @@ export function segmented<T extends string>(options: Array<[T, string]>, value: 
   return el;
 }
 
-// ---- radar chart ------------------------------------------------------------------------------------
-
-export const RADAR_AXES = ['POWER', 'SPEED', 'ARMOR', 'ENERGY', 'STABLE', 'REACH'] as const;
-
-/** 0..1 per radar axis from derived stats */
-export function radarValues(s: DerivedStats): number[] {
-  const c = (v: number): number => Math.max(0.04, Math.min(1, v));
-  return [c(s.power / 130), c(s.speed / 3.6), c(s.armor / 0.34), c(s.energyMax / 140), c(s.stability / 125), c(s.reach / 1.35)];
-}
-
-export interface Radar {
-  el: SVGSVGElement;
-  set(values: number[], ghost?: number[] | null, animate?: boolean): void;
-}
-
-export function radar(size = 120): Radar {
-  const R = 40;
-  const cx = 50, cy = 50;
-  const pt = (i: number, r: number): string => {
-    const a = -Math.PI / 2 + (i / 6) * Math.PI * 2;
-    return `${(cx + Math.cos(a) * R * r).toFixed(2)},${(cy + Math.sin(a) * R * r).toFixed(2)}`;
-  };
-  let grid = '';
-  for (const k of [0.33, 0.66, 1]) grid += `<polygon points="${[0, 1, 2, 3, 4, 5].map((i) => pt(i, k)).join(' ')}" fill="none" stroke="rgba(255,255,255,${k === 1 ? 0.24 : 0.1})" stroke-width="0.6"/>`;
-  for (let i = 0; i < 6; i++) grid += `<line x1="50" y1="50" x2="${pt(i, 1).split(',')[0]}" y2="${pt(i, 1).split(',')[1]}" stroke="rgba(255,255,255,.12)" stroke-width="0.5"/>`;
-  let labels = '';
-  for (let i = 0; i < 6; i++) {
-    const [x, y] = pt(i, 1.2).split(',').map(Number);
-    const anchor = x < 44 ? 'end' : x > 56 ? 'start' : 'middle';
-    const dx = anchor === 'end' ? 1 : anchor === 'start' ? -1 : 0;
-    const dy = i === 0 ? -1.5 : i === 3 ? 4.5 : 1.8;
-    labels += `<text x="${(x + dx).toFixed(1)}" y="${(y + dy).toFixed(1)}" text-anchor="${anchor}" font-size="8.4" font-weight="700" letter-spacing=".3" fill="#a9b6cc" font-family="Oxanium,sans-serif">${RADAR_AXES[i]}</text>`;
-  }
-  const el = svg(`<svg viewBox="-23 -6 146 112" width="${size}" height="${size * 0.767}" style="overflow:visible">${grid}
-    <polygon class="rg" points="" fill="rgba(255,255,255,.1)" stroke="rgba(255,255,255,.6)" stroke-width="0.8" stroke-dasharray="2 1.5"/>
-    <polygon class="rv" points="" fill="var(--ac)" fill-opacity=".3" stroke="var(--ac)" stroke-width="1.4" stroke-linejoin="round" style="filter:drop-shadow(0 0 3px var(--ac))"/>${labels}</svg>`);
-  const pv = el.querySelector('.rv') as SVGPolygonElement;
-  const pg = el.querySelector('.rg') as SVGPolygonElement;
-  let cur = [0.05, 0.05, 0.05, 0.05, 0.05, 0.05];
-  let curG = cur.slice();
-  let raf = 0;
-  const draw = (): void => {
-    pv.setAttribute('points', cur.map((v, i) => pt(i, v)).join(' '));
-    pg.setAttribute('points', curG.map((v, i) => pt(i, v)).join(' '));
-  };
-  draw();
-  return {
-    el,
-    set(values, ghost, animate = true) {
-      const tg = ghost ?? values;
-      pg.style.display = ghost ? '' : 'none';
-      cancelAnimationFrame(raf);
-      if (!animate) {
-        cur = values.slice();
-        curG = tg.slice();
-        draw();
-        return;
-      }
-      const a0 = cur.slice();
-      const g0 = curG.slice();
-      const t0 = performance.now();
-      const f = (now: number): void => {
-        const u = Math.min(1, (now - t0) / 380);
-        const e = 1 - Math.pow(1 - u, 3);
-        cur = a0.map((v, i) => v + (values[i] - v) * e);
-        curG = g0.map((v, i) => v + (tg[i] - v) * e);
-        draw();
-        if (u < 1) raf = requestAnimationFrame(f);
-      };
-      raf = requestAnimationFrame(f);
-    },
-  };
-}
-
 // ---- toast / confirm --------------------------------------------------------------------------------
 
 let toastHost: HTMLElement | null = null;
@@ -304,7 +260,7 @@ export function toast(text: string, kind: 'ok' | 'bad' = 'ok'): void {
   if (!toastHost) return;
   // one toast at a time: a new one replaces the old (stacked toasts used to cover the header and the part list)
   toastHost.replaceChildren();
-  const t = h('div', { class: 'toast' + (kind === 'bad' ? ' bad' : '') }, text);
+  const t = h('div', { class: 'toast' + (kind === 'bad' ? ' bad' : '') }, iconEl(kind === 'bad' ? 'warn' : 'check'), h('span', null, text));
   toastHost.appendChild(t);
   setTimeout(() => t.remove(), 2700);
 }
@@ -317,7 +273,7 @@ export function confirmDialog(host: HTMLElement, title: string, msg: string, yes
     };
     const m = h('div', { class: 'modal' },
       h('div', { class: 'panel' }, h('h2', null, title), h('p', null, msg),
-        h('div', { class: 'acts' }, button(no, { sm: true, snd: 'back', onClick: () => close(false) }), button(yes, { sm: true, primary: !danger, warn: danger, snd: 'confirm', onClick: () => close(true) }))));
+        h('div', { class: 'acts' }, button(no, { ghost: true, snd: 'back', onClick: () => close(false) }), button(yes, { primary: !danger, warn: danger, snd: 'confirm', onClick: () => close(true) }))));
     host.appendChild(m);
   });
 }
@@ -329,7 +285,7 @@ export function promptDialog(host: HTMLElement, title: string, value: string, ma
       m.remove();
       res(v);
     };
-    const input = h('input', { type: 'text', maxlength: String(max), value, class: 'name-input', spellcheck: 'false', autocomplete: 'off', style: 'width:100%;font:inherit;font-size:1.4em;font-weight:800;letter-spacing:.08em;text-transform:uppercase;text-align:center;padding:.4em;border-radius:.4em;border:2px solid var(--ac,#ff7a1a);background:#0b0f18;color:#fff' }) as HTMLInputElement;
+    const input = h('input', { type: 'text', maxlength: String(max), value, class: 'name-input', spellcheck: 'false', autocomplete: 'off' }) as HTMLInputElement;
     const ok = (): void => close(input.value.trim().slice(0, max).toUpperCase() || null);
     input.addEventListener('keydown', (e) => {
       e.stopPropagation();
@@ -338,7 +294,7 @@ export function promptDialog(host: HTMLElement, title: string, value: string, ma
     });
     const m = h('div', { class: 'modal' },
       h('div', { class: 'panel' }, h('h2', null, title), input,
-        h('div', { class: 'acts' }, button('CANCEL', { sm: true, snd: 'back', onClick: () => close(null) }), button('SAVE', { sm: true, primary: true, snd: 'confirm', onClick: ok }))));
+        h('div', { class: 'acts', style: 'margin-top:calc(var(--u)*5)' }, button('CANCEL', { ghost: true, snd: 'back', onClick: () => close(null) }), button('SAVE', { primary: true, snd: 'confirm', onClick: ok }))));
     host.appendChild(m);
     setTimeout(() => {
       input.focus();
@@ -363,3 +319,4 @@ export function dominantMaker(build: BotBuild): MakerId {
 
 export const accentOf = (build: BotBuild): number => MANUFACTURERS[dominantMaker(build)].accent;
 export const statsOf = (build: BotBuild): DerivedStats => deriveStats(build);
+export { icon, iconEl };

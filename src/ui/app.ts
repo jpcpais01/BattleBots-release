@@ -6,6 +6,7 @@ import { crowdBed, crowdTick, installSfx } from '../audio/sfx';
 import { music, type TrackName } from '../audio/music';
 import { CUP_BY_ID, CUPS, type Cup } from '../meta/cups';
 import { Game, type Settlement } from '../meta/game';
+import type { ResolutionPref } from '../meta/save';
 import { pauseMatch, quitMatch, startMatch, type MatchResult } from '../combat/matchApi';
 import { sfx } from '../combat/sfxEvents';
 import { isStyleId } from '../combat/styles';
@@ -110,12 +111,22 @@ export class App {
     audio.setVolumes({ master: s.master, music: s.music, sfx: s.sfx });
     haptics.enabled = s.haptics;
     this.fpsEl.classList.toggle('hidden', !s.showFps);
+    this.applyResolution(s.resolution ?? 'auto');
     const want = s.quality === 'auto' ? this.gl.detection.tier : s.quality;
     if (this.lastTier !== want) {
       this.lastTier = want;
       if (this.gl.quality.tier !== want && !new URLSearchParams(location.search).get('quality')) this.gl.setTier(want);
     }
     document.documentElement.classList.toggle('fx', this.gl.quality.tier !== 'low');
+  }
+
+  private lastRes = '';
+  /** Settings > Resolution (auto / performance / balanced / sharp) drives the renderer's resolution mode; `?res=` still wins for testing. */
+  private applyResolution(pref: ResolutionPref): void {
+    if (pref === this.lastRes) return;
+    this.lastRes = pref;
+    if (new URLSearchParams(location.search).get('res')) return;
+    if (this.gl.resolutionMode !== pref) this.gl.setResolutionMode(pref);
   }
 
   // ---- frame hook (called from the main loop with the real frame time) ------------------------------

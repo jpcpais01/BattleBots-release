@@ -78,6 +78,8 @@ export class PreferencesStore implements KeyValueStore {
 }
 
 export type QualityPref = 'auto' | 'low' | 'med' | 'high';
+/** render resolution preset (Settings > Video); applied through the renderer's resolution API */
+export type ResolutionPref = 'auto' | 'performance' | 'balanced' | 'sharp';
 
 export interface CupProgress {
   unlocked: boolean;
@@ -92,6 +94,7 @@ export interface CupProgress {
 
 export interface Settings {
   quality: QualityPref;
+  resolution: ResolutionPref;
   master: number;
   music: number;
   sfx: number;
@@ -129,7 +132,7 @@ export interface SaveData {
   fresh: string[];
 }
 
-export const DEFAULT_SETTINGS: Settings = { quality: 'auto', master: 0.9, music: 0.6, sfx: 0.9, haptics: true, showFps: false };
+export const DEFAULT_SETTINGS: Settings = { quality: 'auto', resolution: 'auto', master: 0.9, music: 0.6, sfx: 0.9, haptics: true, showFps: false };
 
 export function freshSave(): SaveData {
   const scrap = buildFromMaker('scrapyard');
