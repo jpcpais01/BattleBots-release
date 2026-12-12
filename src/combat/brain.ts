@@ -1724,8 +1724,9 @@ export class Brain {
       // nobody blocks a grab: it is stepped out of, or stuffed with a shot
       w.block = w.cover = w.deflect = 0;
       w.slip *= 0.5;
-      w.back *= 1.4;
-      w.side *= 1.6;
+      // (an evasion that works makes the tie-up rarer: a grab that is seen coming is mostly stuffed with a shot or walked into)
+      w.back *= 0.8;
+      w.side *= 0.9;
     }
     if (AOE.has(id)) {
       // the shockwave runs through the floor: only getting out of its way (the dodge's i-frames) helps

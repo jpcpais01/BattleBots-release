@@ -775,7 +775,7 @@ export class FightDirector {
         }
       }
       // a grappler looks for the tie-up when the moment is quiet (the brain walks in and reaches; the director turns the clinch into a throw)
-      if (this.t - this.lastGrabT > 8 && dist < 2.6 && !br.busy && this.rng.chance(br.style.grapple * 0.05 * (lead < 0 ? 1.4 : 1))) {
+      if (this.t - this.lastGrabT > 6 && dist < 2.6 && !br.busy && this.rng.chance(br.style.grapple * 0.075 * (lead < 0 ? 1.4 : 1))) {
         br.setHurt('clinch', 1.2);
         this.lastGrabT = this.t;
         return;
