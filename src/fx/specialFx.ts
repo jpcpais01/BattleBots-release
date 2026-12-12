@@ -53,6 +53,11 @@ interface Ring {
 }
 
 const RINGS = 4;
+/** Buzzsaw blade: outer (blur ring) radius in metres, how far ahead of the fist its centre rides, tilt of its plane toward the strike direction, spin (rad/s) */
+const SAW_R = 0.6;
+const SAW_LEAD = 0.2;
+const SAW_TILT = 0.35;
+const SAW_SPIN = 9;
 
 function ringTexture(cracks: boolean): CanvasTexture {
   const S = 256;
@@ -244,44 +249,80 @@ function hexTexture(): CanvasTexture {
 }
 
 /**
- * the spinning saw as a long-exposure smear (the blade turns ~13 revolutions a second): a bright steel ring with a soft toothed rim,
- * darker blurred slot ring and a hub hole. Used with alpha blending, so the rim is a translucent haze like a real motion-blurred disc.
+ * the Buzzsaw blade, drawn for broadcast distance: a crisp 14-tooth steel disc (hooked teeth, slots, hub hole, hot orange rim) inside a pale
+ * radial motion-blur ring of swept arcs. The disc is ~1.0 m across (blade 0.76 of the radius, blur out to the edge); normal alpha blending.
  */
 function sawTexture(): CanvasTexture {
-  const S = 128;
+  const S = 256;
   const c = document.createElement('canvas');
   c.width = c.height = S;
   const g = c.getContext('2d')!;
   g.clearRect(0, 0, S, S);
   const cx = S / 2;
-  const rad = g.createRadialGradient(cx, cx, 0, cx, cx, cx);
-  rad.addColorStop(0, 'rgba(210,214,222,0.95)');
-  rad.addColorStop(0.66, 'rgba(205,209,218,0.92)');
-  rad.addColorStop(0.8, 'rgba(235,238,245,0.8)');
-  rad.addColorStop(0.9, 'rgba(215,220,230,0.4)');
-  rad.addColorStop(0.97, 'rgba(200,205,215,0.1)');
-  rad.addColorStop(1, 'rgba(200,205,215,0)');
-  g.fillStyle = rad;
+  // motion-blur ring: a soft orange-white halo plus swept arcs of different lengths
+  const halo = g.createRadialGradient(cx, cx, cx * 0.7, cx, cx, cx);
+  halo.addColorStop(0, 'rgba(255,200,120,0.55)');
+  halo.addColorStop(0.45, 'rgba(255,170,80,0.32)');
+  halo.addColorStop(1, 'rgba(255,140,50,0)');
+  g.fillStyle = halo;
   g.fillRect(0, 0, S, S);
-  // a few blurred bright / dark sectors so the smear still looks like it turns
-  g.globalCompositeOperation = 'destination-out';
-  for (let i = 0; i < 4; i++) {
-    const a = (i / 4) * Math.PI * 2 + 0.4;
-    const gr = g.createLinearGradient(cx, cx, cx + Math.cos(a) * cx, cx + Math.sin(a) * cx);
-    gr.addColorStop(0.3, 'rgba(0,0,0,0)');
-    gr.addColorStop(0.55, 'rgba(0,0,0,0.35)');
-    gr.addColorStop(0.7, 'rgba(0,0,0,0)');
-    g.strokeStyle = gr;
-    g.lineWidth = cx * 0.16;
+  g.lineCap = 'round';
+  for (let i = 0; i < 26; i++) {
+    const a0 = (i / 26) * Math.PI * 2 + ((i * 37) % 11) * 0.03;
+    const len = 0.25 + ((i * 53) % 7) * 0.09;
+    g.strokeStyle = `rgba(255,${225 - ((i * 29) % 60)},${170 - ((i * 17) % 70)},${0.35 + ((i * 13) % 5) * 0.1})`;
+    g.lineWidth = cx * (0.025 + ((i * 7) % 4) * 0.012);
     g.beginPath();
-    g.moveTo(cx, cx);
-    g.lineTo(cx + Math.cos(a) * cx, cx + Math.sin(a) * cx);
+    g.arc(cx, cx, cx * (0.8 + ((i * 19) % 9) * 0.02), a0, a0 + len);
     g.stroke();
   }
+  // the blade: toothed silhouette
+  const N = 14;
+  const rb = cx * 0.7;
+  const rt = cx * 0.8;
   g.beginPath();
-  g.arc(cx, cx, cx * 0.18, 0, Math.PI * 2);
-  g.fillStyle = 'rgba(0,0,0,1)';
+  for (let i = 0; i < N; i++) {
+    const a = (i / N) * Math.PI * 2;
+    const w = (Math.PI * 2) / N;
+    if (i === 0) g.moveTo(cx + Math.cos(a) * rb, cx + Math.sin(a) * rb);
+    else g.lineTo(cx + Math.cos(a) * rb, cx + Math.sin(a) * rb);
+    g.lineTo(cx + Math.cos(a + w * 0.2) * rt, cx + Math.sin(a + w * 0.2) * rt);
+    g.lineTo(cx + Math.cos(a + w * 0.55) * rb, cx + Math.sin(a + w * 0.55) * rb);
+  }
+  g.closePath();
+  const steel = g.createRadialGradient(cx, cx, cx * 0.1, cx, cx, rt);
+  steel.addColorStop(0, 'rgba(120,126,140,1)');
+  steel.addColorStop(0.55, 'rgba(176,182,196,1)');
+  steel.addColorStop(0.88, 'rgba(215,200,180,1)');
+  steel.addColorStop(1, 'rgba(255,180,90,1)');
+  g.fillStyle = steel;
   g.fill();
+  g.lineWidth = cx * 0.02;
+  g.strokeStyle = 'rgba(70,52,40,0.9)';
+  g.stroke();
+  // inner groove, slots and the hub
+  g.strokeStyle = 'rgba(90,96,110,0.85)';
+  g.lineWidth = cx * 0.035;
+  g.beginPath();
+  g.arc(cx, cx, cx * 0.5, 0, Math.PI * 2);
+  g.stroke();
+  g.globalCompositeOperation = 'destination-out';
+  g.fillStyle = 'rgba(0,0,0,0.9)';
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * Math.PI * 2 + 0.2;
+    g.beginPath();
+    g.ellipse(cx + Math.cos(a) * cx * 0.36, cx + Math.sin(a) * cx * 0.36, cx * 0.09, cx * 0.035, a + Math.PI / 2, 0, Math.PI * 2);
+    g.fill();
+  }
+  g.beginPath();
+  g.arc(cx, cx, cx * 0.14, 0, Math.PI * 2);
+  g.fill();
+  g.globalCompositeOperation = 'source-over';
+  g.strokeStyle = 'rgba(255,255,255,0.9)';
+  g.lineWidth = cx * 0.04;
+  g.beginPath();
+  g.arc(cx, cx, cx * 0.19, 0, Math.PI * 2);
+  g.stroke();
   const tex = new CanvasTexture(c);
   tex.colorSpace = SRGBColorSpace;
   return tex;
@@ -385,9 +426,11 @@ export class SpecialFx {
     this.disposables.push(rg, rm, pt.map, pt.glow);
     this.warmTex.push(pt.map, pt.glow);
     // the saw blade: a toothed disc cut out by its alpha, facing sideways so the teeth run into the target
-    const dg = new CircleGeometry(0.28, 28);
+    const dg = new CircleGeometry(SAW_R, 40);
     const dt = sawTexture();
-    const dm = new MeshStandardMaterial({ map: dt, alphaTest: 0.03, transparent: true, depthWrite: false, roughness: 0.3, metalness: 0.9, emissive: 0x5a2200, emissiveIntensity: 0.9, side: DoubleSide });
+    const dm = new MeshBasicMaterial({ map: dt, transparent: true, depthWrite: false, depthTest: false, side: DoubleSide, fog: false, color: 0xffffff });
+    dm.color.setRGB(1.0, 0.95, 0.9);
+    dm.opacity = 0.82;
     this.disposables.push(dg, dt, dm);
     this.warmTex.push(dt);
     for (let i = 0; i < 2; i++) {
@@ -399,6 +442,7 @@ export class SpecialFx {
       const disc = new Mesh(dg, dm);
       disc.position.set(0, PARK, 0);
       disc.name = 'sawDisc';
+      disc.renderOrder = 19;
       scene.add(disc);
       this.discs.push(disc);
     }
@@ -522,7 +566,7 @@ export class SpecialFx {
    * the Tesla discharge: `n` separate jagged arcs from the fist to different points of the target's body (chest, head, hips, hands), each a
    * 7-segment polyline with a cyan fringe and a blue-violet core. Wide enough (about 0.2 m) to read at broadcast distance on a phone.
    */
-  private teslaArcs(f: Fighter, from: Vector3, n: number, w = 0.2): void {
+  private teslaArcs(f: Fighter, from: Vector3, n: number, w = 0.3): void {
     const J = f.opp.bot.joints;
     const pts = [J.chest, J.head, J.pelvis, J.hand.L, J.hand.R, J.chest];
     const far = Math.hypot(f.opp.x - f.x, f.opp.z - f.z);
@@ -582,7 +626,7 @@ export class SpecialFx {
         const vz = (sz / L) * 0.03;
         const life = 0.1;
         // cyan fringe (wide, soft) under a blue-violet body; no white core, so the arc stays a readable coloured line
-        this.P.emit(mx, my, mz, vx, vy, vz, life, w * 3.4, w * 2.6, r * 0.4, g * 0.85, b * 0.6, 0.55, r * 0.2, g * 0.5, b * 0.4, 0, 0, 2, 0, (L * 1.3) / (w * 3.4 * 0.35), TILE.streak, 1);
+        this.P.emit(mx, my, mz, vx, vy, vz, life, w * 3.4, w * 2.6, r * 0.45, g * 0.95, b * 0.7, 0.8, r * 0.2, g * 0.5, b * 0.4, 0, 0, 2, 0, (L * 1.3) / (w * 3.4 * 0.35), TILE.streak, 1);
         this.P.emit(mx, my, mz, vx, vy, vz, life, w * 1.5, w * 1.1, 1.1, 0.75, 2.2, 1, 0.5, 0.4, 1.4, 0, 0, 2, 0, (L * 1.25) / (w * 1.5 * 0.35), TILE.streak, 1);
       }
       px = x;
@@ -861,6 +905,8 @@ export class SpecialFx {
         break;
       case 'saw':
         // a string of hits: orange sparks, a red-hot glow, shavings, a scorched floor mark
+        // a 2-3 frame, ~1 m white-orange flash on the target so the hit reads at broadcast distance
+        this.flare(x, y, z, 0.8, 2.8, 2.1, 1.2, 0.05);
         this.P.sparks(x, y, z, dx * 0.4 + this.rr(-0.5, 0.5), 0.5, dz * 0.4 + this.rr(-0.5, 0.5), this.n(11), 4.8);
         this.glow(x, y, z, 0.55, 2.6, 0.6, 0.15, 0.14);
         this.P.chips(x, y, z, this.n(2), 3.2, 0.7, 0.7, 0.74);
@@ -1043,6 +1089,27 @@ export class SpecialFx {
           }
           if (spin) {
             this.glow(_a.x, _a.y, _a.z, 0.4, 2.2, 0.55, 0.14, 0.08);
+            // a curved fan of sparks thrown tangentially off the rim of the blade (the top of the rim runs toward the target), arcing down under gravity
+            const na = acc(170);
+            if (na > 0) {
+              const ct = Math.cos(SAW_TILT);
+              const st = Math.sin(SAW_TILT);
+              const ux = fx * ct - fz * st;
+              const uz = fz * ct + fx * st;
+              const cx = _a.x + fx * SAW_LEAD;
+              const cz = _a.z + fz * SAW_LEAD;
+              for (let q = 0; q < na; q++) {
+                const th = this.rr(0.15, 1.9);
+                const cs = Math.cos(th);
+                const sn = Math.sin(th);
+                const R = 0.47;
+                const sp = this.rr(5.5, 8.5);
+                this.P.emit(
+                  cx + ux * cs * R, _a.y + sn * R, cz + uz * cs * R, (ux * sn) * sp, -cs * sp * 0.9 + 0.8, (uz * sn) * sp,
+                  this.rr(0.35, 0.55), 0.3, 0.07, 3.2, 2.0, 0.6, 1, 1.3, 0.4, 0.1, 0, 9.8, 0.6, 0, 4.4, TILE.streak, 1,
+                );
+              }
+            }
             // bright tangential spark spray off the blade and the odd metal shaving
             if (this.rnd() < dt * 40 * rate) this.streaks(_a.x, _a.y, _a.z, -fz, 0.5, fx, 1, 6, 0.8, 2.6, 1.3, 0.4, 0.22, 0.1);
             if (this.rnd() < dt * 12 * rate) this.P.chips(_a.x, _a.y, _a.z, 1, 2.6, 0.7, 0.7, 0.74);
@@ -1067,7 +1134,7 @@ export class SpecialFx {
         // the discharge: while the fist is out, 3-5 arcs re-roll to the target at ~22 Hz so the lightning crackles and reads on every frame
         if (t > cm.actStart - 0.06 && t < cm.actEnd + 0.12 && this.P.time >= this.arcNext[f.idx] && this.sock(f, `fist.${this.fistSide(f)}.strike`, _a)) {
           this.arcNext[f.idx] = this.P.time + 0.045;
-          this.teslaArcs(f, _a, this.n(4), 0.17);
+          this.teslaArcs(f, _a, this.n(4), 0.26);
         }
         break;
       }
@@ -1307,10 +1374,14 @@ export class SpecialFx {
           discOn = true;
           const fx = Math.sin(f.yaw);
           const fz = Math.cos(f.yaw);
-          disc.position.set(_a.x + fx * 0.06, _a.y, _a.z + fz * 0.06);
-          _b.set(fz, 0, -fx);
+          // the blade rides just ahead of the fist, its plane running along the strike (a real cut) but turned ~20 degrees toward the target so
+          // a camera standing at the end of the line still sees it; the rim carries a baked motion-blur ring
+          const ct = Math.cos(SAW_TILT);
+          const st = Math.sin(SAW_TILT);
+          disc.position.set(_a.x + fx * SAW_LEAD, _a.y, _a.z + fz * SAW_LEAD);
+          _b.set(fz * ct + fx * st, 0, -fx * ct + fz * st);
           disc.quaternion.setFromUnitVectors(Z_AXIS, _b);
-          disc.rotateZ(r.t * 80);
+          disc.rotateZ(r.t * SAW_SPIN);
           disc.scale.setScalar(k);
         }
       }
