@@ -166,6 +166,8 @@ export class SpecialsSystem {
       }
       return;
     }
+    // the Earthquake's own damage goes through grappleHit and is counted in quake(); the hit sphere moves are counted here
+    if (e.moveId === 'sp_quake') return;
     const spec = specialOfMove(e.moveId);
     if (!spec) return;
     const serial = a.runner.serial;
@@ -438,7 +440,7 @@ export class SpecialsSystem {
     const w = this.world;
     if (this.f[0].state === 'ko' || this.f[1].state === 'ko') return;
     const dmg = 38;
-    w.grappleHit(a, d, 'chest', dmg, 1.25, false, 'sp_ram');
+    w.grappleHit(a, d, 'chest', dmg, 1.25, false, 'sp_ramslam');
     this.stat('ram').damage += dmg;
     d.kbx = -nx * 1.5;
     d.kbz = -nz * 1.5;

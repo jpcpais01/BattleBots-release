@@ -7,6 +7,7 @@
  * (`tools/motionprobe.mjs --raw 1`). FX cues are named `sp:<id>:<stage>` and routed by `combat/specials.ts` (gameplay) and `fx/specialFx.ts` (visuals);
  * continuous effects (charge glow, flames, saw discs) poll the runner, the cues only mark moments (start, fire, land).
  */
+import { SPECIALS, type SpecialId } from '../bots/data/specials';
 import { E } from './curves';
 import { MOVES, registerMove } from './moveLib';
 import { mirrorMove } from './moveLib4';
@@ -20,7 +21,8 @@ const ANT: Phase = 0, ACT: Phase = 1, REC: Phase = 2;
 function fistSpecial(base: string, id: string, hit: Partial<HitDef>, cues: CueDef[], extra: Partial<MoveDef> = {}): void {
   const b = MOVES[base]?.def;
   if (!b) throw new Error(`moveLibSpecials: missing base move ${base}`);
-  const def: MoveDef = { ...b, ...extra, id, hit: { ...b.hit!, ...hit }, cues: [{ t: 0.001, type: 'fx', name: `sp:${id.slice(3)}:start` }, ...cues] };
+  const spec = SPECIALS[id.slice(3) as SpecialId];
+  const def: MoveDef = { ...b, energy: spec.energy, cooldown: spec.cooldown, ...extra, id, hit: { ...b.hit!, ...hit }, cues: [{ t: 0.001, type: 'fx', name: `sp:${id.slice(3)}:start` }, ...cues] };
   registerMove(def);
   registerMove(mirrorMove(def));
 }

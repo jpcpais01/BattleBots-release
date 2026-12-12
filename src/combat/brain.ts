@@ -612,7 +612,8 @@ export class Brain {
     switch (s.id) {
       case 'piston':
       case 'wreck':
-        fit += (guarding ? 0.9 : 0) + exp * 1.0 + (dist < 1.7 ? 0.25 : 0);
+        fit -= 0.3;
+        fit += (guarding ? 0.9 : 0) + exp * 1.2 + (dist < 1.7 ? 0.25 : 0);
         break;
       case 'jet':
         fit += (dist > 2.7 ? 0.7 : -0.1) + (lead < -0.1 ? 0.4 : 0) + exp * 0.5;
@@ -659,7 +660,7 @@ export class Brain {
     if (o.state === 'down' || o.state === 'ko' || o.state === 'clinch' || f.state === 'clinch') return null;
     const dist = f.opponentDist;
     const urge = this.temper.has('special') ? 1 : 0;
-    const base = this.style.special * (0.1 + 0.3 * tier(DIFFICULTY.pSpecial, this.difficulty)) * this.heat * (1 + urge * 0.5);
+    const base = this.style.special * (0.06 + 0.17 * tier(DIFFICULTY.pSpecial, this.difficulty)) * this.heat * (1 + urge * 0.5);
     let pick: SpecialDef | null = null;
     let bestW = 0;
     const cands = [sps.fistSpecial(f), sps.legSpecial(f)];
@@ -815,7 +816,7 @@ export class Brain {
     // the Shield Bash parry turns aside anything that is not low, swings included
     const bash = this.specials?.fistSpecial(f);
     if (bash && bash.reactive && this.specials!.ready(f, bash) && !LOW.has(id) && !AOE.has(id) && hands) {
-      w.deflect = Math.max(w.deflect, st.defense.deflect * 0.9) * 2.4;
+      w.deflect = Math.max(w.deflect, st.defense.deflect * 0.9) * 1.7;
     }
     if (energy < 10) {
       w.slip = w.duck = w.back = w.side = 0;

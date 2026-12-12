@@ -39,12 +39,39 @@ const POOLS: Record<string, string[]> = {
   roundEnd: ['End of round {r}.', 'The bell saves a few circuits. Round {r} is done.'],
   ko: ['It is over! {a} wins by knockout!', 'That is the fight! {a} stands victorious.'],
   koCount: ['The ten count! {a} wins it!', '{b} could not beat the count.'],
+  sp_piston: ['{a} loads the PISTON PUNCH!', 'The hydraulic ram on {a} is cocked and ready!', '{a} winds up the piston fist!'],
+  sp_jet: ['{a} lights the thrusters, JET FIST incoming!', 'Rocket wrists! {a} is flying across the ring!', '{a} blasts off with the jet fist!'],
+  sp_saw: ['{a} spins up the BUZZSAW KNUCKLES!', 'The saw blades are screaming on {a}!', '{a} shows the {b} the saw blades.'],
+  sp_tesla: ['{a} is charging the TESLA PUNCH!', 'Lightning crawls over the fists of {a}!', '{a} powers up, the air is crackling!'],
+  sp_bash: ['{a} raises the shield for the BASH!', '{a} sets the shield, daring {b} to try it.'],
+  sp_wreck: ['{a} swings the WRECKING BALL!', 'Here comes the scrap wrecking ball from {a}!', 'The chain rattles, {a} hauls the ball over the top!'],
+  sp_quake: ['{a} lifts a leg for the EARTHQUAKE STOMP!', 'The ring is about to shake, {a} is stomping!', '{a} raises the piledriver foot!'],
+  sp_knee: ['{a} fires the knee boosters, ROCKET KNEE!', '{a} launches itself, knee first!', 'Flying knee from {a}!'],
+  sp_blade: ['{a} spins into the BLADE KICK!', 'The heel blade of {a} flashes!', '{a} whirls, razor heel out!'],
+  sp_sweep: ['{a} goes low with the ARC SWEEP!', 'An electrified sweep from {a}!', '{a} sweeps at the legs, the floor is sparking!'],
+  sp_ram: ['{a} lowers the shoulder and RAM CHARGES!', 'Charging bull! {a} is driving {b} backwards!', '{a} is coming through like a battering ram!'],
+  sp_flame: ['{a} fires up the exhaust, FLAME KICK!', 'The leg exhaust of {a} roars into a flame!', '{a} breathes fire!'],
+  sp_quake_hit: ['The whole ring shakes! EARTHQUAKE!', 'That stomp rattled every bolt in the building!'],
+  sp_wall: ['WALL SLAM! {b} is crushed against the barrier!', '{a} drives {b} straight into the wall!', 'Pinned against the ropes with full force!'],
+  sp_ignite: ['{b} is on FIRE!', 'Flames on {b}, and it keeps burning!', 'Smoke and flames pouring off {b}!'],
+  sp_trip: ['{a} takes the legs out from under {b}!', 'Swept! {b} is on the canvas!'],
+  sp_parry: ['{b} catches the strike on the shield!', 'Perfect parry by {b}!'],
+  coach_attack: ["{a}'s corner screams ATTACK!", "'Get after him!' shouts the corner.", 'The corner wants {a} to push forward!'],
+  coach_defend: ["'Cover up! Defend!' the corner yells at {a}.", "{a}'s corner calls for the guard to stay up."],
+  coach_head: ["'Go for the head!' yells the corner.", "{a}'s corner points up: the head!"],
+  coach_body: ["'Work the body!' shouts the corner.", "{a}'s corner wants the plating cracked, body shots!"],
+  coach_legs: ["'Take the legs!' the corner yells.", "{a}'s corner calls for low kicks!"],
+  coach_arms: ["'Take his arms away!' shouts the corner.", "{a}'s corner wants the arms taken apart."],
+  coach_special: ["'Use the special!' yells the corner.", "{a}'s corner demands the big one!"],
+  coach_enemy: ["The corner of {a} is shouting instructions.", "{a} hears the corner and changes tack."],
   decision: ['Going to the judges.', 'Three rounds in the books, the cards will decide it.'],
 };
 
 const MOVE_NAME: Record<string, string> = {
   jab: 'jab', cross: 'cross', hook: 'hook', uppercut: 'uppercut', haymaker: 'haymaker', frontKick: 'front kick', lowKick: 'low kick', roundhouse: 'roundhouse kick',
   jet: 'jet punch', piston: 'piston strike', buzzsaw: 'buzzsaw', tesla: 'tesla coil', parryCounter: 'counter', shove: 'shove',
+  sp_piston: 'piston punch', sp_jet: 'jet fist', sp_saw: 'buzzsaw', sp_tesla: 'tesla punch', sp_wreck: 'wrecking haymaker', sp_quake: 'earthquake stomp', sp_knee: 'rocket knee',
+  sp_blade: 'blade kick', sp_sweep: 'arc sweep', sp_ram: 'ram charge', sp_ramslam: 'wall slam', sp_flame: 'flame kick',
 };
 const PART_NAME: Record<string, string> = { armL: 'ARM', armR: 'ARM', legL: 'LEG', legR: 'LEG', head: 'HEAD' };
 
@@ -52,7 +79,7 @@ const RECENT = 6;
 /** line weights: bigger = may interrupt a quiet line; 0 = filler */
 const PRIO: Record<string, number> = {
   openFirst: 2, openLater: 2, feel: 0, exch: 1, counter: 2, swingFor: 1, pressure: 1, clinch: 1, grapple: 3, shove: 0, stalemate: 1, taunt: 1, hitHead: 1, hitBody: 0, hitLeg: 1, hitArm: 1,
-  crit: 2, combo3: 2, block: 0, evade: 0, parry: 2, knock: 4, count: 1, getup: 2, head: 5, limb: 4, reactor: 4, hurt: 1, roundEnd: 3, ko: 5, koCount: 5, decision: 3,
+  crit: 2, sp_piston: 3, sp_jet: 3, sp_saw: 3, sp_tesla: 3, sp_bash: 2, sp_wreck: 3, sp_quake: 3, sp_knee: 3, sp_blade: 3, sp_sweep: 3, sp_ram: 3, sp_flame: 3, sp_quake_hit: 3, sp_wall: 4, sp_ignite: 2, sp_trip: 3, sp_parry: 2, coach_attack: 1, coach_defend: 1, coach_head: 1, coach_body: 1, coach_legs: 1, coach_arms: 1, coach_special: 1, coach_enemy: 0, combo3: 2, block: 0, evade: 0, parry: 2, knock: 4, count: 1, getup: 2, head: 5, limb: 4, reactor: 4, hurt: 1, roundEnd: 3, ko: 5, koCount: 5, decision: 3,
 };
 
 export class Commentator {
@@ -103,7 +130,7 @@ export class Commentator {
     const line = lines[i]
       .replace(/\{a\}/g, A)
       .replace(/\{b\}/g, B)
-      .replace(/\{m\}/g, vars.m ? (MOVE_NAME[vars.m] ?? vars.m) : 'strike')
+      .replace(/\{m\}/g, vars.m ? (MOVE_NAME[vars.m.replace('~', '')] ?? vars.m) : 'strike')
       .replace(/\{n\}/g, String(vars.n ?? 3))
       .replace(/\{r\}/g, String(vars.r ?? 1))
       .replace(/\{p\}/g, vars.p ? (PART_NAME[vars.p] ?? vars.p.toUpperCase()) : 'PART');

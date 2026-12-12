@@ -64,6 +64,8 @@ export interface BBApi {
   step(n?: number): void;
   /** stop / restart the real-time rAF loop (deterministic screenshots: only `step` renders while frozen) */
   freeze(on?: boolean): void;
+  /** the corner yells for the player's bot: `coach('head')` (attack | defend | head | body | legs | arms | special); also bus `coach:yell` */
+  coach(cmd: string, side?: 'player' | 'enemy'): void;
   /** save helpers (full game only) */
   save: {
     reset(): Promise<void>;
@@ -103,6 +105,9 @@ export function installBB(router: SceneRouter, gl: GameRenderer, loop: GameLoop,
       get() {
         return app?.game.d;
       },
+    },
+    coach(cmd, side = 'player') {
+      bus.emit('coach:yell', { side, cmd });
     },
     async goto(scene, opts = {}) {
       api.ready = false;

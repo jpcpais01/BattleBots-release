@@ -214,6 +214,34 @@ export function special(id: string, stage: string): void {
       tone(ctx, t, 'sawtooth', 1800, 90, 0.35, 0.12, audio.sfxBus, 0.002);
       noiseBurst(ctx, t, 0.3, 0.3, { type: 'bandpass', f: 4000, q: 3 }, audio.sfxBus, 0.001);
       break;
+    case 'quake':
+      tone(ctx, t, 'sine', 90, 24, 0.9, 0.5, audio.sfxBus, 0.002);
+      noiseBurst(ctx, t, 0.8, 0.6, { type: 'lowpass', f: 1800, f2: 90 }, audio.sfxBus, 0.002);
+      partials(ctx, t, 140, RATIOS_PLATE, 0.9, 0.25, audio.sfxBus);
+      break;
+    case 'knee':
+      noiseBurst(ctx, t, 0.5, 0.5, { type: 'bandpass', f: 1200, f2: 3400, q: 0.7 }, audio.sfxBus, 0.03);
+      tone(ctx, t, 'square', 200, 60, 0.2, 0.2, audio.sfxBus);
+      break;
+    case 'blade':
+      tone(ctx, t, 'sawtooth', 900, 2600, 0.3, 0.1, audio.sfxBus, 0.01);
+      partials(ctx, t, 1500, RATIOS_PLATE, 0.3, 0.15, audio.sfxBus);
+      break;
+    case 'sweep':
+      sparkCrackle(1);
+      noiseBurst(ctx, t, 0.35, 0.3, { type: 'bandpass', f: 2600, f2: 800, q: 1 }, audio.sfxBus, 0.01);
+      break;
+    case 'ram':
+      noiseBurst(ctx, t, 0.6, 0.55, { type: 'lowpass', f: 900, f2: 200 }, audio.sfxBus, 0.04);
+      tone(ctx, t, 'square', 70, 45, 0.5, 0.2, audio.sfxBus);
+      break;
+    case 'flame':
+      noiseBurst(ctx, t, 0.75, 0.5, { type: 'bandpass', f: 600, f2: 1800, q: 0.5 }, audio.sfxBus, 0.06);
+      break;
+    case 'parry':
+      partials(ctx, t, 980, RATIOS_PLATE, 0.5, 0.2, audio.sfxBus);
+      tone(ctx, t, 'sine', 1400, 700, 0.25, 0.1, audio.sfxBus);
+      break;
     default:
       partials(ctx, t, 660, RATIOS_BELL, 0.6, 0.13, audio.sfxBus);
   }

@@ -2,6 +2,7 @@ import { clamp } from '../anim/curves';
 import type { Rng } from '../core/rng';
 import { Brain, type HurtMode } from './brain';
 import type { Fighter } from './fighter';
+import { CoachSystem } from './coach';
 import { SpecialsSystem } from './specials';
 import type { StyleId } from './styles';
 import { Temperament } from './temperament';
@@ -45,6 +46,8 @@ export class FightDirector {
   readonly temper: [Temperament, Temperament];
   /** the part specials of both bots (cooldowns, effects, stats) */
   readonly specials: SpecialsSystem;
+  /** the corner: coach yells from the bus nudge the temperament (coach.ts) */
+  readonly coach: CoachSystem;
   /** dominant temperament anchors, for the HUD labels and the stance pose */
   readonly archetypes: [StyleId, StyleId];
   readonly world: World;
@@ -79,6 +82,7 @@ export class FightDirector {
     this.brains = [new Brain(a, this.temper[0], difficulty[0], rng.fork('b0')), new Brain(b, this.temper[1], difficulty[1], rng.fork('b1'))];
     this.specials = new SpecialsSystem(world, a, b, rng.fork('sp'));
     this.brains[0].specials = this.brains[1].specials = this.specials;
+    this.coach = new CoachSystem(this, rng.fork('coach'));
     a.anim.setStyle(this.archetypes[0]);
     b.anim.setStyle(this.archetypes[1]);
     this.brains[0].foe = this.brains[1];
@@ -88,6 +92,11 @@ export class FightDirector {
       br.onCounter = (x): void => this.onCounter(x);
       br.onStrike = (x, id): void => this.onStrike(x, id);
     }
+  }
+
+  /** release the bus subscription of the corner (the match is over) */
+  dispose(): void {
+    this.coach.dispose();
   }
 
   /** a round (re)starts: clear plans, set the feeling-out window */
@@ -263,6 +272,7 @@ export class FightDirector {
     const fa = A.f;
     const fb = B.f;
     this.specials.update(dt);
+    this.coach.update();
     this.updateTemper(dt);
 
     // telemetry: quiet stretches and standing about

@@ -7,7 +7,11 @@ import { icon } from '../ui/icons';
 import { Commentator } from '../combat/commentary';
 import { ReplaySystem, type ReplayClip, type ReplayDetach } from '../combat/replay';
 import { FightDirector, type DirectorEvent } from '../combat/director';
-import { isStyleId, MAKER_STYLE, type StyleId } from '../combat/styles';
+import type { StyleId } from '../combat/styles';
+import { SPECIALS, type SpecialId } from '../bots/data/specials';
+import type { SpecialEvent } from '../combat/specials';
+import { SpecialFx } from '../fx/specialFx';
+import { bus } from '../core/events';
 import { Fighter } from '../combat/fighter';
 import type { FighterStats, MatchOptions, MatchResult } from '../combat/match';
 import { muteSfx, sfx } from '../combat/sfxEvents';
@@ -46,6 +50,10 @@ export interface FightInit {
   onPause?: () => void;
 }
 
+/** sound ids per special (audio/sfx.ts special()) and how hard each lands (camera / slow-mo / replay weight) */
+const SFX_OF: Record<SpecialId, string> = { piston: 'piston', jet: 'jet', saw: 'buzzsaw', tesla: 'tesla', bash: 'parry', wreck: 'haymaker', quake: 'quake', knee: 'knee', blade: 'blade', sweep: 'sweep', ram: 'ram', flame: 'flame' };
+const SP_BIG: Partial<Record<SpecialId, number>> = { piston: 1.3, jet: 1.0, tesla: 1.0, bash: 1.0, wreck: 1.4, knee: 1.2, blade: 0.7, sweep: 0.6, ram: 0.6, flame: 0.6, saw: 0.3 };
+
 const START_X = 1.55;
 const CORNER_X = 3.55;
 const CORNER_Z = -1.35;
@@ -69,6 +77,8 @@ export class FightScene implements GameScene {
   readonly director: FightDirector;
   readonly replay: ReplaySystem;
   readonly comm: Commentator;
+  /** visuals of the part specials */
+  readonly spfx: SpecialFx;
   readonly styles: [StyleId, StyleId];
   readonly particles: Particles;
   readonly trails: MotionTrails;
@@ -155,15 +165,13 @@ export class FightScene implements GameScene {
     }
     fb.dmgMul = DIFFICULTY.dmgMul[this.difficulty - 1];
     this.world.tierDmg = DIFFICULTY.tierDmg[this.difficulty - 1];
-    // fighting styles: the player's pick from the VS screen, the opponent's own; URL / dev matches fall back to the makers' habits
-    const sa = mo?.playerStyle ?? o.styleA;
-    const sb = mo?.enemyStyle ?? o.styleB;
-    this.styles = [isStyleId(sa) ? sa : MAKER_STYLE[fa.dominantMaker()], isStyleId(sb) ? sb : MAKER_STYLE[fb.dominantMaker()]];
     // the player's bot fights as well as its Head lets it (reaction stat), the opponent at the cup's difficulty
     const react = fa.stats.reaction;
     const skillA = clamp(this.difficulty + (react < 185 ? 1 : react > 250 ? -1 : 0), 1, 5);
     this.replay = new ReplaySystem(this.fighters);
-    this.director = new FightDirector(this.world, fa, fb, this.styles, [skillA, this.difficulty], this.rng.fork('dir'));
+    // no chosen styles any more: temperaments come from the builds and adapt live (combat/temperament.ts); `MatchOptions.*Style` is ignored
+    this.director = new FightDirector(this.world, fa, fb, null, [skillA, this.difficulty], this.rng.fork('dir'));
+    this.styles = this.director.archetypes;
     this.world.sink = {
       hit: (e, a, d) => this.onHit(e, a, d),
       detach: (d, p, h, vx, vy, vz, force) => this.onDetach(d, p, h, vx, vy, vz, force),
@@ -199,6 +207,9 @@ export class FightScene implements GameScene {
     this.scene.add(this.trails.mesh);
     this.cam = new FightCamera(this.camera, this.rng.fork('cam'));
     this.comm = new Commentator(this.names, (t, x) => { if (!this.skipping) this.hud.say(t, x); }, (() => { const r = this.rng.fork('comm'); return () => r.next(); })());
+    this.spfx = new SpecialFx(this.scene, this.particles, this.director.specials, this.fighters);
+    this.director.specials.onEvent = (e) => this.onSpecial(e);
+    this.director.coach.onLine = (pool, side) => this.comm.say(pool, side);
     this.director.onEvent = (e) => this.onDirEvent(e);
     const host = init.container ?? ctx.canvas.parentElement ?? document.body;
     this.ownsRoot = true;
@@ -452,6 +463,10 @@ export class FightScene implements GameScene {
     this.feedScreens();
     this.particles.setTime(this.simT + alpha / 60);
     this.damageFx(frameDt);
+    if (!this.skipping) {
+      this.spfx.rate = this.gl.fxLevel >= 2 ? 0.45 : this.gl.fxLevel >= 1 ? 0.7 : 1;
+      this.spfx.update(frameDt);
+    }
     this.updateTrails(frameDt);
     // camera
     const [fa, fb] = this.fighters;
@@ -1077,7 +1092,8 @@ export class FightScene implements GameScene {
         sfx('sfx:spark', { intensity: c.arg ?? 0.5, x: f.x, y: 1.3, z: f.z });
         break;
       case 'fx':
-        this.specialFx(f, c.name ?? '');
+        if (c.name && c.name.startsWith('sp:')) this.spfx.onCue(f, c.name);
+        else this.specialFx(f, c.name ?? '');
         break;
       default:
         break;
@@ -1111,6 +1127,93 @@ export class FightScene implements GameScene {
         break;
     }
     this.cam.addTrauma(0.12);
+  }
+
+  private spLastCallout = [-9, -9];
+  /** part specials: gameplay events from combat/specials.ts -> visuals (SpecialFx), callouts, camera, replay, sound, commentary */
+  private onSpecial(e: SpecialEvent): void {
+    if (this.skipping) return;
+    this.spfx.onEvent(e);
+    const spec = SPECIALS[e.id];
+    const a = e.atk;
+    const mine = a.idx === this.playerIdx || e.def?.idx === this.playerIdx;
+    const now = this.simT;
+    const sfxId = SFX_OF[e.id];
+    switch (e.type) {
+      case 'start':
+        sfx('sfx:special', { id: sfxId, fighter: a.idx, stage: 'charge' });
+        bus.emit('special:used', { who: a.idx, partSlot: spec.slot, name: spec.name, id: spec.id });
+        this.comm.say(`sp_${e.id}`, a.idx);
+        this.arena.crowdCue('flash', 0.35);
+        break;
+      case 'hit': {
+        if (e.blocked) {
+          this.cam.addTrauma(0.2);
+          return;
+        }
+        sfx('sfx:special', { id: sfxId, fighter: a.idx, stage: 'fire' });
+        const big = SP_BIG[e.id] ?? 1;
+        if (big > 0.55) {
+          this.cam.bc.hit(e.x, e.y, e.z, 0.9 + big * 0.35, true, e.down, false);
+          this.cam.addTrauma(0.2 + 0.3 * big);
+        }
+        if (big >= 1.0) {
+          this.cam.hitPunch(1 + big * 0.3, e.dx);
+          this.slowmo(0.45, 0.16 + 0.1 * big);
+          this.requestHitStop(60 + 50 * big);
+          this.gl.post.pulseChroma(0.5 + 0.3 * big);
+          this.arena.crowdCue('gasp', 0.5);
+          if (e.id !== 'tesla' || e.down) this.replayEvent('crit', 72 + big * 8, e.x, e.y, e.z, e.dx, e.dz, spec.callout);
+        }
+        if (now - this.spLastCallout[a.idx] > 0.9) {
+          this.spLastCallout[a.idx] = now;
+          this.hud.callout(spec.callout, 'crit', mine);
+        }
+        break;
+      }
+      case 'shock':
+        sfx('sfx:special', { id: sfxId, fighter: a.idx, stage: 'fire' });
+        this.cam.addTrauma(0.85);
+        this.cam.bc.hit(e.x, 0.4, e.z, 1.5, true, false, false);
+        this.requestHitStop(90);
+        this.slowmo(0.35, 0.3);
+        this.arena.crowdCue('gasp', 0.8);
+        this.hud.callout(spec.callout, 'crit', mine);
+        this.comm.say('sp_quake_hit', a.idx);
+        this.replayEvent('crit', 86, e.x, 0.6, e.z, e.dx, e.dz, spec.callout);
+        break;
+      case 'wall':
+        sfx('sfx:impact', { force: 1, material: 'metal', part: 'wall', x: e.x, y: e.y, z: e.z, crit: true, fighter: e.def?.idx ?? -1 });
+        this.cam.addTrauma(0.9);
+        this.cam.bc.hit(e.x, e.y, e.z, 1.6, true, false, false);
+        this.cam.hitPunch(1.5, e.dx);
+        this.requestHitStop(130);
+        this.slowmo(0.3, 0.4);
+        this.arena.crowdCue('gasp', 0.9);
+        this.comm.say('sp_wall', a.idx);
+        this.replayEvent('crit', 92, e.x, e.y, e.z, e.dx, e.dz, 'WALL SLAM');
+        break;
+      case 'ignite':
+        this.comm.say('sp_ignite', a.idx);
+        this.cam.addTrauma(0.2);
+        break;
+      case 'trip':
+        this.comm.say('sp_trip', a.idx);
+        this.cam.addTrauma(0.3);
+        this.slowmo(0.5, 0.25);
+        this.replayEvent('knockdown', 74, e.x, 0.3, e.z, e.dx, e.dz, 'TRIPPED');
+        break;
+      case 'chain':
+        sfx('sfx:special', { id: 'tesla', fighter: a.idx, stage: 'fire' });
+        this.cam.addTrauma(0.35);
+        this.gl.post.pulseChroma(0.8);
+        break;
+      case 'parry':
+        this.comm.say('sp_parry', a.idx === 0 ? 1 : 0);
+        break;
+      default:
+        break;
+    }
   }
 
   private onDebrisImpact(x: number, y: number, z: number, speed: number): void {
@@ -1241,6 +1344,9 @@ export class FightScene implements GameScene {
       round: this.world.round,
       director: this.director.summary(),
       styles: this.styles,
+      specials: this.director.specials.summary(),
+      coach: this.director.coach.summary(),
+      temper: this.director.temper.map((t) => ({ archetype: t.archetype, label: t.label, mood: t.mood, focus: t.focus, order: t.coachKey, planned: t.planned, landed: t.landed })),
       speed: this.speed,
       skipping: this.skipping,
       shot: this.cam.shot,
@@ -1270,6 +1376,8 @@ export class FightScene implements GameScene {
     this.root.remove();
     this.victory.dispose();
     this.stretcher.dispose();
+    this.director.dispose();
+    this.spfx.dispose();
     this.particles.dispose();
     this.trails.dispose();
     this.cables.dispose();
