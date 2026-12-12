@@ -13,8 +13,10 @@ android {
     defaultConfig {
         applicationId "com.battlebots.game"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 1
-        versionName "1.0"
+        // CI sets GITHUB_RUN_NUMBER, so every build gets a higher versionCode and installs over the last one.
+        def buildNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger()
+        versionCode 100 + buildNumber
+        versionName "0.1.${buildNumber}"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -22,8 +24,22 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // One fixed key for every build, so updates install over the old app and keep the save.
+    // This is a debug-only key (not secret); a store release would use a private key from CI secrets.
+    signingConfigs {
+        shared {
+            storeFile file('battlebots-debug.keystore')
+            storePassword 'battlebots'
+            keyAlias 'battlebots'
+            keyPassword 'battlebots'
+        }
+    }
     buildTypes {
+        debug {
+            signingConfig signingConfigs.shared
+        }
         release {
+            signingConfig signingConfigs.shared
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
