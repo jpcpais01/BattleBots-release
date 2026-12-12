@@ -228,7 +228,7 @@ float phoneFlash(vec4 aSeed, float show){
 
 /** colours, lighting and the sweeping house lights shared by both fragment shaders */
 const PALETTE = /* glsl */ `
-uniform float uTime; uniform vec3 uKey; uniform vec3 uRim; uniform vec3 uFog; uniform float uFogD; uniform vec3 uPhone; uniform vec3 uTeam; uniform vec3 uTeam2; uniform float uCheer; uniform float uWaveT;
+uniform float uTime; uniform vec3 uRim; uniform vec3 uFog; uniform float uFogD; uniform vec3 uPhone; uniform vec3 uTeam; uniform vec3 uTeam2; uniform float uCheer; uniform float uWaveT;
 vec3 hsv(float h, float s, float v){ vec3 k = clamp(abs(fract(h + vec3(0.0, 0.6667, 0.3333)) * 6.0 - 3.0) - 1.0, 0.0, 1.0); return v * mix(vec3(1.0), k, s); }
 vec3 skin(float k){
   if (k < 0.16) return vec3(0.52, 0.33, 0.24);
@@ -265,6 +265,11 @@ vec3 shirtPattern(vec3 col, float x, float y, float k, float k2){
   return col;
 }
 vec3 pants(float k){ float q = fract(k * 7.3); return q < 0.45 ? vec3(0.03, 0.045, 0.1) : q < 0.75 ? vec3(0.03, 0.03, 0.035) : vec3(0.1, 0.085, 0.06); }
+`;
+
+/** lighting on a person, evaluated once per person in the vertex shader (needs uTime / uCheer from BEHAVE) */
+const IRR = /* glsl */ `
+uniform vec3 uKey; uniform vec3 uRim; uniform vec3 uTeam2;
 /** three slow house lights that sweep the stands (white + the two theme colours): a person catches them as they pass */
 vec3 sweepLight(vec3 w){
   float a = atan(w.z, w.x);
@@ -294,13 +299,15 @@ vec3 crowdIrradiance(vec3 w){
 const VERT = /* glsl */ `
 attribute vec4 aSeed; attribute vec4 aLook; attribute float aPart; attribute vec2 aArm;
 ${BEHAVE}
-varying vec3 vN; varying vec4 vS; varying vec4 vL; varying float vPart; varying vec3 vW; varying float vDist; varying float vHeight; varying float vFlash; varying vec3 vP0;
+${IRR}
+varying vec3 vN; varying vec4 vS; varying vec4 vL; varying float vPart; varying vec3 vW; varying float vDist; varying float vHeight; varying float vFlash; varying vec3 vP0; varying vec3 vIrr;
 mat2 rot(float a){ float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
 void main(){
   vec3 p = position;
   vec3 ip = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
   float t = uTime;
   behave(ip, aSeed);
+  vIrr = crowdIrradiance(ip + vec3(0.0, 1.2, 0.0));
   float cheer = gCheer, gasp = gGasp;
 
   // ---- arm pose (angZ = swing out, angX = swing forward, elbow = forearm flex)
@@ -379,7 +386,7 @@ void main(){
 
 const FRAG = /* glsl */ `
 ${PALETTE}
-varying vec3 vN; varying vec4 vS; varying vec4 vL; varying float vPart; varying vec3 vW; varying float vDist; varying float vHeight; varying float vFlash; varying vec3 vP0;
+varying vec3 vN; varying vec4 vS; varying vec4 vL; varying float vPart; varying vec3 vW; varying float vDist; varying float vHeight; varying float vFlash; varying vec3 vP0; varying vec3 vIrr;
 void main(){
   vec3 N = normalize(vN);
   vec3 toC = normalize(vec3(-vW.x, 0.0, -vW.z));
@@ -412,7 +419,7 @@ void main(){
   else if (vPart < 4.5) base = pants(vL.x + vL.y * 0.37);
   else if (vPart < 5.5) base = vec3(0.02);
   else if (vPart < 6.5) base = skin(vL.x);
-  vec3 irr = crowdIrradiance(vW);
+  vec3 irr = vIrr;
   float hemi = 0.5 + 0.5 * N.y;
   vec3 col = base * (0.012 + 0.03 * hemi);
   col += base * irr * (0.25 + 0.75 * front);
@@ -433,6 +440,8 @@ void main(){
 const IMP_VERT = /* glsl */ `
 attribute vec4 aSeed; attribute vec4 aLook;
 ${BEHAVE}
+${IRR}
+varying vec3 vIrr;
 varying vec2 vLoc; varying vec4 vS; varying vec4 vL; varying vec3 vW; varying float vDist;
 varying vec4 vArmL; varying vec4 vArmR; varying vec4 vSt; varying float vBW; varying float vSign; varying float vHop;
 vec4 armPose(float s, float bw, vec4 sd, float holder){
@@ -461,6 +470,7 @@ void main(){
   vec3 ip = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
   float sx = length(instanceMatrix[0].xyz), sy = length(instanceMatrix[1].xyz);
   behave(ip, aSeed);
+  vIrr = crowdIrradiance(ip + vec3(0.0, 1.2, 0.0));
   float bw = 0.9 + 0.26 * fract(aSeed.x * 13.1 + aLook.y * 3.7);
   float holder = step(0.38, aSeed.w);
   float up = gUp * (0.55 + 0.45 * step(0.4, aSeed.w));
@@ -485,6 +495,7 @@ void main(){
 
 const IMP_FRAG = /* glsl */ `
 ${PALETTE}
+varying vec3 vIrr;
 varying vec2 vLoc; varying vec4 vS; varying vec4 vL; varying vec3 vW; varying float vDist;
 varying vec4 vArmL; varying vec4 vArmR; varying vec4 vSt; varying float vBW; varying float vSign; varying float vHop;
 float sdSeg(vec2 p, vec2 a, vec2 b, float r){ vec2 pa = p - a, ba = b - a; float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0); return length(pa - ba * h) - r; }
@@ -557,7 +568,7 @@ void main(){
   if (dPole < 0.0 && dBoard > 0.0) col = vec3(0.16, 0.1, 0.05);
 
   // lighting: dark hall, the ring's spill, the sweeping house lights, rim light on every silhouette edge
-  vec3 irr = crowdIrradiance(vW);
+  vec3 irr = vIrr;
   float topL = smoothstep(0.6, 1.75, yy);
   vec3 lit = col * (0.014 + 0.03 * topL) + col * irr * (0.4 + 0.6 * topL);
   lit += uRim * edge * (0.03 + 0.1 * irr.r + 0.04 * topL) * smoothstep(0.3, 1.2, yy);

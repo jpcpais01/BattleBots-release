@@ -52,7 +52,8 @@ export function createMotes(u: ArenaUniforms, count: number, keyPos: Vector3, ke
         float tw = 0.55 + 0.45 * sin(t * (1.0 + aSeed.w * 2.5) + aSeed.x * 50.0);
         vI = cone * colm * tw;
         vec4 mv = viewMatrix * vec4(p, 1.0);
-        gl_PointSize = clamp((0.012 + 0.012 * aSeed.z) * uViewH * projectionMatrix[1][1] * 0.5 / max(-mv.z, 0.5), 1.0, 7.0);
+        vI *= smoothstep(2.5, 6.0, -mv.z);
+        gl_PointSize = clamp((0.01 + 0.01 * aSeed.z) * uViewH * projectionMatrix[1][1] * 0.5 / max(-mv.z, 0.5), 1.0, 4.5);
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: /* glsl */ `
