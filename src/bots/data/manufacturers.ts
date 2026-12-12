@@ -12,7 +12,7 @@ export const MANUFACTURERS: Record<MakerId, Manufacturer> = {
     livery: {
       primary: 0xf0ad00, secondary: 0x2f343b, metal: 0xb9bdc4, dark: 0x14161a,
       emissive: 0xff9d1c, emissive2: 0xff5a1f, glass: 0x1a1308,
-      paintRough: 0.46, paintMetal: 0.12, secRough: 0.52, secMetal: 0.55, rust: 0.08, glow: 3.2,
+      paintRough: 0.38, paintMetal: 0.28, secRough: 0.46, secMetal: 0.6, rust: 0.08, glow: 3.2,
     },
     setBonus: { label: 'Reinforced', desc: '+10% armor, +stagger resist' },
   },
@@ -72,7 +72,7 @@ export const MANUFACTURERS: Record<MakerId, Manufacturer> = {
     livery: {
       primary: 0x68714f, secondary: 0xb39d70, metal: 0xa2a493, dark: 0x1a1c16,
       emissive: 0xff7a14, emissive2: 0xffc24a, glass: 0x10130c,
-      paintRough: 0.66, paintMetal: 0.08, secRough: 0.7, secMetal: 0.06, rust: 0.04, glow: 3.0,
+      paintRough: 0.54, paintMetal: 0.1, secRough: 0.6, secMetal: 0.1, rust: 0.04, glow: 3.0,
     },
     setBonus: { label: 'Bulwark', desc: 'Block chip damage -30%' },
   },

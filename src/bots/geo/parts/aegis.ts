@@ -206,12 +206,26 @@ export function legs(part: PartDef<'legs'>): BuiltPart {
   t.cyl(rT * 0.8, rT * 0.8, 0.03, 20, 0.006, { p: [0, -thigh + 0.02, rT * 1.05], r: [Math.PI / 2, 0, 0], m: S });
   t.cyl(rT * 0.3, rT * 0.3, 0.03, 14, 0.004, { p: [0, -thigh + 0.02, rT * 1.1], r: [Math.PI / 2, 0, 0], m: E });
   label(t, Decal.N44, [rT * 1.24, -thigh * 0.4, 0], rT * 1.5, rT * 0.75, [1, 0, 0], 3, P, { roll: -Math.PI / 2 });
+  // cargo pouch with flap + buckle on the outer thigh, a webbing strap over the tassets, bolt rows
+  plate(t, [0.07, thigh * 0.22, rT * 1.3], 0.012, { p: [rT * 1.36, -thigh * 0.46, -rT * 0.2], m: S });
+  plate(t, [0.08, thigh * 0.09, rT * 1.4], 0.01, { p: [rT * 1.38, -thigh * 0.36, -rT * 0.2], m: P });
+  plate(t, [0.09, 0.04, 0.04], 0.008, { p: [rT * 1.4, -thigh * 0.36, -rT * 0.2], m: M, v: Var.A });
+  strap(t, [rT * 0.55, -0.1, rT * 1.5], [rT * 0.55, -thigh * 0.72, rT * 1.5], 0.04);
+  screws(t, [-rT * 1.1, -0.12, rT * 1.46], [rT * 1.1, -0.12, rT * 1.46], [0, 0, 1], 5, 0.008);
+  louvre(t, [-rT * 1.5, -thigh * 0.34, 0.0], rT * 0.9, thigh * 0.16, 3, { r: [0, -Math.PI / 2, 0] });
   const s = new Geo();
   s.sphere(0.075, { m: D, radial: 12, rings: 6 });
   s.cyl(rS * 0.95, rS * 0.8, shin * 0.86, 12, 0, { p: [0, -shin * 0.48, 0], m: D });
   shellFront(s, [[-rS * 1.3, -0.04], [rS * 1.3, -0.04], [rS * 1.0, -shin * 0.82], [0, -shin * 0.9], [-rS * 1.0, -shin * 0.82]], rS * 0.7, { p: [0, 0, rS * 0.9], m: P, bevel: 0.014 });
   shellFront(s, [[-rS * 0.7, -shin * 0.18], [rS * 0.7, -shin * 0.18], [rS * 0.55, -shin * 0.66], [0, -shin * 0.74], [-rS * 0.55, -shin * 0.66]], rS * 0.4, { p: [0, 0, rS * 1.05], m: S, bevel: 0.01 });
   s.box([0.012, shin * 0.5, 0.012], { p: [0, -shin * 0.45, rS * 1.28], m: E }, 0.1);
+  // greave ridge, cuff bands and side guards
+  shellFront(s, [[-rS * 0.12, -shin * 0.08], [rS * 0.12, -shin * 0.08], [rS * 0.08, -shin * 0.84], [-rS * 0.08, -shin * 0.84]], 0.04, { p: [0, 0, rS * 1.3], m: M, v: Var.A, bevel: 0.008 });
+  for (const y of [0.14, 0.7]) plate(s, [rS * 2.2, 0.05, rS * 2.1], 0.012, { p: [0, -shin * y, 0], m: S });
+  s.both((gg, sd) => {
+    plate(gg, [0.04, shin * 0.5, rS * 1.6], 0.01, { p: [sd * rS * 1.12, -shin * 0.45, 0], m: P });
+    gg.rivets([sd * rS * 1.16, -shin * 0.25, rS * 0.5], [sd * rS * 1.16, -shin * 0.65, rS * 0.5], [sd, 0, 0], 3, 0.008);
+  });
   plate(s, [rS * 2.1, 0.05, rS * 2.0], 0.012, { p: [0, -shin + 0.04, 0], m: S });
   s.sphere(0.058, { p: [0, -shin, 0], m: D, radial: 10, rings: 5 });
   const f = new Geo();

@@ -201,6 +201,15 @@ export function legs(part: PartDef<'legs'>): BuiltPart {
   shellSide(t, [[-rT * 0.8, -thigh * 0.1], [-rT * 1.8, -thigh * 0.35], [-rT * 0.9, -thigh * 0.7]], rT * 1.4, { m: P, bevel: 0.01 });
   t.box([0.012, thigh * 0.6, 0.012], { p: [rT * 1.2, -thigh * 0.45, rT * 0.3], m: E }, 0.1);
   ram(t, [rT * 0.9, -0.1, -rT * 0.9], [rT * 0.9, -thigh + 0.1, -rT * 0.95], 0.02);
+  // chevron armour stack on the front of the thigh: black wedge plates edged in steel, glow slits between, vents on the flank
+  for (let k = 0; k < 3; k++) {
+    const y = -thigh * (0.2 + k * 0.19), wd = rT * (1.3 - k * 0.1);
+    shellFront(t, [[-wd, y], [0, y - 0.06], [wd, y], [wd, y + 0.05], [0, y - 0.01], [-wd, y + 0.05]], 0.03, { p: [0, 0, rT * 1.36], m: S, bevel: 0.006 });
+    shellFront(t, [[-wd, y + 0.05], [0, y - 0.01], [wd, y + 0.05], [wd, y + 0.062], [0, y + 0.002], [-wd, y + 0.062]], 0.034, { p: [0, 0, rT * 1.36], m: M, v: Var.A, bevel: 0.003 });
+    t.box([wd * 1.3, 0.006, 0.008], { p: [0, y - 0.075, rT * 1.4], m: E }, 0.1);
+  }
+  louvre(t, [rT * 1.3, -thigh * 0.34, 0.0], rT * 1.0, thigh * 0.16, 3, { r: [0, Math.PI / 2, 0] });
+  screws(t, [-rT * 1.0, -0.14, rT * 1.4], [rT * 1.0, -0.14, rT * 1.4], [0, 0, 1], 5, 0.008);
   // knee: black cup + forward steel blade
   servo(t, [0, -thigh, 0], 0.075, 0.18, { axis: 'x', m: D, cap: M, ribs: 2 });
   bladeSide(t, [[rT * 0.8, -thigh + 0.05], [rT * 3.4, -thigh - 0.01], [rT * 0.8, -thigh - 0.09]], 0.026, [0, 0, 0], true);
@@ -211,6 +220,10 @@ export function legs(part: PartDef<'legs'>): BuiltPart {
   shellFront(s, [[-rS * 1.3, -0.04], [rS * 1.3, -0.04], [rS * 0.9, -shin * 0.84], [-rS * 0.9, -shin * 0.84]], rS * 0.7, { p: [0, 0, rS * 0.9], m: P, bevel: 0.012 });
   shellSide(s, [[-rS * 0.8, -shin * 0.1], [-rS * 2.2, -shin * 0.5], [-rS * 0.8, -shin * 0.6]], rS * 1.1, { m: P, bevel: 0.008 });
   s.box([0.01, shin * 0.7, 0.01], { p: [0, -shin * 0.45, rS * 1.27], m: E }, 0.1);
+  // shin: steel centre keel, stepped cuff plates and side blades
+  shellFront(s, [[-rS * 0.16, -shin * 0.1], [rS * 0.16, -shin * 0.1], [rS * 0.1, -shin * 0.8], [-rS * 0.1, -shin * 0.8]], 0.035, { p: [0, 0, rS * 1.33], m: M, v: Var.A, bevel: 0.008 });
+  for (let k = 0; k < 3; k++) plate(s, [rS * (2.2 - k * 0.15), 0.035, 0.03], 0.01, { p: [0, -shin * (0.2 + k * 0.2), rS * 1.3], m: k % 2 ? M : S, v: k % 2 ? Var.A : 0 });
+  s.both((gg, sd) => bladeSide(gg, [[-rS * 0.2, -shin * 0.15], [-rS * 1.5, -shin * 0.3], [-rS * 0.3, -shin * 0.52]], 0.016, [sd * rS * 1.0, 0, 0], false));
   plate(s, [rS * 2.0, 0.05, rS * 1.9], 0.012, { p: [0, -shin + 0.04, 0], m: M, v: Var.A });
   s.sphere(0.055, { p: [0, -shin, 0], m: D, radial: 10, rings: 5 });
   const f = new Geo();
