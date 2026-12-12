@@ -598,8 +598,6 @@ export class Fighter {
       this.tgtX = this.postX = this.x;
       this.tgtZ = this.postZ = this.z;
       this.svx = this.svz = 0;
-      this.cOff[0].set(0, 0, 0);
-      this.cOff[1].set(0, 0, 0);
       return;
     }
     // stiffer for light bots; a knocked-back or falling body follows the hit almost rigidly (the impulse itself is the event)
@@ -886,6 +884,8 @@ export class Fighter {
     this.runner.start(front ? MOVES.knockFront : MOVES.knockBack, 1);
     this.poise = this.poiseMax * 0.6;
     this.downT = 0;
+    this.downLifeT = 0.12;
+    this.stirT = 9;
     this.getUpAt = 3;
     this.knockdowns++;
     this.clinchWith = null;
@@ -926,6 +926,11 @@ export class Fighter {
   }
 
   private downLifeT = 0.4;
+  private stirKind = 0;
+  private stirSg = 1;
+  private stirAmp = 0;
+  private stirDur = 0;
+  private stirT = 9;
 
   /** sole width (m), for foot placement around the other bot */
   footW = 0.15;
@@ -972,6 +977,8 @@ export class Fighter {
     this.runner.prevT = this.runner.t;
     this.poise = this.poiseMax * 0.6;
     this.downT = 0;
+    this.downLifeT = 0.12;
+    this.stirT = 9;
     this.getUpAt = 3;
     this.knockdowns++;
     this.cmd = null;
@@ -1075,7 +1082,8 @@ export class Fighter {
     for (let it = 0; it < 2; it++) {
       let moved = false;
       for (let i = 0; i < 2; i++) {
-        if (!this.armPresent(i) || this.anim.limp[i]) continue;
+        // a hand gripping the partner in a grapple is pinned to its hold: the choreography owns it
+        if (!this.armPresent(i) || this.anim.limp[i] || this.anim.holdHand[i]) continue;
         if (!this.contactNeed(i, armShare, _cp)) continue;
         need[i].add(_cp);
         chest.getWorldQuaternion(_cq).invert();
@@ -1089,6 +1097,10 @@ export class Fighter {
     const dt = 1 / 60;
     for (let i = 0; i < 2; i++) {
       const off = this.cOff[i];
+      if (this.anim.holdHand[i]) {
+        off.set(0, 0, 0);
+        continue;
+      }
       const n = need[i];
       const nl = n.length();
       if (nl > 0.3) n.multiplyScalar(0.3 / nl);
@@ -1163,7 +1175,10 @@ export class Fighter {
     }
     // on the floor during the count the body is alive: heavy breathing, a leg that slides and draws up, an arm that paws at the canvas,
     // the head lifting to look for the referee, more often as the count runs (a bot that will be counted out stirs less)
-    if (this.state === 'down' && this.runner.holding && dt > 0) {
+    const dcm = this.runner.cm;
+    // alive from the moment the body has settled (after the rebound), not only once the lie segment has run out
+    const lyingStill = this.runner.holding || (!!dcm && dcm.segEnd.length > 4 && this.runner.t > dcm.segEnd[3] && this.runner.t < dcm.segEnd[4]);
+    if (this.state === 'down' && lyingStill && dt > 0) {
       const rs = a.react;
       this.downLifeT -= dt;
       rs.kick(RS.chP, Math.sin(this.t * (5.2 + 2 * this.massN)) * 0.35 * dt * 60 * 0.08);
@@ -1172,10 +1187,27 @@ export class Fighter {
         this.downLifeT = (0.5 + this.rng.next() * 0.9) / will;
         const r = this.rng.next();
         const sg = this.rng.sign();
-        if (r < 0.3) { rs.kick(RS.hdP, -2.2 * will); rs.kick(RS.chP, -1.0 * will); }
-        else if (r < 0.55) rs.kick(sg > 0 ? RS.a0Y : RS.a1Y, 2.4 * will);
-        else if (r < 0.8) { rs.kick(RS.pvX, sg * 0.5 * will); rs.kick(RS.chR, sg * 1.4 * will); }
-        else { rs.kick(RS.hdY, sg * 2.0); rs.kick(RS.hdR, -sg * 1.2); }
+        // a slow stir (0.6-1.1 s, eased in and out) held against the springs, not a twitch: the head lifts to look, the chest curls up,
+        // an arm reaches across, the body rolls half onto a shoulder
+        this.stirKind = r < 0.35 ? 0 : r < 0.6 ? 1 : r < 0.85 ? 2 : 3;
+        this.stirSg = sg;
+        this.stirAmp = will;
+        this.stirDur = 0.6 + this.rng.next() * 0.5;
+        this.stirT = 0;
+        this.downLifeT += this.stirDur;
+      }
+      if (this.stirT < this.stirDur) {
+        this.stirT += dt;
+        const e = Math.sin(Math.PI * clamp(this.stirT / this.stirDur, 0, 1));
+        const k = e * e * this.stirAmp * dt;
+        const sg = this.stirSg;
+        // dv = K * x * dt holds a spring of stiffness K displaced by x (K: head 130, chest 78, arm 150, pelvis 120)
+        switch (this.stirKind) {
+          case 0: rs.kick(RS.hdP, -130 * 0.5 * k); rs.kick(RS.chP, -78 * 0.28 * k); break;
+          case 1: rs.kick(sg > 0 ? RS.a0Y : RS.a1Y, 150 * 0.4 * k); rs.kick(sg > 0 ? RS.a0Z : RS.a1Z, 150 * 0.2 * k); rs.kick(RS.hdY, 130 * sg * 0.25 * k); break;
+          case 2: rs.kick(RS.chR, 78 * sg * 0.32 * k); rs.kick(RS.pvX, 120 * sg * 0.12 * k); rs.kick(RS.hdR, -130 * sg * 0.2 * k); break;
+          default: rs.kick(RS.hdY, 130 * sg * 0.45 * k); rs.kick(RS.hdP, -130 * 0.2 * k); break;
+        }
       }
     }
     this.updateAim();

@@ -1,5 +1,6 @@
 import { Vector3 } from 'three';
 import { angleDiff, clamp, hyp2 } from '../anim/curves';
+import { newSegHit, segSegDistSq } from './geometry';
 import { MOVES } from '../anim/library';
 import { _add as addMove } from '../anim/moveLib';
 import type { CueDef, MoveDef, SegDef } from '../anim/moves';
@@ -100,6 +101,10 @@ interface Active {
   D: 1 | -1;
   /** how far the victim is drawn toward the attacker (m) so that no hand is out of reach: grows while a hand cannot reach its anchor */
   pull: number;
+  /** body separation (world x/z, m) added to the victim's placement: grows while the two bodies (heads, torsos, legs) overlap, so a thrown
+   * bot lands beside the thrower's feet instead of inside its legs, and a lifted one clears the thrower's head */
+  sepX: number;
+  sepZ: number;
 }
 
 export interface GrappleStats {
@@ -159,6 +164,11 @@ function sampleRows(rows: number[][], t: number, out: number[], p0?: number[]): 
 }
 
 const _pl = [0, 0, 0];
+const _gseg = newSegHit();
+/** capsule radius that matches the visible shell (hurt capsules are drawn a little fat for hit detection) */
+const G_VIS = 0.8;
+const SEP_SLACK = 0.06;
+const BODY_PART: Record<string, boolean> = { head: true, chest: true, core: true, legL: true, legR: true };
 const _rt = [0, 0, 0];
 
 export class GrappleSystem {
@@ -222,7 +232,7 @@ export class GrappleSystem {
     const g: Active = {
       def, atk, vic, t: 0, x0: atk.x, z0: atk.z, yaw0, u,
       p0: [dist / u, lat, angleDiff(yaw0 + Math.PI, vic.yaw)],
-      evI: 0, D, pull: 0,
+      evI: 0, D, pull: 0, sepX: 0, sepZ: 0,
     };
     void f0x; void f0z; void l0x; void l0z;
     this.g = g;
@@ -293,6 +303,8 @@ export class GrappleSystem {
       vic.x += px * k;
       vic.z += pz * k;
     }
+    vic.x += g.sepX;
+    vic.z += g.sepZ;
     // events
     const ev = def.events;
     while (g.evI < ev.length && ev[g.evI].t <= t) {
@@ -515,9 +527,61 @@ export class GrappleSystem {
       const e = this.measure(g, f, p);
       if (f === g.atk && e > worst) worst = e;
     }
+    this.separate(g);
     // the attacker's hands could not reach (arm at full stretch): draw the victim in a little; let go slowly once there is slack
     if (worst > 0.03) g.pull = Math.min(g.pull + (worst - 0.02) * 0.5, this.pullMax);
     else if (worst < 0.012) g.pull = Math.max(0, g.pull - 0.003);
+  }
+
+  /**
+   * Bodies never pass through each other: the overlap of the two bots' heads, torsos and legs (visible shells; the arms hold and tangle by
+   * design) is measured after both are posed and the victim's placement is eased out along the horizontal contact normal. The correction
+   * engages within a few frames and lets go slowly, so it reads as the bodies pressing against each other, not as a snap.
+   */
+  private separate(g: Active): void {
+    const { atk, vic } = g;
+    let px = 0, pz = 0, worst = 0;
+    for (const h of vic.hurt) {
+      if (!h.alive || !BODY_PART[h.part]) continue;
+      for (const o of atk.hurt) {
+        if (!o.alive || !BODY_PART[o.part]) continue;
+        const reach = (h.r + o.r) * G_VIS;
+        const dsq = segSegDistSq(h.ax, h.ay, h.az, h.bx, h.by, h.bz, o.ax, o.ay, o.az, o.bx, o.by, o.bz, _gseg);
+        if (dsq >= reach * reach) continue;
+        const d = Math.sqrt(dsq);
+        // a few cm of shell overlap reads as bodies pressed together (and keeps the holds in reach); only a real pass-through is pushed out
+        const pen = reach - d - SEP_SLACK;
+        if (pen <= 0) continue;
+        let nx = h.ax + (h.bx - h.ax) * _gseg.s - (o.ax + (o.bx - o.ax) * _gseg.t);
+        let nz = h.az + (h.bz - h.az) * _gseg.s - (o.az + (o.bz - o.az) * _gseg.t);
+        let l = hyp2(nx, nz);
+        // stacked (one capsule straight above the other): push apart along the line between the two bots
+        if (l < 0.35 * d || l < 1e-4) {
+          nx = vic.x - atk.x;
+          nz = vic.z - atk.z;
+          l = hyp2(nx, nz) || 1;
+        }
+        px += (nx / l) * pen;
+        pz += (nz / l) * pen;
+        if (pen > worst) worst = pen;
+      }
+    }
+    const nl = hyp2(px, pz);
+    if (nl > 0.005) {
+      // the summed push overshoots when several capsule pairs share one overlap: move by the deepest one, in the summed direction
+      const step = Math.min(worst * 0.6, 0.045);
+      g.sepX += (px / nl) * step;
+      g.sepZ += (pz / nl) * step;
+      const sl = hyp2(g.sepX, g.sepZ);
+      if (sl > 0.4) {
+        g.sepX *= 0.4 / sl;
+        g.sepZ *= 0.4 / sl;
+      }
+    } else {
+      const k = 1 - Math.exp(-1.5 / 60);
+      g.sepX -= g.sepX * k;
+      g.sepZ -= g.sepZ * k;
+    }
   }
 
   /** wrist-to-anchor distance of the hands that are on a hold (stats for the tools); returns the worst one */
