@@ -104,8 +104,8 @@ addGrapple({
         // load: hips under the victim, knees bent
         [0.22, { ...HANG, pDrop: 0.42, sPitch: 0.15, pZ: 0.12, pYaw: 0, sYaw: 0, pRoll: 0.06 * k }],
         // throw: legs drive up, the back bows forward and down
-        [0.3, { ...HANG, pDrop: 0.16, sPitch: 1.0, cPitch: 0.3, pPitch: 0.35, pZ: 0.2, nPitch: 0.5 }],
-        [0.28, { ...HANG, pDrop: 0.3, sPitch: 1.05, cPitch: 0.3, pPitch: 0.4, pZ: 0.18, nPitch: 0.5 }],
+        [0.3, { ...HANG, pDrop: 0.22, sPitch: 0.82, cPitch: 0.26, pPitch: 0.26, pZ: 0.18, nPitch: 0.4 }],
+        [0.28, { ...HANG, pDrop: 0.34, sPitch: 0.86, cPitch: 0.26, pPitch: 0.3, pZ: 0.16, nPitch: 0.4 }],
         [0.4, { ...NOARMS, ax0: 0.3, ay0: 0.0, az0: 0.3, aex0: 0.5, aey0: -1, ax1: 0.3, ay1: 0.0, az1: 0.3, aex1: 0.5, aey1: -1, pDrop: 0.15, sPitch: 0.4, pPitch: 0.1, pZ: 0.05 }],
         [0.5, {}],
       ]),
@@ -155,7 +155,7 @@ addGrapple({
       [0.22, { ...TIE, pDrop: 0.12, sPitch: -0.3, cPitch: -0.36, pZ: -0.1, nPitch: -0.26 }],
       // slam: fold forward, drive the arms down
       [0.22, { ...TIE, pDrop: 0.3, sPitch: 0.78, cPitch: 0.3, pZ: 0.16, nPitch: 0.4 }],
-      [0.3, { ...TIE, pDrop: 0.36, sPitch: 0.85, cPitch: 0.3, pZ: 0.16, nPitch: 0.4 }],
+      [0.3, { ...TIE, pDrop: 0.4, sPitch: 0.72, cPitch: 0.26, pZ: 0.14, nPitch: 0.35 }],
       [0.5, { ...NOARMS, ax0: 0.3, ay0: 0.0, az0: 0.3, aex0: 0.5, aey0: -1, ax1: 0.3, ay1: 0.0, az1: 0.3, aex1: 0.5, aey1: -1, pDrop: 0.15, sPitch: 0.3 }],
       [0.4, {}],
     ]),
