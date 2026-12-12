@@ -4,7 +4,7 @@ import { CUPS, type Cup } from '../../meta/cups';
 import type { GlobeScene, CupVis } from '../../scenes/globe';
 import { button, stars } from '../kit';
 import { fmt, h, hex, stagger } from '../dom';
-import { iconEl } from '../icons';
+import { coinEl, iconEl } from '../icons';
 import { BaseScreen, type Params } from '../screen';
 import { haptics } from '../../core/haptics';
 import { pips } from './cup';
@@ -63,13 +63,8 @@ export class MapScreen extends BaseScreen {
       this.cardList.appendChild(card);
       this.cards.set(c.id, card);
     });
-    const done = CUPS.filter((c) => game.cup(c.id).completed).length;
-    const totalStars = CUPS.reduce((a, c) => a + game.cup(c.id).stars, 0);
-    const prog = h('div', { class: 'chip st d', 'data-i': 3 }, iconEl('trophy'), h('span', { class: 'num' }, `${done}/${CUPS.length}`), iconEl('star'), h('span', { class: 'num' }, String(totalStars)));
-    prog.style.color = 'var(--brand)';
-    (prog.querySelectorAll('.num') as NodeListOf<HTMLElement>).forEach((n) => (n.style.color = 'var(--tx)'));
     this.root.append(
-      this.topbar('WORLD TOUR', 'Select a cup', { extra: [prog] }),
+      this.topbar('WORLD TOUR'),
       layer,
       h('div', { class: 'map-body fill pass' }, this.cardList, h('div', { class: 'sp pass' }), this.detail),
       h('div', { class: 'map-hint st f', 'data-i': 9 }, 'Drag to spin the globe'),
@@ -78,7 +73,14 @@ export class MapScreen extends BaseScreen {
     stagger(this.root);
     this.globe.focusCup(this.sel.id);
     this.updatePins();
-    requestAnimationFrame(() => this.cards.get(this.sel.id)?.scrollIntoView({ block: 'nearest' }));
+    const more = (): void => {
+      this.cardList.classList.toggle('more', this.cardList.scrollHeight - this.cardList.scrollTop - this.cardList.clientHeight > 6);
+    };
+    this.cardList.addEventListener('scroll', more, { passive: true });
+    requestAnimationFrame(() => {
+      this.cards.get(this.sel.id)?.scrollIntoView({ block: 'nearest' });
+      more();
+    });
   }
 
   private select(c: Cup, scroll = false): void {
@@ -110,15 +112,14 @@ export class MapScreen extends BaseScreen {
     this.detail.style.setProperty('--ac', hex(c.accent));
     this.cards.forEach((el, id) => el.classList.toggle('sel', id === c.id));
     this.detail.replaceChildren(
-      h('div', { class: 'kicker b' }, `Cup ${String(c.index + 1).padStart(2, '0')} · ${c.city}, ${c.country}`),
+      h('div', { class: 'kicker b' }, `${c.city}, ${c.country}`),
       h('div', { class: 'md-name disp' }, c.name),
       h('div', { class: 'md-blurb' }, c.blurb),
       h('div', { class: 'md-stats' },
-        h('div', null, h('span', { class: 'kicker' }, 'Fights'), h('b', { class: 'num' }, pr.completed ? `${c.fights.length}/${c.fights.length}` : `${pr.fight}/${c.fights.length}`)),
-        h('div', null, h('span', { class: 'kicker' }, 'Threat'), pips(maxD)),
-        h('div', null, h('span', { class: 'kicker' }, 'Payout'), h('b', { class: 'num' }, `${fmt(c.base)}+`)),
-        h('div', null, h('span', { class: 'kicker' }, 'Rating'), stars(pr.stars))),
-      h('div', { class: 'md-prize', style: `--ac:${hex(pm.accent)}` }, h('span', { class: 'kicker' }, 'Champion prize'), h('b', { class: 'ellip' }, prize.name), h('span', { class: 'tag ac' }, pm.name)),
+        h('span', null, h('b', { class: 'num' }, pr.completed ? c.fights.length : pr.fight), `/${c.fights.length} fights`),
+        pips(maxD),
+        h('span', { class: 'row', style: 'gap:4px' }, h('b', { class: 'num' }, `${fmt(c.base)}+`), coinEl())),
+      h('div', { class: 'md-prize', style: `--ac:${hex(pm.accent)}` }, 'Prize', h('b', { class: 'ellip' }, prize.name)),
       act,
     );
   }

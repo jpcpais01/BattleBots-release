@@ -5,6 +5,8 @@ import type { BotBuild, MakerId, PartDef, Slot } from '../bots/data/types';
 import { SLOTS } from '../bots/data/types';
 import type { MatchResult } from '../combat/match';
 import { CUPS, CUP_BY_ID, type Cup, type Opponent } from './cups';
+import { TEST_UNLOCK_ALL } from './flags';
+import { QUICK_CUP_ID } from './quick';
 import { LocalStorageStore, SaveManager, freshSave, type CupProgress, type SaveData } from './save';
 
 export interface RewardLine {
@@ -28,6 +30,8 @@ export interface Settlement {
   /** next fight index in the cup after this result (0 again after a loss) */
   nextFight: number;
   detaches: number;
+  /** a Quick Battle: small flat reward, no cup progress */
+  quick?: boolean;
 }
 
 const SET_DISCOUNT = 0.9;
@@ -42,6 +46,20 @@ export class Game {
   async init(): Promise<void> {
     await this.save.load();
     this.ensureCups();
+    this.applyTestUnlock();
+  }
+
+  /** TEST_UNLOCK_ALL (src/meta/flags.ts): own every part and open every cup, on fresh and existing saves alike */
+  private applyTestUnlock(): void {
+    if (!TEST_UNLOCK_ALL) return;
+    let changed = false;
+    const have = new Set(this.d.owned);
+    for (const p of PARTS) if (!have.has(p.id)) (this.d.owned.push(p.id), (changed = true));
+    for (const c of CUPS) {
+      const pr = this.d.cups[c.id];
+      if (!pr.unlocked) (pr.unlocked = true), (changed = true);
+    }
+    if (changed) this.save.commit();
   }
 
   get d(): SaveData {
@@ -59,6 +77,7 @@ export class Game {
   private ensureCups(): void {
     for (const c of CUPS) this.d.cups[c.id] ??= { unlocked: c.index === 0, completed: false, fight: 0, stars: 0 };
     this.d.cups[CUPS[0].id].unlocked = true;
+    this.applyTestUnlock();
   }
 
   // ---- parts ---------------------------------------------------------------------------------------
@@ -160,6 +179,7 @@ export class Game {
 
   /** apply a finished match; `quit` (left from the pause menu) changes nothing */
   settle(cup: Cup, fightIndex: number, r: MatchResult & { quit?: boolean }): Settlement {
+    if (cup.id === QUICK_CUP_ID) return this.settleQuick(cup, r);
     const prog = this.cup(cup.id);
     const opp = cup.fights[fightIndex];
     const base = Math.round(cup.base * (1 + 0.12 * fightIndex));
@@ -224,6 +244,30 @@ export class Game {
     return s;
   }
 
+  /** Quick Battle: a small flat payout (winner gets the full base, the loser a third), stats count, no cup progress or parts */
+  private settleQuick(cup: Cup, r: MatchResult & { quit?: boolean }): Settlement {
+    const s: Settlement = {
+      won: r.winner === 'player' && !r.quit, quit: !!r.quit, cupId: cup.id, fightIndex: 0, lines: [], total: 0, parts: [], prizePart: null,
+      cupCompleted: false, unlockedCup: null, stars: 0, nextFight: 0, detaches: r.detachedByPlayer, quick: true,
+    };
+    if (s.quit) return s;
+    const st = this.d.stats;
+    st.fights++;
+    if (s.won) {
+      st.wins++;
+      st.detaches += r.detachedByPlayer;
+      s.lines.push({ label: 'VICTORY', amount: cup.base });
+      if (r.method !== 'DECISION') s.lines.push({ label: 'KNOCKOUT BONUS', amount: Math.round(cup.base * 0.15) });
+    } else {
+      st.losses++;
+      s.lines.push({ label: 'FOR TRYING', amount: Math.round(cup.base * 0.3) });
+    }
+    s.total = s.lines.reduce((a, l) => a + l.amount, 0);
+    this.addCredits(s.total);
+    this.save.commit();
+    return s;
+  }
+
   private rollSalvage(opp: Opponent): PartDef | null {
     if (!opp.boss && Math.random() > 0.35) return null;
     const cands = SLOTS.map((sl) => getPart(opp.build[sl])).filter((p) => p.maker !== 'scrapyard' && !this.owns(p.id));
@@ -238,6 +282,7 @@ export class Game {
   async reset(): Promise<void> {
     await this.save.reset();
     this.ensureCups();
+    this.applyTestUnlock();
     this.save.commit();
   }
 

@@ -1,15 +1,15 @@
 import { MANUFACTURERS } from '../../bots/data/manufacturers';
 import { deriveStats, type DerivedStats } from '../../bots/data/stats';
-import { CUP_BY_ID, CUPS } from '../../meta/cups';
+import { CUP_BY_ID, CUPS, type Cup } from '../../meta/cups';
 import { isStyleId, STYLE_IDS, STYLES, type StyleId } from '../../combat/styles';
 import type { GarageScene } from '../../scenes/garage';
-import { button, dominantMaker, makerTag } from '../kit';
+import { button, dominantMaker } from '../kit';
 import { fmt, h, hex, stagger } from '../dom';
 import { iconEl, type IconName } from '../icons';
 import { BaseScreen, type Params } from '../screen';
 import { pips } from './cup';
 import { haptics } from '../../core/haptics';
-import { cachedPortrait, portraitEl } from '../portraits';
+import { cachedPortrait, ensurePortraits, portraitEl } from '../portraits';
 
 const ROWS: Array<{ label: string; get: (s: DerivedStats) => number; fmt: (v: number) => string }> = [
   { label: 'Health', get: (s) => s.totalHP, fmt: (v) => fmt(v) },
@@ -18,7 +18,7 @@ const ROWS: Array<{ label: string; get: (s: DerivedStats) => number; fmt: (v: nu
   { label: 'Armor', get: (s) => s.armor * 100, fmt: (v) => `${v.toFixed(0)}%` },
 ];
 
-const STYLE_SHORT: Record<string, string> = { 'COUNTER-PUNCHER': 'COUNTER', 'LIMB HUNTER': 'LIMBS', 'OUT-BOXER': 'OUTBOX', AGGRESSOR: 'AGGRO' };
+const STYLE_SHORT: Record<string, string> = { BALANCED: 'BALANCE', 'COUNTER-PUNCHER': 'COUNTER', 'LIMB HUNTER': 'LIMBS', 'OUT-BOXER': 'OUTBOX', AGGRESSOR: 'AGGRO' };
 
 export class VsScreen extends BaseScreen {
   readonly id = 'vs' as const;
@@ -26,13 +26,16 @@ export class VsScreen extends BaseScreen {
   async setup(p: Params): Promise<void> {
     const app = this.app;
     const game = app.game;
-    const cup = CUP_BY_ID[p.cupId as string] ?? CUPS[0];
+    // a Quick Battle ('new' = fresh random opponent, 'again' = rematch) runs in a synthetic one-fight cup
+    const quick = !!p.quick;
+    const cup = quick ? app.prepareQuick(p.quick === 'again') : CUP_BY_ID[p.cupId as string] ?? CUPS[0];
     const idx = Math.min(Number(p.fight ?? 0), cup.fights.length - 1);
     const opp = cup.fights[idx];
     app.session = { cupId: cup.id, fight: idx };
     this.accent = cup.accent;
     const g = (await app.stage.use('garage')) as GarageScene;
     g.reset();
+    ensurePortraits(g, [opp.build]);
     g.setBuild({ ...game.build });
     g.setVersus({ ...opp.build });
     g.viewShiftTarget = g.viewShift = 0;
@@ -50,15 +53,14 @@ export class VsScreen extends BaseScreen {
     const mMe = MANUFACTURERS[dominantMaker(game.build)];
     const mThem = MANUFACTURERS[dominantMaker(opp.build)];
 
-    const plate = (side: 'l' | 'r', name: string, maker: ReturnType<typeof dominantMaker>, extra: HTMLElement | null, tagline: string, build?: typeof opp.build): HTMLElement => {
+    const plate = (side: 'l' | 'r', name: string, maker: ReturnType<typeof dominantMaker>, extra: HTMLElement | null, build?: typeof opp.build): HTMLElement => {
       const m = MANUFACTURERS[maker];
       const port = build && cachedPortrait(build) ? portraitEl(build, name, true) : null;
       return h('div', { class: `panel vs-plate ${side} st ${side}`, style: `--ac:${hex(m.accent)}`, 'data-i': side === 'l' ? 1 : 2 },
         port,
         h('div', { class: 'vp-main' },
-          h('div', { class: 'vp-top' }, makerTag(maker), extra),
           h('div', { class: 'vp-name disp ellip' }, name),
-          h('div', { class: 'vp-tag' }, tagline)));
+          h('div', { class: 'vp-sub' }, extra ?? h('span', null, m.name))));
     };
     const statCard = (side: 'l' | 'r', s: DerivedStats, other: DerivedStats, accent: number): HTMLElement => {
       const rows = ROWS.map((r) => {
@@ -74,7 +76,7 @@ export class VsScreen extends BaseScreen {
     let style: StyleId = isStyleId(game.d.playerStyle) ? game.d.playerStyle : 'balanced';
     const blurb = h('div', { class: 'vs-blurb' });
     const oppStyle = STYLES[opp.styleId];
-    const setBlurb = (): void => blurb.replaceChildren(h('b', null, STYLES[style].name), ' ', STYLES[style].blurb, h('span', { class: 'vs-opp' }, `${opp.name} fights as ${oppStyle.name.toLowerCase()}`));
+    const setBlurb = (): void => blurb.replaceChildren(h('b', null, STYLES[style].name), ' ', STYLES[style].blurb);
     const chips = STYLE_IDS.map((id) => {
       const nm = STYLES[id].name;
       const b = h('button', { class: `schip pressable${id === style ? ' on' : ''}`, type: 'button', 'aria-label': nm, data: { snd: 'tab' } }, iconEl(id as IconName), h('span', null, STYLE_SHORT[nm] ?? nm));
@@ -89,15 +91,15 @@ export class VsScreen extends BaseScreen {
     });
     setBlurb();
     const ctl = h('div', { class: 'vs-ctl' },
-      h('div', { class: 'vs-style st', 'data-i': 6 }, h('span', { class: 'kicker' }, 'Fighting style'), h('div', { class: 'schips' }, ...chips), blurb),
-      button('FIGHT', { primary: true, lg: true, icon: 'play', snd: 'start', cls: 'st z pulse wide', onClick: () => this.fight(cup.id, idx) }));
+      h('div', { class: 'vs-style st', 'data-i': 6 }, h('div', { class: 'schips' }, ...chips), blurb),
+      button('FIGHT', { primary: true, lg: true, icon: 'play', snd: 'start', cls: 'st z wide', onClick: () => this.fight(cup, idx) }));
 
     this.root.append(
       h('div', { class: 'vs-top pass' },
         button('Back', { iconOnly: true, icon: 'back', snd: 'back', cls: 'back st l', onClick: () => app.back() }),
-        plate('l', game.d.playerName, dominantMaker(game.build), h('span', { class: 'tx3 vp-you' }, 'Your bot'), mMe.tagline),
-        h('div', { class: 'vs-cup st d', 'data-i': 0 }, h('small', null, cup.city), h('b', null, cup.name), h('span', { class: 'fn' }, `Fight ${idx + 1} of ${cup.fights.length}`)),
-        plate('r', opp.name, dominantMaker(opp.build), pips(opp.difficulty), `“${opp.quirk}”`, opp.build)),
+        plate('l', game.d.playerName, dominantMaker(game.build), null),
+        h('div', { class: 'vs-cup st d', 'data-i': 0 }, h('b', null, cup.name), h('span', { class: 'fn' }, quick ? 'Exhibition' : `Fight ${idx + 1} of ${cup.fights.length}`)),
+        plate('r', opp.name, dominantMaker(opp.build), h('span', { class: 'row', style: 'gap:6px' }, pips(opp.difficulty), h('span', null, STYLE_SHORT[oppStyle.name.toUpperCase()] ?? oppStyle.name)), opp.build)),
       h('div', { class: 'vs-mid pass' }, h('div', { class: 'vs-big st z', 'data-i': 3 }, 'VS')),
       h('div', { class: 'vs-bot pass' }, statCard('l', me, them, mMe.accent), ctl, statCard('r', them, me, mThem.accent)),
     );
@@ -105,8 +107,8 @@ export class VsScreen extends BaseScreen {
     void haptics;
   }
 
-  private fight(cupId: string, idx: number): void {
+  private fight(cup: Cup, idx: number): void {
     haptics.play('heavy');
-    void this.app.runFight(CUP_BY_ID[cupId], idx);
+    void this.app.runFight(cup, idx);
   }
 }

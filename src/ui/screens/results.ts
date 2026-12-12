@@ -48,7 +48,7 @@ export class ResultsScreen extends BaseScreen {
     const next = cup.fights[s.nextFight];
     const cupDone = s.cupCompleted;
     const title = s.won ? (cupDone ? 'CUP CHAMPION' : 'VICTORY') : 'DEFEAT';
-    const sub = s.won ? `${METHOD[match.method] ?? match.method} · ${mmss(match.time)}` : 'Cup attempt lost · retrying is free';
+    const sub = s.won ? `${METHOD[match.method] ?? match.method} · ${mmss(match.time)}` : s.quick ? `${METHOD[match.method] ?? match.method} · ${mmss(match.time)}` : 'Cup attempt lost · retrying is free';
 
     // rewards
     const rows = h('div', { class: 'rw-lines' });
@@ -62,7 +62,6 @@ export class ResultsScreen extends BaseScreen {
     this.chip = creditsChip(game.credits - s.total);
     this.chip.el.classList.add('st', 'r');
     const rewards = h('div', { class: 'panel rw-panel st l', 'data-i': 3 },
-      h('div', { class: 'sec-h' }, h('b', null, 'REWARDS')),
       rows,
       h('div', { class: 'rw-total' }, h('span', { class: 'kicker' }, 'Total'), h('div', { class: 'row', style: 'gap:.4em' }, coinEl(), this.totalEl)));
 
@@ -77,19 +76,19 @@ export class ResultsScreen extends BaseScreen {
         h('div', { class: 'row', style: 'gap:calc(var(--u)*2.5)' }, h('span', { class: 'wp-ic' }, iconEl(SLOT_ICON[p.slot])), h('div', { class: 'col', style: 'gap:2px;min-width:0' }, h('b', { class: 'wp-name' }, p.name), h('div', { class: 'row', style: 'gap:calc(var(--u)*1.5)' }, stars(p.tier), h('span', { class: 'kicker' }, p.slot)))),
         h('i', { class: 'shine' })));
     }
-    if (!partList.length && s.won) side.appendChild(h('div', { class: 'panel flat won-part empty st r', 'data-i': 5 }, h('span', { class: 'kicker' }, 'No part drop'), h('span', { class: 'tx3', style: 'font-size:var(--t-s)' }, 'Bosses always drop one')));
     const segs = h('div', { class: 'cp-segs' });
     cup.fights.forEach((_, i) => segs.appendChild(h('i', { class: i < (cupDone ? cup.fights.length : s.nextFight) ? 'on' : i === s.fightIndex && !s.won ? 'bad' : '' })));
-    side.appendChild(h('div', { class: 'panel flat cup-prog st r', 'data-i': 7 },
+    if (!s.quick) side.appendChild(h('div', { class: 'panel flat cup-prog st r', 'data-i': 7 },
       h('div', { class: 'row' }, h('span', { class: 'kicker ellip' }, cup.name), h('div', { class: 'sp' }), cupDone ? stars(s.stars) : h('b', { class: 'num', style: 'font-size:var(--t-m)' }, `${s.won ? s.nextFight : 0}/${cup.fights.length}`)), segs,
       s.unlockedCup ? h('div', { class: 'unlock' }, iconEl('unlock'), h('span', null, h('b', null, 'Unlocked'), ` ${s.unlockedCup.name}`)) : null));
 
     // actions
     const acts = h('div', { class: 'row rw-acts' });
-    if (s.won && !cupDone && next) acts.append(button('NEXT FIGHT', { primary: true, lg: true, icon: 'play', snd: 'confirm', cls: 'st z', onClick: () => void app.go('vs', { cupId: cup.id, fight: s.nextFight }) }));
+    if (s.quick) acts.append(button('REMATCH', { primary: true, lg: true, icon: 'reset', snd: 'confirm', cls: 'st z', onClick: () => void app.go('vs', { quick: 'again' }) }), button('NEW OPPONENT', { icon: 'dice', cls: 'st', onClick: () => void app.go('vs', { quick: 'new' }) }), button('Home', { ghost: true, snd: 'back', cls: 'st', onClick: () => void app.go('home') }));
+    else if (s.won && !cupDone && next) acts.append(button('NEXT FIGHT', { primary: true, lg: true, icon: 'play', snd: 'confirm', cls: 'st z', onClick: () => void app.go('vs', { cupId: cup.id, fight: s.nextFight }) }));
     else if (!s.won) acts.append(button('TRY AGAIN', { primary: true, lg: true, icon: 'reset', snd: 'confirm', cls: 'st z', onClick: () => void app.go('vs', { cupId: cup.id, fight: 0 }) }));
     else acts.append(button('WORLD TOUR', { primary: true, lg: true, icon: 'globe', snd: 'confirm', cls: 'st z', onClick: () => void app.go('map', { cupId: s.unlockedCup?.id ?? cup.id }) }));
-    acts.append(button('Garage', { icon: 'nut', cls: 'st', onClick: () => void app.go('garage') }), button('Home', { ghost: true, snd: 'back', cls: 'st', onClick: () => void app.go('home') }));
+    if (!s.quick) acts.append(button('Garage', { icon: 'nut', cls: 'st', onClick: () => void app.go('garage') }), button('Home', { ghost: true, snd: 'back', cls: 'st', onClick: () => void app.go('home') }));
 
     this.root.append(
       h('div', { class: 'top pass', style: 'justify-content:flex-end' }, this.chip.el),
@@ -97,7 +96,7 @@ export class ResultsScreen extends BaseScreen {
         h('div', { class: 'sp pass' }),
         h('div', { class: 'rs-right' },
           h('div', { class: 'rs-title st z', 'data-i': 0 }, h('b', null, title), h('span', null, sub)),
-          h('div', { class: 'rs-mid' }, rewards, side),
+          h('div', { class: 'rs-mid' }, rewards, side.childElementCount ? side : null),
           acts)),
     );
     stagger(this.root);

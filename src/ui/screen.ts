@@ -36,10 +36,10 @@ export abstract class BaseScreen {
   }
 
   /** standard header: back button, kicker + title, spacer, extra controls, credits chip */
-  protected topbar(title: string, kicker: string, o: { back?: boolean; credits?: boolean; extra?: Array<HTMLElement | null> } = {}): HTMLElement {
+  protected topbar(title: string, _kicker = '', o: { back?: boolean; credits?: boolean; extra?: Array<HTMLElement | null> } = {}): HTMLElement {
     const kids: Array<HTMLElement | null> = [];
     if (o.back !== false) kids.push(button('Back', { iconOnly: true, icon: 'back', snd: 'back', cls: 'back st l', onClick: () => this.app.back() }));
-    kids.push(h('div', { class: 'ttl st d' }, h('span', { class: 'kicker' }, kicker), h('h1', null, title)));
+    kids.push(h('div', { class: 'ttl st d' }, h('h1', null, title)));
     kids.push(h('div', { class: 'sp' }));
     if (o.extra) kids.push(...o.extra);
     if (o.credits !== false) {
