@@ -339,6 +339,8 @@ export interface BcTelemetry {
   noPlace: number;
   /** why the frames counted in `blocked` were blocked: wall, barrier, post, bot */
   why: Record<string, number>;
+  /** why forced cuts happened: head (a head fully hidden), over (a lens too wide for this camera), blocked, blind (no placement), pin */
+  cutWhy: Record<string, number>;
   /** cost of `compute` (ms): total, worst frame */
   ms: number;
   msMax: number;
@@ -383,6 +385,7 @@ export class Broadcast {
   private wide = false;
   /** the punch-in: which fighters it frames (1 = a, 2 = b) */
   private impactMask = 3;
+  private impactFresh = false;
   private lastImpactT = -99;
   private time = 0;
   private impactAt = new Vector3();
@@ -405,7 +408,7 @@ export class Broadcast {
   private overT = 0;
   readonly tele: BcTelemetry = {
     cuts: 0, impacts: 0, lineCrosses: 0, lengths: [], lenMin: 99, lenSum: 0, lenN: 0, shortCuts: 0, history: [], closeCuts: 0,
-    frames: 0, blocked: 0, fixes: 0, noPlace: 0, why: { wall: 0, barrier: 0, post: 0, bot: 0 }, ms: 0, msMax: 0,
+    frames: 0, blocked: 0, fixes: 0, noPlace: 0, why: { wall: 0, barrier: 0, post: 0, bot: 0 }, ms: 0, msMax: 0, cutWhy: {},
   };
   private why = '';
   // smoothed camera
@@ -475,6 +478,7 @@ export class Broadcast {
     this.lastImpactT = this.time;
     this.impactLeft = detach || knockdown ? 1.5 : 1.15;
     this.impactAge = 0;
+    this.impactFresh = true;
     this.tele.impacts++;
   }
 
@@ -551,7 +555,7 @@ export class Broadcast {
     if (d === 'feel') Object.assign(w, { master: 3, side: 1.7, corner: 1.1, high: 0.8, close: 0.7, low: 0.5 });
     else if (d === 'exchange') Object.assign(w, { side: 2.2, close: 2.0, low: 1.3, corner: 1.3, high: 0.9, master: 1.2 });
     else if (d === 'finish' || d === 'pressure') Object.assign(w, { close: 2.3, side: 2.0, low: 1.3, corner: 1.4, high: 0.7, master: 0.6 });
-    else if (d === 'clinch') Object.assign(w, { side: 2.0, corner: 1.4, high: 1.2, master: 1.2, close: 0.8 });
+    else if (d === 'clinch') Object.assign(w, { side: 2.0, corner: 1.4, high: 1.2, master: 1.2, close: 0.2 });
     else if (d === 'recover') Object.assign(w, { master: 2.5, high: 0.9, side: 1 });
     else Object.assign(w, { master: 2.4, side: 1.4, corner: 1.1, high: 0.7, close: 0.5, low: 0.4 });
     for (let i = 0; i < this.prevShots.length; i++) {
@@ -760,12 +764,19 @@ export class Broadcast {
       const k = clamp(this.impactAge / 0.2, 0, 1);
       const ia = hyp2(this.impactAt.x - a.x, this.impactAt.z - a.z);
       const ib = hyp2(this.impactAt.x - b.x, this.impactAt.z - b.z);
-      this.impactMask = sepAB < 2.8 ? 3 : ia <= ib ? 1 : 2;
       FIT_MODE = 2;
-      FIT_MASK = this.impactMask;
       IMP[0] = this.impactAt.x;
       IMP[1] = clamp(this.impactAt.y, 0.3, 2.6);
       IMP[2] = this.impactAt.z;
+      // frame the pair (attacker and victim) while that is still a punch-in; a pair that drifts too far apart is cut down to the
+      // victim (hysteresis: it does not flip back and forth). Checked every frame: the fighters leap apart after a heavy blow
+      FIT_MASK = 3;
+      const both = this.fitFov(this.pos, this.desL, a, b, this.aspect);
+      if (this.impactFresh) {
+        this.impactFresh = false;
+        this.impactMask = both <= 33 ? 3 : ia <= ib ? 1 : 2;
+      } else if (this.impactMask === 3 && both > 38) this.impactMask = ia <= ib ? 1 : 2;
+      FIT_MASK = this.impactMask;
       const vx = this.impactMask === 3 ? this.mx : this.impactMask === 1 ? a.x : b.x;
       const vz = this.impactMask === 3 ? this.mz : this.impactMask === 1 ? a.z : b.z;
       this.desL.x += (vx + (this.impactAt.x - vx) * 0.45 - this.desL.x) * k;
@@ -773,12 +784,12 @@ export class Broadcast {
     }
 
     // ---- smoothing: critically damped springs; a cut snaps
-    const snap = this.cutPending || dt > 0.5 || (this.noPlaceT === 0 && this.headHidT > 0.1);
+    const snap = this.cutPending || dt > 0.5 || (this.noPlaceT === 0 && this.headHidT > 0.07);
     if (snap) {
       this.pos.copy(this.cmdP);
       this.posV.set(0, 0, 0);
       this.lookV.set(0, 0, 0);
-      if (this.headHidT > 0.1) {
+      if (this.headHidT > 0.07) {
         this.headHidT = 0;
         this.blockedT = 0;
         this.tele.fixes++;
@@ -805,6 +816,13 @@ export class Broadcast {
     // hard guarantee on the picture that is actually on air
     const need = this.fitFov(this.pos, this.look, a, b, this.aspect);
     if (need > fov) fov = Math.min(impacting ? 44 : 64, need);
+    if (impacting && this.headOverHud(this.pos, this.look, fov)) {
+      // a head would stand in the scorebug band (the pair is leaving the punch-in frame): widen to the pair and end the punch-in
+      FIT_MASK = 3;
+      fov = Math.min(64, Math.max(fov, this.fitFov(this.pos, this.look, a, b, this.aspect)));
+      this.impactLeft = Math.min(this.impactLeft, 0.05);
+      this.fovS = Math.max(this.fovS, fov);
+    }
     if (!impacting && need > 60 && this.mode === 'live' && !this.replay.on) this.overT += dt;
     else this.overT = 0;
 
@@ -827,6 +845,22 @@ export class Broadcast {
     } else this.blockedT = 0;
     if (this.headHidden(this.pos)) this.headHidT += dt;
     else this.headHidT = 0;
+  }
+
+  /** would a visible fighter's head (crown) project above the HUD-safe window at this lens? */
+  private headOverHud(P: Vector3, L: Vector3, fov: number): boolean {
+    this.setBasis(P, L, this.aspect);
+    const tanH = Math.tan((fov * Math.PI) / 360);
+    for (let i = 0; i < 2; i++) {
+      const f = i === 0 ? this.fa : this.fb;
+      const dx = f.hx - FIT[0], dy = f.hy + 0.28 - FIT[1], dz = f.hz - FIT[2];
+      const zz = dx * FIT[3] + dy * FIT[4] + dz * FIT[5];
+      if (zz < 0.3) continue;
+      const nx = ((dx * FIT[6] + dy * FIT[7] + dz * FIT[8]) / zz) / (tanH * this.aspect);
+      const ny = ((dx * FIT[9] + dy * FIT[10] + dz * FIT[11]) / zz) / tanH;
+      if (Math.abs(nx) <= 1 && ny > WIN_TOP + 0.02) return true;
+    }
+    return false;
   }
 
   /** is a head of one of the fighters completely hidden from the lens (the centre and both +-0.2 m sight lines blocked)? */
@@ -944,7 +978,7 @@ export class Broadcast {
       const want = (alias[this.pin] ?? this.pin) as Kind;
       if (!SHOTS[want]) return;
       if (this.kind === want) {
-        if (this.headHidT > 0.1 || this.overT > 0.2 || this.blockedT > 0.7 || this.noPlaceT > 0.1) {
+        if (this.headHidT > 0.07 || this.overT > 0.2 || this.blockedT > 0.7 || this.noPlaceT > 0.1) {
           const k = this.pick(ctx, false, false);
           if (k) {
             this.tele.fixes++;
@@ -957,9 +991,11 @@ export class Broadcast {
     }
     // a bot has stepped into the sight line of the camera on air: cut to another clear shot (a cut reads as TV, a slide does not)
     // (a head completely hidden cuts at once; a partly blocked view, as in a clinch where the bodies overlap, is given time to clear)
-    if ((this.headHidT > 0.1 || this.overT > 0.2 || (this.blockedT > 0.7 && this.shotT > 1.5)) && this.noPlaceT === 0) {
+    if ((this.headHidT > 0.07 || this.overT > 0.2 || (this.blockedT > 0.7 && this.shotT > 1.5)) && this.noPlaceT === 0) {
       const k = this.pick(ctx, true, false, true);
       if (k) {
+        const why = this.headHidT > 0.07 ? 'head' : this.overT > 0.2 ? 'over' : 'blocked';
+        this.tele.cutWhy[why] = (this.tele.cutWhy[why] ?? 0) + 1;
         this.tele.fixes++;
         this.enter(k, true);
         return;
@@ -970,8 +1006,10 @@ export class Broadcast {
     const blind = this.noPlaceT > 0.25;
     if (blind) {
       const k = this.pick(ctx, true, false, true);
-      if (k) this.enter(k, true);
-      else if (this.noPlaceT > 0.5) this.flipRescue(ctx);
+      if (k) {
+        this.tele.cutWhy.blind = (this.tele.cutWhy.blind ?? 0) + 1;
+        this.enter(k, true);
+      } else if (this.noPlaceT > 0.5) this.flipRescue(ctx);
     } else if (this.shotT >= minLen || (phaseWant && this.shotT >= 1.5 && phaseWant !== this.kind)) {
       const next = phaseWant && phaseWant !== this.kind ? phaseWant : (this.pick(ctx) ?? null);
       // nothing that reads as a different camera is available: stay on this one a little longer rather than jump-cut
