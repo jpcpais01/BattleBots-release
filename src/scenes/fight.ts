@@ -9,7 +9,7 @@ import { ReplaySystem, type ReplayClip, type ReplayDetach } from '../combat/repl
 import { FightDirector, type DirectorEvent } from '../combat/director';
 import { isStyleId, MAKER_STYLE, type StyleId } from '../combat/styles';
 import { Fighter } from '../combat/fighter';
-import type { MatchOptions, MatchResult } from '../combat/match';
+import type { FighterStats, MatchOptions, MatchResult } from '../combat/match';
 import { muteSfx, sfx } from '../combat/sfxEvents';
 import { TUNE, DIFFICULTY } from '../combat/tuning';
 import type { HitEvent, LossMethod, PartKey } from '../combat/types';
@@ -34,6 +34,8 @@ import type { GameScene, SceneContext } from './types';
 import { VictoryStage } from './victory';
 
 const _koV = new Vector3();
+const fighterStats = (f: Fighter): FighterStats => ({ thrown: f.thrown, landed: f.landed, blocked: f.blocked, evaded: f.evaded, parried: f.parried, specialUses: f.specialUses, specialHits: f.specialHits, knockdowns: f.knockdowns, maxCombo: f.maxCombo });
+
 export type Phase = 'intro' | 'countdown' | 'fight' | 'roundEnd' | 'break' | 'ko' | 'victory' | 'stretcher' | 'done';
 
 export interface FightInit {
@@ -799,6 +801,7 @@ export class FightScene implements GameScene {
       detachedByPlayer: this.detachedByPlayer,
       damageDealt: Math.round(p.damageDealt),
       damageTaken: Math.round(e.damageDealt),
+      stats: { player: fighterStats(p), enemy: fighterStats(e) },
     };
     this.onFinish?.(this.result);
   }
