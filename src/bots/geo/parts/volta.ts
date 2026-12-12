@@ -156,7 +156,7 @@ export function arms(part: PartDef<'arms'>): BuiltPart {
   u.sphere(0.1, { m: D, radial: 12, rings: 6 });
   // capsule upper arm with glowing coil winding and ceramic insulators
   pod(u, [[-upper + 0.08, rU * 0.85, rU * 0.85], [-upper * 0.7, rU * 1.05, rU * 1.05], [-upper * 0.3, rU * 1.15, rU * 1.15], [-0.08, rU * 1.0, rU * 1.0]], P);
-  coil(u, [0, -upper * 0.52, 0], rU * 1.2, 0.01, 7, upper * 0.46, { m: E, v: 1 });
+  // (limb coils are sparse and dim - the shoulder towers and the chest reactor carry the glow, so the silhouette stays readable)
   u.cyl(rU * 1.05, rU * 1.05, 0.03, 16, 0.004, { p: [0, -upper * 0.2, 0], m: M, v: Var.A });
   insulator(u, [rU * 1.4, -upper * 0.5, 0], 0.02, 5, [0, 0, 0]);
   cable(u, [[-rU * 0.9, -0.07, -rU * 0.7], [-rU * 1.3, -upper * 0.5, -rU * 0.5], [-rU * 0.9, -upper + 0.07, -rU * 0.7]], 0.009, D);
@@ -171,7 +171,7 @@ export function arms(part: PartDef<'arms'>): BuiltPart {
   f.sphere(0.07, { m: D, radial: 12, rings: 6 });
   if (lod() >= 1) for (let k = 0; k < 5; k++) f.box([0.09, 0.012, 0.045], { p: [-rF * 1.2, -fore * (0.3 + k * 0.1), 0], r: [0, 0, 0.0], m: M, v: Var.A }, 0.3);
   pod(f, [[-fore + 0.06, rF * 0.82, rF * 0.82], [-fore * 0.65, rF * 1.1, rF * 1.1], [-fore * 0.3, rF * 1.25, rF * 1.2], [-0.06, rF * 1.0, rF * 1.0]], P);
-  coil(f, [0, -fore * 0.5, 0], rF * 1.3, 0.011, 8, fore * 0.5, { m: E, v: 1 });
+  coil(f, [0, -fore * 0.5, 0], rF * 1.3, 0.011, 4, fore * 0.34, { m: E, v: 2 });
   // forearm cell window (outer side)
   cell(f, [rF * 1.35, -fore * 0.5, 0], 0.028, fore * 0.5);
   f.cyl(rF * 1.0, rF * 1.05, 0.05, 16, 0.006, { p: [0, -fore + 0.03, 0], m: M, v: Var.A });
@@ -185,7 +185,7 @@ const voltaHand: HandStyle = {
     g.sphere(d.palmT * 0.5, { m: D, radial: 10, rings: 5 });
     pod(g, [[-d.palmLen * 0.9, d.palmW * 0.52, d.palmT * 0.55], [-d.palmLen * 0.45, d.palmW * 0.56, d.palmT * 0.6], [-d.palmLen * 0.06, d.palmW * 0.44, d.palmT * 0.5]].map(([y, rz, rx]) => [y, rx, rz]) as Array<[number, number, number]>, P);
     // wrist coil
-    coil(g, [0, -d.palmLen * 0.1, 0], d.palmW * 0.6, 0.009, 4, d.palmLen * 0.26, { m: E, v: 1 });
+    coil(g, [0, -d.palmLen * 0.1, 0], d.palmW * 0.6, 0.009, 2, d.palmLen * 0.2, { m: E, v: 2 });
     // TESLA KNUCKLES: electrode prongs on the knuckle line, arc gap glow, ceramic bases
     for (let k = -1.5; k <= 1.5; k += 1) {
       const z = k * d.palmW * 0.26;
@@ -218,7 +218,6 @@ export function legs(part: PartDef<'legs'>): BuiltPart {
   t.sphere(0.115, { m: P, radial: 14, rings: 7 });
   t.torus(0.115, 0.01, { r: [Math.PI / 2, 0, 0], radial: 20, tube: 4, m: E, v: 1 });
   pod(t, [[-thigh + 0.08, rT * 0.85, rT * 0.85], [-thigh * 0.65, rT * 1.05, rT * 1.05], [-thigh * 0.3, rT * 1.2, rT * 1.2], [-0.08, rT * 1.0, rT * 1.0]], P);
-  coil(t, [0, -thigh * 0.5, 0], rT * 1.25, 0.011, 6, thigh * 0.4, { m: E, v: 1 });
   insulator(t, [rT * 1.3, -thigh * 0.5, 0], 0.025, 5);
   t.sphere(0.085, { p: [0, -thigh, 0], m: D, radial: 12, rings: 6 });
   if (lod() >= 1) for (const x of [-1, 1]) t.cyl(0.004, 0.015, 0.07, 6, 0, { p: [x * 0.07, -thigh + 0.03, rT * 1.2], r: [Math.PI / 2, 0, x * 0.3], m: M });
@@ -230,7 +229,7 @@ export function legs(part: PartDef<'legs'>): BuiltPart {
   pod(s, [[-shin + 0.06, rS * 0.85, rS * 0.85], [-shin * 0.6, rS * 1.05, rS * 1.05], [-shin * 0.25, rS * 1.2, rS * 1.15], [-0.06, rS * 1.0, rS * 1.0]], P);
   cell(s, [0, -shin * 0.47, rS * 1.0], rS * 0.52, shin * 0.55);
   shellFront(s, [[-rS * 0.9, -shin * 0.18], [rS * 0.9, -shin * 0.18], [rS * 0.8, -shin * 0.78], [-rS * 0.8, -shin * 0.78]], rS * 0.4, { p: [0, 0, rS * 0.78], m: S, bevel: 0.01 });
-  coil(s, [0, -shin * 0.47, 0], rS * 1.28, 0.009, 5, shin * 0.5, { m: E, v: 1 });
+  coil(s, [0, -shin * 0.47, 0], rS * 1.28, 0.009, 3, shin * 0.3, { m: E, v: 2 });
   if (lod() >= 1) for (let k = 0; k < 6; k++) s.box([0.05, 0.012, rS * 1.3], { p: [0, -shin * (0.25 + k * 0.09), -rS * 1.15], m: M, v: Var.A }, 0.3);
   cable(s, [[rS * 0.8, -0.06, -rS * 0.9], [rS * 1.2, -shin * 0.5, -rS * 0.7], [rS * 0.8, -shin + 0.07, -rS * 0.8]], 0.008, D);
   label(s, Decal.VOLTA, [rS * 1.17, -shin * 0.3, 0], rS * 1.6, rS * 0.8, [1, 0, 0], 1, P, { roll: -Math.PI / 2 });
