@@ -31,19 +31,38 @@ export function createLedMaterial(theme: ArenaTheme, u: ArenaUniforms): ShaderMa
     vertexShader: /* glsl */ `
       attribute float aMat;
       varying vec3 vW;
+      varying vec3 vN;
       varying float vKind;
       void main(){
         vKind = floor((aMat - 4.05) / 0.15 + 0.5);
+        vN = normalize(mat3(modelMatrix) * normal);
         vec4 wp = modelMatrix * vec4(position, 1.0);
         vW = wp.xyz;
         gl_Position = projectionMatrix * viewMatrix * wp;
       }`,
     fragmentShader: /* glsl */ `
       uniform float uTime; uniform vec3 uColA; uniform vec3 uColB; uniform vec3 uColT; uniform float uGain;
-      varying vec3 vW; varying float vKind;
+      varying vec3 vW; varying vec3 vN; varying float vKind;
       void main(){
         float a = atan(vW.z, vW.x) * 0.15915494; // -0.5 .. 0.5 turns
         vec3 col; float k;
+        if (vKind > 6.5) {
+          // beacon lens (corner mast heads, usually seen close): a lit dome, not a flat fill. Hot core facing the viewer, deeper saturated
+          // rim, a soft specular glint from the key light and a slow breathing pulse
+          vec3 n = normalize(vN);
+          vec3 v = normalize(cameraPosition - vW);
+          float nv = clamp(dot(n, v), 0.0, 1.0);
+          float pulse = 0.82 + 0.18 * sin(uTime * 2.2 + a * 20.0);
+          vec3 base = uColA * vec3(1.0, 0.8, 0.55) * 1.1;
+          float core = pow(nv, 1.6);
+          float top = clamp(n.y * 0.5 + 0.5, 0.0, 1.0);
+          vec3 c = base * (0.18 + 0.82 * core) * (0.75 + 0.5 * top) * pulse;
+          vec3 h = normalize(normalize(vec3(-0.35, 0.8, 0.45)) + v);
+          c += vec3(1.0, 0.96, 0.9) * pow(clamp(dot(n, h), 0.0, 1.0), 48.0) * 0.9;
+          c += base * pow(1.0 - nv, 3.0) * 0.12;
+          gl_FragColor = vec4(c * 1.1, 1.0);
+          return;
+        }
         if (vKind < 0.5) {
           float ph = fract(a * 12.0 - uTime * 0.55);
           k = 0.18 + 0.82 * pow(1.0 - ph, 3.0);
