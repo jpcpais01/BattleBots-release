@@ -536,6 +536,8 @@ export class FightScene implements GameScene {
     for (const e of this.root.querySelectorAll<HTMLElement>('.bb-top')) if (e.offsetHeight > 2) topPx = Math.max(topPx, edge(e)[1]);
     let botPx = H;
     for (const e of this.root.querySelectorAll<HTMLElement>('.bb-ticker, .bb-coach')) if (e.offsetHeight > 2) botPx = Math.min(botPx, edge(e)[0]);
+    const card = this.root.querySelector<HTMLElement>('.bb-result');
+    if (card && card.offsetHeight > 2) this.cam.titleSafe = clamp(1 - (2 * edge(card)[1]) / H - 0.05, 0.1, 0.6);
     if (topPx > 0) this.safeBand.top = clamp(1 - (2 * topPx) / H, 0.4, 0.95);
     this.safeBand.bot = clamp(1 - (2 * botPx) / H, -0.95, -0.5);
   }

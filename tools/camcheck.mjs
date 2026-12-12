@@ -28,6 +28,7 @@ const sheet = Number(flag('sheet', '0'));
 const out = flag('out', '/tmp/g2/cc');
 const pin = flag('pin', '');
 const win = flag('win', '').split(',').map(Number);
+const skipTo = flag('skipTo', 'fight');
 const difficulty = flag('difficulty', '3');
 const [tag = 'cc', seed = '1'] = args;
 const PORT = Number(process.env.GFX_PORT ?? 5741);
@@ -115,7 +116,7 @@ await page.evaluate((hud) => {
       fs[i].bot.root.getWorldPosition(q.root); J.head.getWorldPosition(q.head); J.chest.getWorldPosition(q.chest); J.pelvis.getWorldPosition(q.hip);
     }
     right.set(1, 0, 0).applyQuaternion(cam.quaternion);
-    const shot = s.cam.shot;
+    const shot = s.cam.mode === 'fight' || s.cam.mode === 'free' ? s.cam.shot : s.cam.mode;
     const kindKey = shot;
     const ob = (c.occByShot[kindKey] = c.occByShot[kindKey] || { n: 0, headHidden: 0, bodyHidden: 0, fullHidden: 0, anyRay: 0, arena: 0, bot: 0 });
     ob.n++;
@@ -191,6 +192,7 @@ await page.evaluate((hud) => {
     return row;
   };
 }, hud);
+if (skipTo !== 'fight') await page.evaluate((p) => { __bb.skipTo(p); }, skipTo);
 const iters = Math.round((secs * 60) / stride);
 const dt = stride / 60;
 const t0 = Date.now();

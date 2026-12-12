@@ -312,6 +312,8 @@ const DPSI = [0, 0.1, -0.1, 0.2, -0.2, 0.33, -0.33, 0.48, -0.48, 0.66, -0.66, 0.
 /** last-resort sweep for a placement that has to exist (a pinned shot, a rescue): the whole line side, nearest azimuth first */
 const DPSI_WIDE = [0, 0.1, -0.1, 0.2, -0.2, 0.33, -0.33, 0.48, -0.48, 0.66, -0.66, 0.9, -0.9, 1.2, -1.2, 1.5, -1.5, 1.8, -1.8, 2.2, -2.2];
 
+/** a fighter far away from everything (clearSight asks about the architecture only) */
+const FAR: BcFighter = { x: 99, z: 99, h: 2, r: 0.3, hx: 99, hy: 2, hz: 99, state: 'idle', attacking: false };
 const _fw = new Vector3();
 const _right = new Vector3();
 const _up = new Vector3();
@@ -1303,6 +1305,22 @@ export class Broadcast {
     FIT_MODE = mode;
     this.place.ok = found;
     return found;
+  }
+
+  /**
+   * For the scripted cameras (stretcher): is the sight line from (px, py, pz) to (tx, ty, tz) clear of the ring wall, the energy barrier,
+   * the corner posts and the hanging rig? (no fighter is considered)
+   */
+  clearSight(px: number, py: number, pz: number, tx: number, ty: number, tz: number): boolean {
+    setSeg(SEG, px, py, pz, tx, ty, tz);
+    return !this.blockedSeg(FAR, false);
+  }
+
+  /** horizontal distance from (px, pz) to the nearest corner post (the scripted cameras keep clear of them) */
+  postClearance(px: number, pz: number): number {
+    let m = 99;
+    for (let k = 0; k < 8; k++) m = Math.min(m, Math.hypot(px - POST_X[k], pz - POST_Z[k]));
+    return m;
   }
 
   /** the camera basis for lens P aimed at L (written to FIT) */

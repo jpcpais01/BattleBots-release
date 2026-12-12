@@ -43,7 +43,9 @@ const CAPTIONS = [
 const GESTURES = ['Peace', 'Peace', 'Peace', 'Thumb', 'Wave', 'Guns'] as const;
 /** stage time (s) of the gesture / close-up cut, and how long the close-up holds */
 const GESTURE_T = 3.5;
-const CLOSEUP_HOLD = 1.7;
+/** the gag close-up: the camera cuts in this long after the hand starts rising, and holds until CLOSEUP_HOLD after the start */
+const CLOSE_CUT_DELAY = 0.4;
+const CLOSEUP_HOLD = 2.1;
 const HAND_SCALE = 2.1;
 const GLOW = (r: number, g: number, b: number): MeshBasicMaterial => new MeshBasicMaterial({ color: new Color(r, g, b), toneMapped: false });
 
@@ -625,8 +627,8 @@ export class StretcherStage {
       this.closeT = 0;
       this.gestureAt = this.t;
       this.placeCloseup();
-      host.cam.setMode('closeup', true);
-      sfx('sfx:ui', { kind: 'whoosh' });
+      // (the cut-in itself waits CLOSE_CUT_DELAY s in render(): at t = 0 the hand still lies flat and the V is nowhere near the lens)
+      this.closeCamOn = false;
     }
   }
 
@@ -685,6 +687,7 @@ export class StretcherStage {
     cam.closeFov = fov;
   }
   private armUp: PartSlot | null = null;
+  private closeCamOn = false;
   private gestureAt = 0;
   private gSide: 'L' | 'R' = 'L';
 
@@ -729,6 +732,12 @@ export class StretcherStage {
     if (this.closeT >= 0) {
       // driven by stage time, not render frames (the sim may step several times per rendered frame)
       this.closeT = this.t - this.gestureAt;
+      if (!this.closeCamOn && this.closeT >= CLOSE_CUT_DELAY) {
+        this.closeCamOn = true;
+        this.placeCloseup();
+        host.cam.setMode('closeup', true);
+        sfx('sfx:ui', { kind: 'whoosh' });
+      }
       if (this.closeT >= CLOSEUP_HOLD) {
         this.closeT = -2;
         host.cam.setMode('stretcher', true);

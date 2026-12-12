@@ -6,9 +6,13 @@ import { Broadcast, type BcContext, type BcFighter, type BcOut } from './broadca
 export type CamMode = 'intro' | 'fight' | 'ko' | 'victory' | 'stretcher' | 'closeup' | 'free';
 
 /** half-width (rad) of the victory camera's sway across the winner's front: never swings behind the robot (+-57 deg) */
-const VICTORY_ARC = 1.0;
+const VICTORY_ARC = 0.16;
+/** azimuth offsets tried, nearest first, when a post is in the victory camera's way */
+const VIC_ORDER = [0, 0.04, -0.04, 0.08, -0.08, 0.13, -0.13, 0.19, -0.19, 0.26, -0.26, 0.34, -0.34, 0.45, -0.45, 0.6, -0.6];
+/** azimuth offsets tried, nearest first, when a post is in the stretcher camera's way */
+const STR_ORDER = [0, 0.05, -0.05, 0.1, -0.1, 0.16, -0.16, 0.22, -0.22, 0.3, -0.3, 0.4, -0.4, 0.55, -0.55];
 /** the VICTORY / DEFEAT card owns the top of the frame: the winner's head must sit below this screen fraction (NDC y) */
-const TITLE_SAFE_NDC = 0.5;
+const TITLE_SAFE_NDC = 0.4;
 
 /**
  * Dynamic fight camera (DESIGN 6.5): frames both fighters from the ring's +Z side (the player's bot on the left), low and
@@ -32,6 +36,8 @@ export class FightCamera {
   readonly focus = new Vector3(0, 1.1, 0);
   /** stature (m) of the victory winner, so the orbit can fit the whole robot under the title card */
   focusH = 2.4;
+  /** NDC y of the lower edge of the VICTORY / DEFEAT card (measured by the scene): the winner's raised hands stay below it */
+  titleSafe = TITLE_SAFE_NDC;
   /** scripted close-up (the stretcher gag): the stage writes the camera position, target and lens every frame */
   readonly closeP = new Vector3();
   readonly closeL = new Vector3();
@@ -49,6 +55,7 @@ export class FightCamera {
   private az = 0;
   private fov = 34;
   private orbit = 0;
+  private strFx = 0;
   private seed = Math.random() * 100;
   private tmpP = new Vector3();
   private tmpL = new Vector3();
@@ -220,33 +227,82 @@ export class FightCamera {
         break;
       }
       case 'victory': {
-        // slow sway across the winner's FRONT (it faces +Z), low and heroic. The robot's stature H is fitted to the screen span
-        // [head at +T, feet at -F] (NDC), so the whole machine sits under the VICTORY title card: the distance is chosen first,
-        // and when the arena clamps it the lens narrows/widens to compensate.
-        this.orbit += dt * 0.5;
-        const az = VICTORY_ARC * Math.sin(this.orbit);
-        const H = this.focusH;
-        const span = TITLE_SAFE_NDC + 0.86;
+        // a slow push-in across the winner's FRONT (it faces +Z) from just above the barrier. The robot's stature H (arms raised) is
+        // fitted to the screen span [head at the card's lower edge, feet at -F] (NDC), so the whole machine sits under the VICTORY card.
+        // The azimuth sways a little and is then slid to the nearest one with a clear sight line to the winner's head, chest and hips and
+        // no corner post near the lens (the posts stand 5.4 m from the centre, right where this camera lives).
+        this.orbit += dt * 0.45;
+        const H = this.focusH * 1.12;
+        const TS = this.titleSafe;
+        const span = TS + 0.86;
         const tanWide = Math.tan(((narrow ? 50 : 38) * Math.PI) / 360);
-        const d = clamp(H / (span * tanWide), 5.2, Math.max(5.2, 8.6 - hyp2(this.focus.x, this.focus.z) * 0.45));
+        const push = 1.08 - 0.1 * smoothstep(0, 1, clamp(this.modeT / 5, 0, 1));
+        const d = clamp((H / (span * tanWide)) * push, 5.2, Math.max(5.2, 8.6 - hyp2(this.focus.x, this.focus.z) * 0.45));
         const tanV = Math.max(tanWide * 0.8, H / (span * d));
         fovT = (2 * Math.atan(tanV) * 180) / Math.PI;
-        P.set(this.focus.x + Math.sin(az) * d, 1.75 + 0.15 * Math.sin(this.modeT * 0.5), this.focus.z + Math.cos(az) * d);
-        L.set(this.focus.x, H - TITLE_SAFE_NDC * d * tanV, this.focus.z);
+        const az0 = VICTORY_ARC * Math.sin(this.orbit);
+        const camY = 2.6 + 0.12 * Math.sin(this.modeT * 0.5);
+        const fxw = this.focus.x;
+        const fzw = this.focus.z;
+        let az = az0;
+        for (let i = 0; i < VIC_ORDER.length; i++) {
+          const a2 = clamp(az0 + VIC_ORDER[i], -1.3, 1.3);
+          const px = fxw + Math.sin(a2) * d;
+          const pz = fzw + Math.cos(a2) * d;
+          if (hyp2(px, pz) > 8.7 || this.bc.postClearance(px, pz) < 1.7) continue;
+          // sight lines to the head, chest and hips, centre and +-0.45 m to each side
+          const rx = Math.cos(a2);
+          const rz = -Math.sin(a2);
+          let clear = true;
+          for (let j = 0; j < 3 && clear; j++) {
+            const ty = H * (j === 0 ? 0.92 : j === 1 ? 0.6 : 0.34);
+            for (let m = -1; m <= 1 && clear; m++) clear = this.bc.clearSight(px, camY, pz, fxw + rx * 0.45 * m, ty, fzw + rz * 0.45 * m);
+          }
+          if (clear) {
+            az = a2;
+            break;
+          }
+        }
+        P.set(fxw + Math.sin(az) * d, camY, fzw + Math.cos(az) * d);
+        L.set(fxw, H - TS * d * tanV, fzw);
         posRate = 3;
         lookRate = 4;
         break;
       }
       case 'stretcher': {
-        // side-on three-quarter, ahead of the stretcher, tracking it
-        // stays inside the ring on the camera side, panning along with the stretcher
+        // a tracking camera OUTSIDE the ring over the barrier on the viewer's (+Z) side, orbiting along the wall as the stretcher floats
+        // out to the REPAIR BAY door. The orbit angle follows a slow-lagged stretcher x; the first azimuth (nearest the wanted one) with a
+        // clear sight line to the stretcher (posts, wall, barrier: the broadcast occlusion model) wins, so it never films through a post.
         const fx = this.focus.x;
         const fy = Math.max(0.9, this.focus.y);
-        P.set(clamp(fx * 0.6, -4.4, 4.4), fy + 0.5, 4.4);
-        L.set(fx * 0.97, fy - 0.3, this.focus.z * 0.9);
-        fovT = narrow ? 54 : 40;
-        posRate = 2.6;
-        lookRate = 5;
+        const fz = this.focus.z;
+        if (k > 1 || this.modeT < 0.02) this.strFx = fx;
+        else this.strFx += (fx - this.strFx) * (1 - Math.exp(-1.6 * dt));
+        const R = 6.9;
+        const camY = 3.8;
+        const sgn = fx >= 0 ? 1 : -1;
+        const thWant = clamp(this.strFx / 9.6, -1, 1) * 0.85;
+        let th = thWant;
+        for (let i = 0; i < STR_ORDER.length; i++) {
+          const t2 = clamp(thWant + STR_ORDER[i], -1.15, 1.15);
+          const px = Math.sin(t2) * R;
+          const pz = Math.cos(t2) * R;
+          let clear = this.bc.clearSight(px, camY, pz, fx, fy + 0.9, fz);
+          // (the stretcher is ~3 m long: sample along it so a thin mast cannot hide in a gap between two rays)
+          for (let j = -2; j <= 2 && clear; j++) clear = this.bc.clearSight(px, camY, pz, fx + sgn * j * 0.8, fy + 0.4, fz);
+          if (clear) {
+            th = t2;
+            break;
+          }
+        }
+        P.set(Math.sin(th) * R, camY, Math.cos(th) * R);
+        L.set(this.strFx * 0.5 + fx * 0.5 + this.travel.x * 0.5, fy - 0.2, fz * 0.9);
+        const d = Math.hypot(P.x - L.x, P.y - L.y, P.z - L.z);
+        const vNeed = 2 * Math.atan(2.0 / d);
+        const hNeed = 2 * Math.atan(Math.tan(Math.atan((Math.abs(fx - L.x) + 2.2) / d)) / this.aspect);
+        fovT = clamp((Math.max(vNeed, hNeed) * 180) / Math.PI, narrow ? 40 : 28, narrow ? 56 : 48);
+        posRate = 2.4;
+        lookRate = 4.5;
         break;
       }
       case 'closeup': {
