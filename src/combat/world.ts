@@ -215,8 +215,10 @@ export class World {
   private tryClinch(a: Fighter, d: Fighter): boolean {
     if (a.state === 'clinch' || d.state === 'clinch' || d.state === 'down' || d.state === 'ko' || d.state === 'zapped') return false;
     if (d.state === 'move' && d.attacking) return false;
-    a.enterClinch(d);
-    d.enterClinch(a);
+    // both press their heads past each other on the same own-side; each picks an opening grip
+    const hs = this.rng.sign();
+    a.enterClinch(d, hs, this.rng.chance(0.7) ? 0 : 1);
+    d.enterClinch(a, hs, this.rng.chance(0.75) ? 0 : 2);
     a.kbx = a.kbz = d.kbx = d.kbz = 0;
     this.clinchSpin = this.rng.sign() * this.rng.range(0.5, 0.9);
     this.sink.clinch?.(a, d);
@@ -237,7 +239,8 @@ export class World {
       return;
     }
     // hold each other at arm's length and wrestle round in a slow circle, drifting toward the middle of the ring
-    const want = a.radius + b.radius + 0.2;
+    // chest to chest: the plates just touch (the heads pass each other on one side), hips stay back
+    const want = (a.chestR() + b.chestR()) * 0.92 + 0.04;
     let cx = (a.x + b.x) * 0.5;
     let cz = (a.z + b.z) * 0.5;
     const cr = hyp2(cx, cz);
@@ -269,6 +272,14 @@ export class World {
       }
       this.sink.cue?.(a, { t: 0, type: 'stomp', arg: 0.3 });
     }
+    // pummelling: every so often one of them fights for a better grip (the hands travel there at servo speed)
+    for (const f of this.f) {
+      if (f.clinchT < f.gripAt) continue;
+      f.gripAt = f.clinchT + this.rng.range(0.7, 1.4);
+      const r = this.rng.next();
+      f.clinchGrip = r < 0.5 ? 0 : r < 0.75 ? 1 : 2;
+      f.anim.react.kick(RS.chY, (f.idx ? -1 : 1) * 1.6);
+    }
   }
 
   /** end a clinch: `shover` throws a two-handed push, the other bot staggers back */
@@ -296,7 +307,8 @@ export class World {
       const dx = b.x - a.x;
       const dz = b.z - a.z;
       const d = hyp2(dx, dz) || 1e-4;
-      const min = a.radius + b.radius;
+      const locked = a.state === 'clinch' && b.state === 'clinch';
+      const min = locked ? (a.chestR() + b.chestR()) * 0.85 : a.radius + b.radius;
       if (d < min) {
         const over = min - d;
         const nx = dx / d;
@@ -320,6 +332,8 @@ export class World {
    */
   private torsoPush(a: Fighter, b: Fighter): void {
     if (a.lyingAmt() > 0.3 || b.lyingAmt() > 0.3) return;
+    // locked up, the plates may touch: only the visible shells must not merge
+    const locked = a.state === 'clinch' && b.state === 'clinch';
     let worst = 0;
     let wx = 0;
     let wz = 0;
@@ -330,7 +344,7 @@ export class World {
         const hb = b.hurt[j];
         if (!hb.alive || (hb.part !== 'chest' && hb.part !== 'core' && hb.part !== 'head')) continue;
         const dsq = segSegDistSq(ha.ax, ha.ay, ha.az, ha.bx, ha.by, ha.bz, hb.ax, hb.ay, hb.az, hb.bx, hb.by, hb.bz, seg);
-        const reach = (ha.r + hb.r) * 1.12 + 0.03;
+        const reach = locked ? (ha.r + hb.r) * 0.82 : (ha.r + hb.r) * 1.12 + 0.03;
         if (dsq >= reach * reach) continue;
         const pen = reach - Math.sqrt(dsq);
         if (pen <= worst) continue;

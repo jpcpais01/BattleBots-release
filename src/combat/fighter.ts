@@ -205,6 +205,7 @@ export class Fighter {
     this.srcR[0] = this.srcR[1] = fd.palmW * 0.72 + 0.04;
     const ld = bot.parts.legs.dims;
     this.srcR[2] = this.srcR[3] = ld.footW * 0.8 + 0.05;
+    this.footW = ld.footW;
     this.srcR[4] = this.srcR[5] = 0.24;
     this.calibrateLying();
   }
@@ -901,15 +902,35 @@ export class Fighter {
   }
 
   /** lock up with `p` (clinch): both bots hold each other until the World breaks it */
-  enterClinch(p: Fighter): void {
+  enterClinch(p: Fighter, headSide = 1, grip = 0): void {
     this.state = 'clinch';
     this.clinchWith = p;
     this.clinchT = 0;
     this.clinches++;
     this.cmd = null;
     this.rootScale = 1;
-    this.runner.start(this.idx === 0 ? MOVES.clinchHold : MOVES.clinchHoldB, 1);
+    this.clinchSide = headSide;
+    this.clinchGrip = grip;
+    this.gripAt = 0.6 + 0.5 * this.rng.next();
+    // the pose variant tilts the head toward the lead ('') or the rear ('R') side: pick the one that lands on the shared own-side
+    const leadIsLeft = this.lead === 'L';
+    const v = (headSide > 0) === leadIsLeft ? '' : 'R';
+    this.runner.start(MOVES[(this.idx === 0 ? 'clinchHold' : 'clinchHoldB') + v], 1);
   }
+
+  /** sole width (m), for foot placement around the other bot */
+  footW = 0.15;
+
+  /** visible radius of the chest plate (hurt capsule without the hit-test margin) */
+  chestR(): number {
+    for (let i = 0; i < this.hurt.length; i++) if (this.hurt[i].part === 'chest') return this.hurt[i].r * VIS_R;
+    return this.radius * 0.6;
+  }
+
+  /** tie-up: +1 heads to the own left, -1 to the right (both bots share it); grip 0 collar tie + underhook, 1 plum (both hands behind the neck), 2 body lock */
+  clinchSide = 1;
+  clinchGrip = 0;
+  gripAt = 0;
 
   /** callback set by the World: aim the hands for a running grapple (true = handled) */
   grappleAim: ((f: Fighter) => boolean) | null = null;
@@ -1117,6 +1138,20 @@ export class Fighter {
     for (let i = 0; i < opp.hurt.length; i++) if (opp.hurt[i].id === 'head') headHb = opp.hurt[i];
     if (headHb && headHb.alive) a.look.set((headHb.ax + headHb.bx) * 0.5, (headHb.ay + headHb.by) * 0.5, (headHb.az + headHb.bz) * 0.5);
     else a.look.set(opp.x, opp.bot.height * 0.78, opp.z);
+    // footwork knows where the other bot stands: square up in a clinch, never plant a foot on the other bot's feet
+    const lo = a.loco;
+    lo.clinchK = damp(lo.clinchK, this.state === 'clinch' && !this.kinematic ? 1 : 0, 6, dt);
+    lo.avoidN = 0;
+    if (opp.lyingAmt() < 0.3) {
+      const of = opp.anim.loco.feet;
+      for (let i = 0; i < 2; i++) {
+        if (!of[i].present) continue;
+        lo.avoid[lo.avoidN * 2] = of[i].x;
+        lo.avoid[lo.avoidN * 2 + 1] = of[i].z;
+        lo.avoidN++;
+      }
+      lo.avoidR = (this.footW + opp.footW) * 0.75 + 0.06;
+    }
     this.updateAim();
     a.update(dt);
     a.applySim();
@@ -1132,7 +1167,7 @@ export class Fighter {
     a.kickHold[0] = a.kickHold[1] = false;
     if (this.state === 'clinch' && this.clinchWith) {
       if (this.grappleAim && this.grappleAim(this)) return;
-      this.twoHandAim(this.clinchWith, 'collar');
+      this.clinchAim(this.clinchWith);
       return;
     }
     const r = this.runner;
@@ -1225,6 +1260,31 @@ export class Fighter {
     a.aim[1].copy(pts[2 + (1 - near0)]);
     a.aimValid[0] = a.aimValid[1] = true;
   }
+  /** tie-up hands: anchors on the partner's back (collar tie behind the neck, underhook behind the shoulder blade, body lock round the waist) */
+  private clinchAim(p: Fighter): void {
+    const a = this.anim;
+    const pr = p.bot.rig;
+    const PM = p.bot.joints.chest.matrixWorld;
+    const Ap = p.anim.A;
+    const J = this.bot.joints;
+    const pts = this.clinchPts;
+    const headKey = this.clinchSide > 0 ? 'L' : 'R';
+    for (let i = 0; i < 2; i++) {
+      if (!this.armPresent(i)) continue;
+      const kind = this.clinchGrip === 1 ? 0 : this.clinchGrip === 2 ? 2 : a.sideOf(i) === headKey ? 1 : 0;
+      for (let k = 0; k < 2; k++) {
+        const sx = k === 0 ? -1 : 1;
+        if (kind === 0) pts[k].set(sx * pr.shoulderX * 0.24, pr.neckY - 0.03 * Ap, -0.14 * Ap);
+        else if (kind === 1) pts[k].set(sx * pr.shoulderX * 0.8, pr.shoulderY - 0.24 * Ap, -0.2 * Ap);
+        else pts[k].set(sx * pr.shoulderX * 0.6, pr.shoulderY - 0.62 * Ap, -0.18 * Ap);
+        pts[k].applyMatrix4(PM);
+      }
+      _v2.set(a.signOf(i) * this.bot.rig.shoulderX, this.bot.rig.shoulderY, 0).applyMatrix4(J.chest.matrixWorld);
+      a.aim[i].copy(pts[0].distanceToSquared(_v2) <= pts[1].distanceToSquared(_v2) ? pts[0] : pts[1]);
+      a.aimValid[i] = true;
+    }
+  }
+
   private readonly clinchPts = [new Vector3(), new Vector3(), new Vector3(), new Vector3()];
 
   /** runner serial of the move whose aim point each hit source last set */

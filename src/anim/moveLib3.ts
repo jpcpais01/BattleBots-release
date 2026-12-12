@@ -91,25 +91,33 @@ add({
   cues: [{ t: 0.0, type: 'servo', arg: 0.7 }],
 });
 
-/** one beat of the struggle: d = 0 braced back (hips low and behind, chest up) .. 1 driving in; tw = shoulder twist (rad-ish) and the head's side */
-const holdPose = (d: number, tw: number): SparsePose => ({
-  ax0: 0.46, ay0: 0.24, az0: 0.8, aim0: 1, aex0: 0.9, aey0: 0.2, ax1: 0.46, ay1: 0.24, az1: 0.76, aim1: 1, aex1: 0.9, aey1: 0.2,
+/**
+ * One beat of the tie-up struggle. d = 0 braced (hips low and back, chest up) .. 1 driving in (chest into the partner, hips under);
+ * tw = shoulder pummel twist; hs = head side (+1 toward the lead side, -1 the rear side). Both bots press their heads past each other on
+ * the same own-side, so the heads sit cheek to cheek instead of meeting; the hands are aimed by Fighter.clinchAim (collar tie, underhook,
+ * plum or body lock), so the pose only carries the body.
+ */
+const holdPose = (d: number, tw: number, hs: number): SparsePose => ({
+  ax0: 0.46, ay0: 0.24, az0: 0.8, aim0: 1, aex0: 0.9, aey0: 0.1, ax1: 0.46, ay1: 0.24, az1: 0.76, aim1: 1, aex1: 0.9, aey1: 0.1,
   hand0: 1, hand1: 1,
-  pDrop: 0.15 + 0.07 * d, pZ: -0.11 + 0.08 * d, pPitch: 0.03, sPitch: 0.18 + 0.26 * d, cPitch: 0.05 + 0.05 * d,
-  sYaw: 0.26 * tw, cYaw: 0.12 * tw, pYaw: -0.1 * tw, sRoll: 0.09 * tw, pRoll: -0.05 * tw,
-  nPitch: 0.28 + 0.1 * d, nRoll: 0.16 * tw, nYaw: -0.3 * tw, look: 0.25,
+  pDrop: 0.17 + 0.06 * d, pZ: -0.13 + 0.09 * d, pPitch: 0.04, pX: -0.03 * hs, sPitch: 0.3 + 0.18 * d, cPitch: 0.06 + 0.06 * d,
+  sYaw: 0.18 * tw - 0.08 * hs, cYaw: 0.1 * tw, pYaw: -0.08 * tw, sRoll: 0.1 * hs + 0.04 * tw, cRoll: 0.06 * hs, pRoll: -0.04 * hs,
+  nPitch: 0.3 + 0.12 * d, nRoll: 0.2 * hs, nYaw: -0.35 * hs, look: 0,
 });
-const holdSegs = (order: [number, number][]): SegDef[] => order.map(([d, tw]) => seg(REC, 0.3, E.sinIO, holdPose(d, tw)));
-add({
-  id: 'clinchHold', kind: 'misc', loop: true, seamless: true, blendIn: 0.12,
-  segs: holdSegs([[0.2, 1], [1, 0], [0.1, -1], [0.9, 0]]),
-  cues: [{ t: 0.3, type: 'servo', arg: 0.3 }],
-});
-add({
-  id: 'clinchHoldB', kind: 'misc', loop: true, seamless: true, blendIn: 0.12,
-  segs: holdSegs([[1, 0], [0.1, -1], [0.9, 0], [0.2, 1]]),
-  cues: [{ t: 0.3, type: 'servo', arg: 0.3 }],
-});
+const holdSegs = (order: [number, number][], hs: number): SegDef[] => order.map(([d, tw]) => seg(REC, 0.3, E.sinIO, holdPose(d, tw, hs)));
+for (const [sfx, hs] of [['', 1], ['R', -1]] as const) {
+  // fighter 0 drives while fighter 1 braces (World.updateClinch rocks the pair on the same 1.2 s beat)
+  add({
+    id: 'clinchHold' + sfx, kind: 'misc', loop: true, seamless: true, blendIn: 0.16,
+    segs: holdSegs([[0.2, 0.6], [1, 0], [0.1, -0.6], [0.9, 0]], hs),
+    cues: [{ t: 0.3, type: 'servo', arg: 0.3 }],
+  });
+  add({
+    id: 'clinchHoldB' + sfx, kind: 'misc', loop: true, seamless: true, blendIn: 0.16,
+    segs: holdSegs([[1, 0], [0.1, -0.6], [0.9, 0], [0.2, 0.6]], hs),
+    cues: [{ t: 0.3, type: 'servo', arg: 0.3 }],
+  });
+}
 
 // the break-away: bracing hands pull in, then both palms drive into the chest plate and the whole body follows through
 add({

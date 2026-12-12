@@ -67,7 +67,7 @@ for (const [a, b] of pairs) {
               if (key === 'AT' && ca === 'A' && striking) key = 'hitAT';
               const pen = (ha.r + hb.r) * VIS - segDist(ha.ax, ha.ay, ha.az, ha.bx, ha.by, ha.bz, hb.ax, hb.ay, hb.az, hb.bx, hb.by, hb.bz);
               if (pen > (frameWorst[key] ?? 0)) frameWorst[key] = pen;
-              if (pen > 0.1 && (key === 'AT' || key === 'AA')) { const tg = key + ' ' + ha.id + '/' + hb.id + ' ' + A.state + ':' + (A.moveId || '') + ' vs ' + B.state + ':' + (B.moveId || ''); st.tags[tg] = (st.tags[tg] || 0) + 1; }
+              if (pen > 0.1 && (key === 'AT' || key === 'AA' || key === 'LL' || key === 'TT')) { const tg = key + ' ' + ha.id + '/' + hb.id + ' ' + A.state + ':' + (A.moveId || '') + ' vs ' + B.state + ':' + (B.moveId || ''); st.tags[tg] = (st.tags[tg] || 0) + 1; }
               if (pen > st.worst && key !== 'hitAT') { st.worst = pen; st.worstAt = fr + ' ' + key + ' ' + ha.id + '/' + hb.id + ' ' + A.state + ':' + A.moveId + ' vs ' + B.state + ':' + B.moveId; }
             }
           }
