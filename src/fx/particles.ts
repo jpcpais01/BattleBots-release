@@ -724,10 +724,10 @@ export class Particles {
    * is x0.7 (0.28 of n) so overdraw stays roughly flat on the dark, thin sprites, and `dark` is scaled to 0.44 (0.18 -> 0.08)
    */
   smoke(x: number, y: number, z: number, n: number, size = 0.35, life = 1.2, rise = 0.9, dark = 0.18, vx = 0, vz = 0): void {
-    const m = n * 0.4 * 0.7 * (this.kd < 0.7 ? 0.8 : 1);
+    const m = n * 0.4 * 0.9 * (this.kd < 0.7 ? 0.8 : 1);
     const cnt = Math.floor(m) + (this.rnd() < m - Math.floor(m) ? 1 : 0);
     size *= 2.3;
-    dark *= 0.44;
+    dark *= 0.6;
     for (let i = 0; i < cnt; i++) {
       // freshly vented smoke is a touch warm and charcoal; it cools to soot grey while it climbs and thins out
       const b = dark * this.rr(0.5, 0.7) + 0.02;
