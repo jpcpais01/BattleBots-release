@@ -255,7 +255,14 @@ function fitPoint(x: number, y: number, z: number): void {
 
 function fitBody(f: BcFighter): void {
   fitPoint(f.hx, f.hy + 0.28, f.hz);
-  if (FIT_MODE === 0) fitPoint(f.x, 0.05, f.z);
+  if (FIT_MODE === 0) {
+    // the feet: the root on the floor, and the toe of a stance planted towards the lens (a steep high shot would crop it)
+    fitPoint(f.x, 0.05, f.z);
+    const cx = FIT[0] - f.x;
+    const cz = FIT[2] - f.z;
+    const cl = Math.sqrt(cx * cx + cz * cz) || 1;
+    fitPoint(f.x + (cx / cl) * 0.42, 0.03, f.z + (cz / cl) * 0.42);
+  }
   else fitPoint(f.x + (f.hx - f.x) * 0.38, Math.max(0.3, f.hy) * 0.4, f.z + (f.hz - f.z) * 0.38);
   const hw = FIT_MODE === 0 ? 0.62 : 0.55;
   fitPoint(f.x + FIT[6] * hw, f.h * 0.6, f.z + FIT[8] * hw);
