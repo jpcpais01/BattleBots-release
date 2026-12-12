@@ -73,7 +73,7 @@ void main(){
   float seed = vB.w;
   if (kind < 0.5) {
     float th = atan(vP.y, vP.x);
-    float edge = 0.7 + 0.15 * sin(th * 3.0 + seed * 6.283) + 0.09 * sin(th * 5.0 + seed * 17.0) + 0.05 * sin(th * 9.0 + seed * 31.0);
+    float edge = 0.72 + 0.1 * sin(th * 3.0 + seed * 6.283) + 0.06 * sin(th * 5.0 + seed * 17.0) + 0.03 * sin(th * 9.0 + seed * 31.0);
     float m = smoothstep(edge, edge - 0.09, d);
     float a = m * 0.93 * (1.0 - smoothstep(0.72, 1.0, vK)) * vC.a;
     if (a < 0.004) discard;
@@ -82,7 +82,9 @@ void main(){
     float spec = smoothstep(0.6, 0.0, length(vP - hl));
     float spec2 = smoothstep(0.35, 0.0, length(vP - hl * -0.8 - vec2(0.05, 0.0)));
     float rim = smoothstep(edge - 0.2, edge - 0.02, d) * m;
-    vec3 col = vec3(0.011, 0.009, 0.008) + spec * spec * vec3(0.55, 0.42, 0.28) * 0.5 + spec2 * vec3(0.12, 0.2, 0.3) * 0.5 + rim * vec3(0.16, 0.08, 0.015);
+    // a thin crisp glint along the upper edge sells the wet surface
+    float glint = smoothstep(0.05, 0.0, abs(d - (edge - 0.16))) * smoothstep(-0.2, 0.7, dot(normalize(vP + 1e-4), normalize(hl)));
+    vec3 col = vec3(0.012, 0.011, 0.012) + spec * spec * vec3(0.9, 0.68, 0.42) * 0.9 + spec2 * vec3(0.14, 0.24, 0.38) * 0.7 + glint * vec3(1.1, 0.95, 0.8) * 0.8 + rim * vec3(0.2, 0.1, 0.02);
     gl_FragColor = vec4(col * a, a);
   } else if (kind < 1.5) {
     float soot = smoothstep(1.0, 0.15, d);
@@ -96,7 +98,7 @@ void main(){
     float f = smoothstep(1.0, 0.0, d);
     f *= f;
     float life = (1.0 - vK);
-    gl_FragColor = vec4(vC.rgb * f * life * life * vC.a, 0.0);
+    gl_FragColor = vec4(vC.rgb * f * life * life * vC.a * 1.8, 0.0);
   }
 }`;
 

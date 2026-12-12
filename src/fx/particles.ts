@@ -319,6 +319,8 @@ export class Particles {
   private total = 0;
   private dirty = false;
   private clock = 0;
+  /** spawn delay for the next emit() calls (a splash born at the moment a drop lands) */
+  private delay = 0;
   private seed = 1234567;
 
   constructor(capacity = 900, floorY = 0.02) {
@@ -441,7 +443,7 @@ export class Particles {
     const i = this.head;
     this.head = (this.head + 1) % this.capacity;
     this.total++;
-    const t = this.clock;
+    const t = this.clock + this.delay;
     const p3 = this.aPos.array as Float32Array;
     p3[i * 3] = x; p3[i * 3 + 1] = y; p3[i * 3 + 2] = z;
     const v3 = this.aVel.array as Float32Array;
@@ -547,13 +549,26 @@ export class Particles {
     for (let i = 0; i < n; i++) {
       const px = x + this.rr(-0.03, 0.03), pz = z + this.rr(-0.03, 0.03);
       const vx = this.rr(-0.15, 0.15), vy = this.rr(-0.1, 0.1), vz = this.rr(-0.15, 0.15);
-      const life = this.rr(0.5, 0.9);
+      let life = this.rr(0.5, 0.9);
+      const t0 = this.landing(px, y, pz, vx, vy, vz, 9.8, 0.1, life * 1.6);
+      // the drop ends where it lands: a glossy spot appears there and a few droplets jump
+      if (t0 > 0) life = t0 + 0.02;
       this.emit(px, y, pz, vx, vy, vz, life, 0.06, 0.05, 0.1, 0.07, 0.035, 0.95, 0.05, 0.035, 0.02, 0.9, 9.8, 0.1, 0, 2.6, TILE.drop, 0, 1);
-      if (this.rnd() < 0.6) {
-        const t0 = this.landing(px, y, pz, vx, vy, vz, 9.8, 0.1, life * 1.6);
-        if (t0 > 0) this.oilSpot(this.land.x, this.land.z, 0.07 + 0.06 * this.rnd(), t0);
+      if (t0 > 0) {
+        this.splash(this.land.x, this.land.z, t0);
+        if (this.rnd() < 0.7) this.oilSpot(this.land.x, this.land.z, 0.07 + 0.06 * this.rnd(), t0);
       }
     }
+  }
+
+  /** a tiny oil splash on the floor `delay` s from now */
+  private splash(x: number, z: number, delay: number): void {
+    this.delay = delay;
+    for (let j = 0; j < 3; j++) {
+      const a = this.rr(0, 6.283), s = this.rr(0.2, 0.7);
+      this.emit(x, this.floorY, z, Math.cos(a) * s, this.rr(0.8, 1.6), Math.sin(a) * s, 0.28, 0.03, 0.02, 0.1, 0.07, 0.04, 0.9, 0.05, 0.035, 0.02, 0.6, 9.8, 0.2, 0, 1.4, TILE.dot, 0, 0);
+    }
+    this.delay = 0;
   }
 
   /** a short flickering glow at a wound (orange-white): re-emitted a few times a second for heat shimmer */
@@ -607,15 +622,15 @@ export class Particles {
     for (let i = 0; i < n; i++) {
       const sp = this.rr(1.2, 3.4);
       const vx = dx * sp + this.rr(-0.6, 0.6), vy = dy * sp + this.rr(0.4, 2.2), vz = dz * sp + this.rr(-0.6, 0.6);
-      const life = this.rr(0.55, 1.2);
+      let life = this.rr(0.55, 1.2);
       const ribbon = this.rnd() < 0.35;
+      const t0 = this.landing(x, y, z, vx, vy, vz, 9.8, 0.4, life * 1.5);
+      if (t0 > 0) life = t0 + 0.02;
       this.emit(x, y, z, vx, vy, vz, life, ribbon ? 0.085 : 0.075, 0.04, 0.05, 0.035, 0.02, 0.95, 0.03, 0.02, 0.01, 0, 9.8, 0.4, 0, ribbon ? 2.8 : 1.6, ribbon ? TILE.drop : TILE.dot, 0, 1);
-      if (pools < 5 && this.rnd() < 0.3) {
-        const t0 = this.landing(x, y, z, vx, vy, vz, 9.8, 0.4, life * 1.5);
-        if (t0 > 0) {
-          this.oilSpot(this.land.x, this.land.z, 0.12 + 0.16 * this.rnd(), t0);
-          pools++;
-        }
+      if (t0 > 0 && pools < 6) {
+        this.splash(this.land.x, this.land.z, t0);
+        if (this.rnd() < 0.5) this.oilSpot(this.land.x, this.land.z, 0.12 + 0.16 * this.rnd(), t0);
+        pools++;
       }
     }
   }
