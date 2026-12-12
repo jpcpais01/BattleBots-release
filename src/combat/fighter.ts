@@ -796,6 +796,14 @@ export class Fighter {
     } else if (moving && this.fightLive && !this.locked) {
       fwd = inp.fwd;
       side = inp.side;
+      // nobody stands flat-footed in range: with no footwork asked for, the bot rocks in and out and drifts on its feet (a slow
+      // rhythm a few cm each way; heavy bots less), so the feet keep re-setting between exchanges
+      if (this.state === 'idle' && hyp2(fwd, side) < 0.12) {
+        const w = 1 - 0.45 * this.massN;
+        const ph = this.idx * 2.1;
+        fwd += 0.2 * w * Math.sin(this.t * 3.7 + ph) + 0.08 * w * Math.sin(this.t * 1.3 + ph * 1.7);
+        side += 0.16 * w * Math.sin(this.t * 2.1 + ph * 0.6);
+      }
     }
     if (this.state === 'move' && r.cm) speedMul = r.cm.def.moveMul ?? (r.cm.def.kind === 'strike' || r.cm.def.kind === 'special' ? 0.12 : r.cm.def.kind === 'taunt' || r.cm.def.kind === 'victory' ? 0 : 0.1);
     else if (this.state !== 'idle') speedMul = 0;
