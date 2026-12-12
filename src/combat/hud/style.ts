@@ -23,13 +23,18 @@ export const HUD_CSS = /* css */ `
 .bb-fight .ic{width:1em;height:1em;display:block;flex:0 0 auto}
 .bb-fight button{font-family:inherit;color:inherit;-webkit-tap-highlight-color:transparent}
 
-/* ---------- scorebug (broadcast): two slim bars + a clock over one soft top scrim, no plates ---------- */
+/* ---------- scorebug (broadcast): a chamfered plate per side behind bar + name, a boxed clock, over one soft top scrim ---------- */
 .bb-top,.bb-spc,.bb-combo{--u:var(--ut)}
-.bb-top{position:absolute;left:0;right:0;top:0;height:calc(var(--hp)*12);transition:opacity .35s,transform .5s cubic-bezier(.2,.8,.2,1)}
-.bb-top::before{content:"";position:absolute;left:0;right:0;top:0;height:calc(var(--hp)*16);background:linear-gradient(180deg,rgba(4,6,10,.62),rgba(4,6,10,0));pointer-events:none}
+.bb-top{position:absolute;left:0;right:0;top:0;height:calc(var(--hp)*13.4);transition:opacity .35s,transform .5s cubic-bezier(.2,.8,.2,1)}
+.bb-top::before{content:"";position:absolute;left:0;right:0;top:0;height:calc(var(--hp)*16);background:linear-gradient(180deg,rgba(4,6,10,.45),rgba(4,6,10,0));pointer-events:none}
 .bb-top.hide{opacity:0;transform:translateY(-20px)}
 .bb-panel{position:absolute;top:calc(var(--hp)*4);left:max(calc(var(--wp)*4),calc(var(--sl) + 14px));width:calc(var(--wp)*37);--hh:max(10px,calc(var(--hp)*3.6));--sk:calc(var(--hh)*.176)}
 .bb-panel.r{left:auto;right:max(calc(var(--wp)*4),calc(var(--sr) + 14px))}
+/* plate: reaches the screen edge (behind the portrait chip), chamfered at the inner bottom corner, accent underline */
+.bb-panel::before{content:"";position:absolute;z-index:0;pointer-events:none;left:calc(var(--wp)*-4);right:calc(var(--wp)*-1.4);top:calc(var(--hp)*-2.6);bottom:calc(var(--hp)*-1.4);
+  background:linear-gradient(180deg,rgba(12,15,22,.88),rgba(8,10,16,.72));box-shadow:inset 0 -2px 0 var(--ac);
+  clip-path:polygon(0 0,100% 0,100% calc(100% - var(--hk)*2),calc(100% - var(--hk)*2) 100%,0 100%)}
+.bb-panel.r::before{left:calc(var(--wp)*-1.4);right:calc(var(--wp)*-4);clip-path:polygon(0 0,100% 0,100% 100%,calc(var(--hk)*2) 100%,0 calc(100% - var(--hk)*2))}
 .bb-panel.hitA,.bb-panel.hitB{animation:bb-shkA .22s ease-out}
 .bb-panel.hitB{animation-name:bb-shkB}
 /* portrait chip (0.8% x, 2.5% y, 9% high) and the 0.6% team tab on the outer end of the bar */
@@ -37,12 +42,14 @@ export const HUD_CSS = /* css */ `
 .bb-panel.r .bb-chip{left:auto;right:calc(var(--wp)*-3.2)}
 .bb-chip img{display:block;width:100%;height:100%;object-fit:cover;object-position:50% 18%}
 .bb-chip::after{content:"";position:absolute;inset:0;box-shadow:inset 0 0 0 1px rgba(255,255,255,.28),inset 0 -10px 8px -8px rgba(0,0,0,.55)}
+.bb-chip b.mk{font-size:max(15px,calc(var(--hp)*5.2));color:rgba(255,255,255,.92);filter:drop-shadow(0 1px 1px rgba(0,0,0,.6))}
 .bb-chip b{display:flex;align-items:center;justify-content:center;width:100%;height:100%;font:900 italic max(12px,calc(var(--hp)*3.6))/1 var(--f-disp);color:#10131a}
 .bb-tab{position:absolute;z-index:2;left:0;top:calc(var(--hp)*-.55);width:max(4px,calc(var(--wp)*.6));height:calc(var(--hp)*6);background:var(--ac);box-shadow:0 0 0 1px rgba(0,0,0,.55);clip-path:polygon(var(--sk) 0,100% 0,100% 100%,0 100%)}
 .bb-panel.r .bb-tab{left:auto;right:0;clip-path:polygon(0 0,calc(100% - var(--sk)) 0,100% 100%,0 100%)}
 /* health: 37% wide, 3.6% high, outer end skewed 10deg, 1.5px black outline + 1px inner white rim, quarter ticks only */
 .bb-bar{position:relative;height:var(--hh);padding:1.5px;background:rgba(0,0,0,.8);clip-path:polygon(var(--sk) 0,100% 0,100% 100%,0 100%)}
 .bb-panel.r .bb-bar{clip-path:polygon(0 0,calc(100% - var(--sk)) 0,100% 100%,0 100%)}
+.bb-bar::before{content:"";position:absolute;left:0;right:0;top:0;height:2px;z-index:4;background:var(--ac);pointer-events:none}
 .bb-bi{position:relative;width:100%;height:100%;overflow:hidden;background:#0b0d12;clip-path:polygon(var(--sk) 0,100% 0,100% 100%,0 100%)}
 .bb-panel.r .bb-bi{clip-path:polygon(0 0,calc(100% - var(--sk)) 0,100% 100%,0 100%)}
 .bb-bi::before{content:"";position:absolute;inset:0;background:#fff;mix-blend-mode:screen;opacity:0;z-index:3;pointer-events:none}
@@ -53,7 +60,10 @@ export const HUD_CSS = /* css */ `
 .bb-fill,.bb-trail{position:absolute;inset:0;transform-origin:right center;will-change:transform}
 .bb-panel.r .bb-fill,.bb-panel.r .bb-trail{transform-origin:left center}
 .bb-fill{background:linear-gradient(180deg,#ffe066,#ffb020);z-index:1}
-.bb-bar.low .bb-fill{background:linear-gradient(180deg,#ff6a5e,#ff3b30 55%,#e0281e);animation:bb-lowhp .8s ease-in-out infinite}
+/* low hp: the fill stays amber; only its leading 25% (the end that is being eaten) pulses red */
+.bb-fill::after{content:"";position:absolute;top:0;bottom:0;left:0;width:25%;opacity:0;background:linear-gradient(90deg,#ff3b30,#e0281e 60%,rgba(224,40,30,.35));pointer-events:none}
+.bb-panel.r .bb-fill::after{left:auto;right:0;background:linear-gradient(270deg,#ff3b30,#e0281e 60%,rgba(224,40,30,.35))}
+.bb-bar.low .bb-fill::after{animation:bb-lowtip .8s ease-in-out infinite}
 .bb-bar.low .bb-bi::before{opacity:0}
 .bb-bar.low.hitA .bb-bi::before,.bb-bar.low.hitB .bb-bi::before{animation-name:bb-flashLow}
 /* the damage trail: hot #ff5a3c, full opacity, holds 350 ms then drains over 450 ms (driven by the frame loop) */
@@ -96,8 +106,8 @@ export const HUD_CSS = /* css */ `
 .bb-sil .bb-dt{fill:none;stroke:rgba(0,0,0,.5);stroke-width:.9;stroke-linecap:round}
 .bb-sil .bb-x{stroke:#ff5262;stroke-width:2.2;stroke-linecap:round;fill:none}
 .bb-sil g[data-x]{display:none}
-/* clock: no box. R1 over 7.5% digits over a 4%-wide brand underline made of the round pips */
-.bb-timer{position:absolute;left:50%;top:calc(var(--hp)*1.2);width:calc(var(--wp)*8);transform:translateX(-50%);display:flex;flex-direction:column;align-items:center}
+/* clock: a compact dark chamfered box. R1 over 7.5% digits over a 4%-wide brand underline made of the round pips, brand rule along the bottom */
+.bb-timer{position:absolute;left:50%;top:calc(var(--hp)*1.2);width:calc(var(--wp)*9);padding:calc(var(--hp)*.7) 0 calc(var(--hp)*1.1);transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;background:rgba(8,10,16,.9);clip-path:var(--htm);box-shadow:inset 0 -2px 0 var(--brand)}
 .bb-timer i.rd{display:block;font:600 max(8px,calc(var(--hp)*2.3))/1 var(--f-ui);font-style:normal;letter-spacing:.12em;text-indent:.12em;color:rgba(255,255,255,.78);text-transform:uppercase;white-space:nowrap;text-shadow:0 1px 2px rgba(0,0,0,.8)}
 .bb-timer b{display:block;font:700 max(18px,calc(var(--hp)*7.5))/.85 var(--f-num);font-variant-numeric:tabular-nums;color:#fff;margin-top:calc(var(--hp)*.2);text-shadow:0 2px 4px rgba(0,0,0,.65)}
 .bb-rp{display:flex;gap:max(1px,calc(var(--wp)*.12));width:calc(var(--wp)*4);height:max(2px,calc(var(--hp)*.8));margin-top:calc(var(--hp)*.5)}
@@ -110,17 +120,26 @@ export const HUD_CSS = /* css */ `
 .bb-call{position:absolute;left:0;right:0;top:23%;display:flex;justify-content:center;opacity:0;--kc:#fff}
 .bb-call span{display:inline-block;padding:0 calc(var(--u)*4);font:800 italic calc(var(--u)*7)/1 var(--f-disp);text-transform:uppercase;letter-spacing:.05em;color:var(--kc);white-space:nowrap;-webkit-text-stroke:calc(var(--u)*.4) rgba(0,0,0,.55);paint-order:stroke fill;
   text-shadow:0 calc(var(--u)*.7) 0 rgba(0,0,0,.65),0 0 calc(var(--u)*6) color-mix(in srgb,var(--kc) 55%,transparent);position:relative}
-.bb-call.crit{--kc:#ffd23a;top:21%}
-.bb-call.detach{--kc:#ff8a5c;top:21%}
-.bb-call.crit span,.bb-call.detach span{font-size:calc(var(--u)*9.5);font-weight:900}
+.bb-call.crit{--kc:#ffd23a;top:22%}
+.bb-call.detach{--kc:#ff8a5c;top:22%}
+.bb-call.crit span,.bb-call.detach span{font-size:calc(var(--u)*15);font-weight:900;position:relative;z-index:1}
 .bb-call.warn{--kc:var(--bad);top:26%}
 .bb-call.info{--kc:#fff;top:28%}
 .bb-call.info span{font-size:calc(var(--u)*4.4);letter-spacing:.16em}
 .bb-call.block{--kc:#8fe4ff;top:28%}
 .bb-call.block span{font-size:calc(var(--u)*5.4)}
-.bb-call.ko{--kc:#fff;top:21%}
-.bb-call.ko span{font-size:calc(var(--u)*15);font-weight:900;letter-spacing:.04em;text-shadow:0 2px 0 rgba(0,0,0,.6),0 0 calc(var(--u)*5) rgba(0,0,0,.7);padding:0}
+/* broadcast banding: a full-width skewed dark band with brand rules behind the word (K.O. at full size, crit / detach at 60%) */
+.bb-call.ko::before,.bb-call.crit::before,.bb-call.detach::before{content:"";position:absolute;z-index:-1;left:-8%;right:-8%;top:calc(var(--u)*1.6);bottom:calc(var(--u)*1.6);background:rgba(8,10,16,.85);border-top:2px solid var(--brand);border-bottom:2px solid var(--brand);transform:skewX(-14deg);box-shadow:0 0 calc(var(--u)*7) rgba(0,0,0,.5);pointer-events:none}
+.bb-call.crit::before,.bb-call.detach::before{top:calc(var(--u)*1);bottom:calc(var(--u)*1)}
+.bb-call.ko{--kc:#fff;top:17%}
+.bb-call.ko span{position:relative;z-index:1;padding:calc(var(--u)*1) calc(var(--u)*6);font-size:calc(var(--u)*27);font-weight:900;letter-spacing:.04em;
+  background:linear-gradient(180deg,#fff,#ffe48a 45%,#ffb020 55%,#c46a00);-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent;
+  -webkit-text-stroke:calc(var(--u)*.6) #1b1204;paint-order:stroke fill;text-shadow:none;
+  filter:drop-shadow(0 calc(var(--u)*1.2) 0 rgba(0,0,0,.75)) drop-shadow(0 0 calc(var(--u)*4) rgba(255,150,20,.55))}
+.bb-call.ko::after{content:"";position:absolute;z-index:2;left:-8%;right:-8%;top:calc(var(--u)*-6);bottom:calc(var(--u)*-6);background:#fff;opacity:0;pointer-events:none}
+.bb-call.ko.pop::after{animation:bb-koflash .12s linear forwards}
 .bb-call.pop{animation:bb-callpop 1.1s cubic-bezier(.2,.9,.2,1) forwards}
+.bb-call.ko.pop{animation:bb-koslam 1.6s cubic-bezier(.2,.9,.2,1) forwards}
 .bb-call.warn.pop{animation:bb-callwarn 1.2s ease-out forwards}
 .bb-num{position:absolute;opacity:0;font:800 italic calc(var(--u)*3.4)/1 var(--f-disp);color:#fff;letter-spacing:.02em;-webkit-text-stroke:calc(var(--u)*.5) rgba(0,0,0,.75);paint-order:stroke fill;text-shadow:0 2px 0 rgba(0,0,0,.5);transform:translate(-50%,-50%)}
 .bb-num.me{color:#ff9a9a}
@@ -331,7 +350,7 @@ html.fx .bb-rpl .vg{background:radial-gradient(ellipse 80% 78% at 50% 50%,rgba(0
 .bb-ticker.in{animation:bb-tick 3.4s ease forwards}
 
 @keyframes bb-blink{50%{opacity:.4}}
-@keyframes bb-lowhp{50%{filter:brightness(1.18) saturate(1.25)}}
+@keyframes bb-lowtip{0%,100%{opacity:.35}50%{opacity:1}}
 @keyframes bb-flashLow{0%{opacity:.28}100%{opacity:0}}
 @keyframes bb-flashA{0%{opacity:.5}100%{opacity:0}}
 @keyframes bb-flashB{0%{opacity:.5}100%{opacity:0}}
@@ -352,6 +371,8 @@ html.fx .bb-rpl .vg{background:radial-gradient(ellipse 80% 78% at 50% 50%,rgba(0
 @keyframes bb-rcout{to{opacity:0;transform:translate(-50%,-54%)}}
 @keyframes bb-tick{0%{opacity:0;transform:translateY(6px)}8%{opacity:1;transform:none}90%{opacity:1;transform:none}100%{opacity:0;transform:translateY(-4px)}}
 @keyframes bb-callpop{0%{opacity:0;transform:scale(1.5)}14%{opacity:1;transform:scale(.97)}26%{transform:scale(1)}78%{opacity:1}100%{opacity:0;transform:translateY(-10px) scale(1)}}
+@keyframes bb-koslam{0%{opacity:0;transform:scale(2.4)}9%{opacity:1;transform:scale(.94)}15%{transform:scale(1.03)}22%{transform:scale(1)}78%{opacity:1;transform:scale(1)}100%{opacity:0;transform:translateY(-8px) scale(1.02)}}
+@keyframes bb-koflash{0%{opacity:.9}100%{opacity:0}}
 @keyframes bb-callwarn{0%{opacity:0;transform:scale(1.3)}10%{opacity:1;transform:scale(1)}25%{opacity:.4}40%{opacity:1}55%{opacity:.4}70%{opacity:1}100%{opacity:0}}
 @keyframes bb-num{0%{opacity:0;transform:translate(-50%,-50%) scale(.6)}18%{opacity:1;transform:translate(-50%,-80%) scale(1.1)}65%{opacity:1;transform:translate(-50%,-125%) scale(1)}100%{opacity:0;transform:translate(-50%,-150%) scale(.9)}}
 @keyframes bb-combo{0%{opacity:0;transform:scale(1.4)}100%{opacity:1;transform:scale(1)}}

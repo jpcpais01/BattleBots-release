@@ -7,7 +7,7 @@ import { TUNE } from '../tuning';
 import type { PartKey } from '../types';
 import type { CalloutKind, World } from '../world';
 import { bus } from '../../core/events';
-import { icon } from '../../ui/icons';
+import { icon, makerIcon } from '../../ui/icons';
 import { cachedPortrait } from '../../ui/portraits';
 import { specialOf } from '../../ui/partInfo';
 import { getPart } from '../../bots/data/parts';
@@ -229,9 +229,8 @@ export class FightHud {
     xs = `<path class="bb-dt" d="${SIL_DETAIL}"/>` + xs;
     const sp = specialOf(getPart(f.build.fists));
     const portrait = cachedPortrait(f.build);
-    const mono = escapeHtml(name.split(/\s+/).map((w) => w[0] ?? '').join('').slice(0, 2).toUpperCase() || '?');
     p.innerHTML = `
-      <div class="bb-chip">${portrait ? `<img src="${portrait}" alt="" draggable="false">` : `<b>${mono}</b>`}</div>
+      <div class="bb-chip">${portrait ? `<img src="${portrait}" alt="" draggable="false">` : `<b class="mk">${makerIcon(maker)}</b>`}</div>
       <i class="bb-tab"></i>
       <div class="bb-bar"><div class="bb-bi"><div class="bb-trail"></div><div class="bb-fill"></div></div></div>
       <div class="bb-sub"><div class="bb-en"><div class="bb-enf"></div></div><span class="bb-spl" title="${escapeHtml(sp?.name ?? 'Special')}">${icon(sp?.icon ?? 'special')}</span></div>
