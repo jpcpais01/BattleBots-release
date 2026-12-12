@@ -347,6 +347,7 @@ i.coin,.ic.coin.fly{flex:0 0 auto}
 .wp-name{font:800 var(--t-m)/1.05 var(--f-disp);font-style:italic;text-transform:uppercase;letter-spacing:.02em}
 .wp-ic{width:calc(var(--u)*8.5);height:calc(var(--u)*8.5);border-radius:calc(var(--u)*2);background:color-mix(in srgb,var(--ac) 22%,#0a0d14);color:var(--ac);font-size:calc(var(--u)*5);display:flex;align-items:center;justify-content:center;flex:0 0 auto}
 .cup-prog{display:flex;flex-direction:column;gap:calc(var(--u)*1.8);padding:calc(var(--u)*2.4)}
+.cup-prog .kicker,.cd-top+.row .kicker{letter-spacing:.05em}
 .cp-segs{display:flex;gap:calc(var(--u)*1.2)}
 .cp-segs i{flex:1;height:calc(var(--u)*1.2);border-radius:99px;background:rgba(255,255,255,.12)}
 .cp-segs i.on{background:var(--brand)}
@@ -361,6 +362,10 @@ i.coin,.ic.coin.fly{flex:0 0 auto}
 
 /* ---------- settings / pause ---------- */
 .set-body{display:flex;gap:var(--gap);min-height:0;align-items:flex-start}
+.set-cols{display:flex;gap:var(--gap);align-items:stretch;max-height:100%;min-height:0}
+.set-col .sec-h{padding-bottom:calc(var(--u)*1.8);margin-bottom:calc(var(--u)*.6);border-bottom:1px solid var(--line)}
+.set-col .sec-h .ic{font-size:calc(var(--u)*4.2);color:var(--brand)}
+.set-col .setrow+.setrow{border-top:1px solid var(--line)}
 .set-col{flex:0 0 auto;min-width:0;display:flex;flex-direction:column;gap:calc(var(--u)*1);max-height:100%;overflow-y:auto;touch-action:pan-y;scrollbar-width:none;padding:calc(var(--u)*3)}
 .set-col:first-of-type{width:calc(var(--u)*80)}
 .set-col:last-of-type{width:calc(var(--u)*58)}

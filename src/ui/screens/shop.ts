@@ -102,7 +102,7 @@ export class ShopScreen extends BaseScreen {
           h('div', { class: 'pc-main' },
             h('div', { class: 'pc-name ellip' }, p.name),
             h('div', { class: 'pc-sub' }, h('span', { class: 'mkn' }, SLOT_LABEL[p.slot]), stars(p.tier), p.requires ? h('span', { class: 'tag warn' }, `Needs ${p.requires.maker.toUpperCase()}`) : null),
-            sp ? h('div', { class: 'pc-sp' }, iconEl(sp.icon), h('b', null, sp.name), h('span', { class: 'ellip' }, sp.desc)) : null),
+            sp ? h('div', { class: 'pc-sp' }, iconEl(sp.icon), h('b', null, sp.name), h('span', { class: 'ellip' }, sp.short)) : null),
           owned
             ? h('span', { class: 'tag good', 'aria-label': 'Owned' }, iconEl('check'))
             : button(price(p.price), { primary: can, snd: can ? 'buy' : 'error', cls: 'buy' + (can ? '' : ' cant'), onClick: () => this.buy(p.id) })));
