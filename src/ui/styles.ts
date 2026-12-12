@@ -140,7 +140,7 @@ html.fx .panel.glass{background:rgba(12,15,22,.72)}
 
 /* ---------- inputs ---------- */
 .seg{display:flex;gap:calc(var(--u)*.8);padding:calc(var(--u)*.8);background:rgba(0,0,0,.4);border-radius:var(--r2);box-shadow:inset 0 0 0 1px var(--line)}
-.seg button{flex:1;min-width:44px;min-height:max(40px,calc(var(--u)*11));padding:0 calc(var(--u)*1.5);border:0;border-radius:calc(var(--u)*1.8);background:transparent;color:var(--tx2);font:700 var(--t-s)/1 var(--f-ui);letter-spacing:.04em;cursor:pointer;transition:background .15s,color .15s,transform .1s}
+.seg button{flex:1;min-width:44px;min-height:44px;padding:0 calc(var(--u)*1.5);border:0;border-radius:calc(var(--u)*1.8);background:transparent;color:var(--tx2);font:700 var(--t-s)/1 var(--f-ui);letter-spacing:.04em;cursor:pointer;transition:background .15s,color .15s,transform .1s}
 .seg button.on{background:var(--brand);color:var(--ink)}
 .seg button.pressed{transform:scale(.96)}
 .slider{position:relative;height:var(--tap);display:flex;align-items:center;touch-action:none;cursor:pointer;min-width:calc(var(--u)*30)}

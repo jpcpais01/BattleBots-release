@@ -101,7 +101,7 @@ export class ShopScreen extends BaseScreen {
             h('div', { class: 'pc-name ellip' }, p.name),
             h('div', { class: 'pc-sub' }, h('span', { class: 'mkn' }, SLOT_LABEL[p.slot]), stars(p.tier), p.requires ? h('span', { class: 'tag warn' }, `Needs ${p.requires.maker.toUpperCase()}`) : null)),
           owned
-            ? h('span', { class: 'tag good' }, iconEl('check'), 'OWNED')
+            ? h('span', { class: 'tag good', 'aria-label': 'Owned' }, iconEl('check'))
             : button(price(p.price), { primary: can, snd: can ? 'buy' : 'error', cls: 'buy' + (can ? '' : ' cant'), onClick: () => this.buy(p.id) })));
       this.list.appendChild(card);
     });

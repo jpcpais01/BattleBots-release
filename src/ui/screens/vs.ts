@@ -60,7 +60,7 @@ export class VsScreen extends BaseScreen {
         port,
         h('div', { class: 'vp-main' },
           h('div', { class: 'vp-name disp ellip' }, name),
-          h('div', { class: 'vp-sub' }, h('span', null, m.name), extra)));
+          h('div', { class: 'vp-sub' }, extra ?? h('span', null, m.name))));
     };
     const statCard = (side: 'l' | 'r', s: DerivedStats, other: DerivedStats, accent: number): HTMLElement => {
       const rows = ROWS.map((r) => {
@@ -97,9 +97,9 @@ export class VsScreen extends BaseScreen {
     this.root.append(
       h('div', { class: 'vs-top pass' },
         button('Back', { iconOnly: true, icon: 'back', snd: 'back', cls: 'back st l', onClick: () => app.back() }),
-        plate('l', game.d.playerName, dominantMaker(game.build), h('span', { class: 'tx3' }, 'Your bot')),
+        plate('l', game.d.playerName, dominantMaker(game.build), null),
         h('div', { class: 'vs-cup st d', 'data-i': 0 }, h('b', null, cup.name), h('span', { class: 'fn' }, quick ? 'Exhibition' : `Fight ${idx + 1} of ${cup.fights.length}`)),
-        plate('r', opp.name, dominantMaker(opp.build), h('span', { class: 'row', style: 'gap:6px' }, pips(opp.difficulty), h('span', { class: 'tx3' }, oppStyle.name)), opp.build)),
+        plate('r', opp.name, dominantMaker(opp.build), h('span', { class: 'row', style: 'gap:6px' }, pips(opp.difficulty), h('span', null, STYLE_SHORT[oppStyle.name.toUpperCase()] ?? oppStyle.name)), opp.build)),
       h('div', { class: 'vs-mid pass' }, h('div', { class: 'vs-big st z', 'data-i': 3 }, 'VS')),
       h('div', { class: 'vs-bot pass' }, statCard('l', me, them, mMe.accent), ctl, statCard('r', them, me, mThem.accent)),
     );
