@@ -11,6 +11,7 @@ import {
   Scene,
   ShaderMaterial,
   UnsignedByteType,
+  Vector2,
   WebGLRenderTarget,
   type Texture,
   type WebGLRenderer,
@@ -162,7 +163,7 @@ export function bakeEarth(renderer: WebGLRenderer, size: number, anisotropy: num
   const mat = (mode: number, octaves: number): ShaderMaterial =>
     new ShaderMaterial({
       defines: { MODE: mode, OCT: octaves },
-      uniforms: { tA: { value: tA }, tB: { value: tB }, tC: { value: tC }, tCoast: { value: tCoast } },
+      uniforms: { tA: { value: tA }, tB: { value: tB }, tC: { value: tC }, tCoast: { value: tCoast }, uTexel: { value: new Vector2(1.15 / W, 1.15 / H) } },
       vertexShader: BAKE_VERT,
       fragmentShader: BAKE_FRAG,
       depthTest: false,

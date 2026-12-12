@@ -16,7 +16,7 @@ void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 export const BAKE_FRAG = /* glsl */ `
 precision highp float;
 varying vec2 vUv;
-uniform sampler2D tA; uniform sampler2D tB; uniform sampler2D tC; uniform sampler2D tCoast;
+uniform sampler2D tA; uniform sampler2D tB; uniform sampler2D tC; uniform sampler2D tCoast; uniform vec2 uTexel;
 const float PI = 3.14159265;
 ${NOISE}
 float fbmN(vec3 p){
@@ -44,15 +44,21 @@ void main(){
   vec3 w = vec3(fbmN(q + 1.3), fbmN(q + 7.1), fbmN(q + 3.7));
   float f = fbmN(n * 9.0 + (w - 0.5) * 2.2);
   float band = 0.5 + 0.5 * cos(lat * 6.0 - 0.2);
-  float c = f + (band - 0.5) * 0.42 + (fbmN(n * 34.0) - 0.5) * 0.3;
-  gl_FragColor = vec4(smoothstep(0.56, 0.8, c), 0.0, 0.0, 1.0);
+  float c = f + (band - 0.5) * 0.42 + (fbmN(n * 34.0) - 0.5) * 0.1;
+  gl_FragColor = vec4(smoothstep(0.54, 0.84, c), 0.0, 0.0, 1.0);
 #else
   vec4 A = texture2D(tA, vUv);
   float coast = texture2D(tCoast, vUv).r;
   float n1 = fbmN(n * 4.0);
   float n2 = fbmN(n * 15.0 + 7.0);
   float n3 = vnoise(n * 110.0);
-  float land = smoothstep(0.3, 0.7, A.r);
+  // land coverage: the painted mask blurred with a 3x3 tent (about 3 texels wide ramp) so the coastline is a smooth iso-line rather than a
+  // texel staircase; aux stores the soft coverage, the Earth shader thresholds it with a screen-space width
+  float cov = A.r * 4.0;
+  cov += (texture2D(tA, vUv + vec2(uTexel.x, 0.0)).r + texture2D(tA, vUv - vec2(uTexel.x, 0.0)).r + texture2D(tA, vUv + vec2(0.0, uTexel.y)).r + texture2D(tA, vUv - vec2(0.0, uTexel.y)).r) * 2.0;
+  cov += texture2D(tA, vUv + uTexel).r + texture2D(tA, vUv - uTexel).r + texture2D(tA, vUv + vec2(uTexel.x, -uTexel.y)).r + texture2D(tA, vUv + vec2(-uTexel.x, uTexel.y)).r;
+  cov /= 16.0;
+  float land = smoothstep(0.36, 0.64, cov);
   float depthK = smoothstep(0.03, 0.4, coast + (n2 - 0.5) * 0.12);
   float seaIce = seaIceAt(latDeg, n2);
 #if MODE == 1
@@ -61,7 +67,7 @@ void main(){
   float speck = smoothstep(0.55, 0.8, vnoise(n * 180.0) * 0.6 + fbmN(n * 60.0) * 0.5);
   float lights = Cc.r * (0.8 + 0.4 * vnoise(n * 240.0)) + Cc.b * speck * 0.55 + Cc.b * 0.07;
   lights *= land * (1.0 - smoothstep(60.0, 72.0, al) * 0.85);
-  gl_FragColor = vec4(land, depthK * (1.0 - land), clamp(lights, 0.0, 1.0), seaIce * (1.0 - land));
+  gl_FragColor = vec4(cov, depthK * (1.0 - land), clamp(lights, 0.0, 1.0), seaIce * (1.0 - land));
 #else
   // ---- surface: biome colour from the painted maps + noise, and a height for relief shading
   // the painted biome maps are domain-warped so the blobs lose their ellipse shapes
@@ -167,11 +173,15 @@ void main(){
   vec4 S = textureGrad(tSurf, uvA, gx, gy);
   vec4 X = textureGrad(tAux, uvA, gx, gy);
   vec3 alb = S.rgb * S.rgb;
-  float land = X.r;
+  // threshold the baked soft coverage with a width that follows the screen footprint: anti-aliased, smooth coast at every zoom
+  float covR = X.r;
+  float cw = clamp(fwidth(covR) * 0.9, 0.05, 0.4);
+  float land = smoothstep(0.5 - cw, 0.5 + cw, covR);
   vec3 Ng = normalize(vVN);
   vec3 V = normalize(-vVP);
   // relief shading, faded out along the coast where the baked height steps from sea to land
-  vec3 N = bumpN(vVP, Ng, S.a, 0.08 * (1.0 - smoothstep(0.015, 0.12, fwidth(land))));
+  float coastFade = smoothstep(0.2, 0.5, abs(covR - 0.5));
+  vec3 N = bumpN(vVP, Ng, S.a, 0.08 * coastFade * (1.0 - smoothstep(0.015, 0.12, fwidth(land))));
 
   vec3 east = normalize(cross(vec3(0.0, 1.0, 0.0), n) + vec3(1e-4, 0.0, 0.0));
   vec3 north = cross(n, east);
@@ -181,7 +191,8 @@ void main(){
 
   float ndlG = dot(Ng, uSunV);
   float day = smoothstep(-0.12, 0.3, ndlG);
-  float ndl = max(dot(N, uSunV), 0.0);
+  // relief never goes fully black on steep slopes: keep a floor from the unbumped normal
+  float ndl = max(dot(N, uSunV), 0.4 * max(ndlG, 0.0));
   vec3 sunCol = vec3(1.0, 0.94, 0.84) * 1.9;
   vec3 col = alb * sunCol * ndl * smoothstep(-0.02, 0.18, ndlG) * (1.0 - 0.45 * cl * day);
   col += alb * vec3(0.05, 0.075, 0.12) * (0.25 + 0.75 * day);
@@ -189,11 +200,11 @@ void main(){
 
   float water = (1.0 - land) * (1.0 - X.a);
   if (water > 0.01) {
-    vec3 wv = vec3(vnoise(n * 150.0 + uTime * 0.25), vnoise(n * 150.0 + 9.0 - uTime * 0.2), vnoise(n * 150.0 + 4.0)) - 0.5;
-    vec3 wn = normalize(N + wv * 0.05);
+    vec3 wv = vec3(vnoise(n * 64.0 + uTime * 0.2), vnoise(n * 64.0 + 9.0 - uTime * 0.16), vnoise(n * 64.0 + 4.0)) - 0.5;
+    vec3 wn = normalize(N + wv * 0.03);
     vec3 H = normalize(uSunV + V);
     float nh = max(dot(wn, H), 0.0);
-    float glint = pow(nh, 320.0) * 0.3 + pow(nh, 36.0) * 0.012;
+    float glint = pow(nh, 190.0) * 0.22 + pow(nh, 30.0) * 0.012;
     float fres = pow(1.0 - max(dot(Ng, V), 0.0), 4.0);
     vec3 refl = vec3(0.1, 0.22, 0.45) * (0.08 + 0.9 * fres) * day;
     col += (sunCol * glint * smoothstep(0.0, 0.2, ndlG) * (1.0 - cl * 0.85) + refl) * water;
@@ -235,7 +246,8 @@ void main(){
   ${UV_BLOCK}
   float c = textureGrad(tCloud, vec2(uvA.x + uCloudU, uvA.y), gx, gy).r;
   float c2 = textureGrad(tCloud, vec2(uvA.x * 3.0 + uCloudU * 2.0 + 0.37, uvA.y * 3.0), gx * 3.0, gy * 3.0).r;
-  float d = clamp(c * (0.6 + 0.6 * c2), 0.0, 1.0);
+  // thin cloud cover is dropped (smoothstep) instead of multiplied with the 3x detail layer, which left a dusting of isolated specks
+  float d = clamp(smoothstep(0.1, 0.55, c) * (0.7 + 0.5 * c2), 0.0, 1.0);
   vec3 east = normalize(cross(vec3(0.0, 1.0, 0.0), n) + vec3(1e-4, 0.0, 0.0));
   vec3 north = cross(n, east);
   vec2 sp = vec2(dot(uSunO, east), dot(uSunO, north));
@@ -291,19 +303,22 @@ void main(){
   float dust = vnoise(d * 4.0) * 0.55 + vnoise(d * 9.0) * 0.3 + vnoise(d * 21.0) * 0.15;
   col += vec3(0.045, 0.055, 0.1) * mw * (0.25 + 1.3 * dust);
   col += vec3(0.012, 0.008, 0.02) * smoothstep(0.5, 0.9, vnoise(d * 2.5 + 4.0));
-  for (int k = 0; k < 2; k++) {
-    float sc = k == 0 ? 55.0 : 120.0;
+  for (int k = 0; k < 3; k++) {
+    float sc = k == 0 ? 55.0 : k == 1 ? 120.0 : 26.0;
     vec3 p = d * sc;
     vec3 ip = floor(p);
     vec3 fp = p - ip - 0.5;
     float h = hash13(ip + float(k) * 17.0);
-    if (h > 0.968) {
+    float thr = k == 2 ? 0.985 : 0.968;
+    if (h > thr) {
       vec3 off = (vec3(hash13(ip + 1.7), hash13(ip + 5.3), hash13(ip + 9.1)) - 0.5) * 0.6;
       float r = length(fp - off);
-      float mag = (h - 0.968) / 0.032;
+      float mag = (h - thr) / (1.0 - thr);
       float tw = 0.85 + 0.15 * sin(uTime * (1.0 + h * 5.0) + h * 80.0);
       vec3 sc2 = mix(vec3(0.7, 0.8, 1.0), vec3(1.0, 0.85, 0.7), hash13(ip + 3.3));
-      col += sc2 * smoothstep(0.17 * (0.55 + mag), 0.0, r) * (0.5 + mag * 2.6) * tw * (k == 0 ? 1.0 : 0.7);
+      // sizes spread over a wide range: most stars are pin-pricks, a few are fat and bright, the sparse near layer has the big ones
+      float size = (k == 2 ? 0.2 : 0.15) * (0.4 + 1.5 * mag * mag);
+      col += sc2 * smoothstep(size, 0.0, r) * (0.45 + mag * (k == 2 ? 2.2 : 2.4)) * tw * (k == 1 ? 0.7 : 1.0);
     }
   }
   gl_FragColor = vec4(col, 1.0);
@@ -347,8 +362,9 @@ void main(){
     a = (disc * 0.8 + ring * 1.4 + ring2 + dashR + core) * step(r, 1.0);
   } else {
     float y = vUv.y;
-    a = pow(1.0 - y, 1.8) * (0.35 + 0.65 * smoothstep(0.0, 0.08, y));
-    a *= 0.8 + 0.2 * sin(y * 40.0 - uPulse * 30.0);
+    // vertical light beam: bright at the foot, fading up to the badge, with a slow upward shimmer
+    a = pow(1.0 - y, 1.3) * (0.5 + 0.5 * smoothstep(0.0, 0.06, y)) * 1.5;
+    a *= 0.82 + 0.18 * sin(y * 36.0 - uPulse * 26.0);
   }
   gl_FragColor = vec4(uCol * a * uAlpha, a * uAlpha);
 }`;
