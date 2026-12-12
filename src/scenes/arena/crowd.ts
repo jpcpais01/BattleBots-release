@@ -236,38 +236,45 @@ const PALETTE = /* glsl */ `
 uniform float uTime; uniform vec3 uRim; uniform vec3 uFog; uniform float uFogD; uniform vec3 uPhone; uniform vec3 uTeam; uniform vec3 uTeam2; uniform float uCheer; uniform float uWaveT;
 vec3 hsv(float h, float s, float v){ vec3 k = clamp(abs(fract(h + vec3(0.0, 0.6667, 0.3333)) * 6.0 - 3.0) - 1.0, 0.0, 1.0); return v * mix(vec3(1.0), k, s); }
 vec3 skin(float k){
-  if (k < 0.16) return vec3(0.52, 0.33, 0.24);
-  if (k < 0.32) return vec3(0.38, 0.22, 0.15);
-  if (k < 0.5) return vec3(0.22, 0.12, 0.08);
-  if (k < 0.68) return vec3(0.6, 0.42, 0.32);
-  if (k < 0.84) return vec3(0.72, 0.52, 0.42);
-  return vec3(0.1, 0.06, 0.045);
+  if (k < 0.16) return vec3(0.5, 0.33, 0.25);
+  if (k < 0.32) return vec3(0.4, 0.25, 0.18);
+  if (k < 0.5) return vec3(0.3, 0.18, 0.13);
+  if (k < 0.68) return vec3(0.56, 0.4, 0.31);
+  if (k < 0.84) return vec3(0.62, 0.46, 0.38);
+  return vec3(0.2, 0.125, 0.095);
 }
 vec3 hair(float k){
-  if (k < 0.2) return vec3(0.02, 0.018, 0.018);
-  if (k < 0.4) return vec3(0.07, 0.04, 0.025);
-  if (k < 0.55) return vec3(0.19, 0.11, 0.05);
-  if (k < 0.66) return vec3(0.38, 0.26, 0.1);
-  if (k < 0.76) return vec3(0.3, 0.3, 0.32);
-  if (k < 0.86) return uTeam * 0.8;
-  return uTeam2 * 0.7;
+  if (k < 0.2) return vec3(0.055, 0.05, 0.05);
+  if (k < 0.4) return vec3(0.1, 0.062, 0.04);
+  if (k < 0.55) return vec3(0.19, 0.11, 0.055);
+  if (k < 0.66) return vec3(0.32, 0.23, 0.1);
+  if (k < 0.76) return vec3(0.26, 0.26, 0.28);
+  if (k < 0.86) return uTeam * 0.55;
+  return uTeam2 * 0.5;
 }
 vec3 shirt(float k, float k2){
-  if (k < 0.1) return vec3(0.62, 0.62, 0.64);
-  if (k < 0.2) return vec3(0.025, 0.025, 0.035);
-  if (k < 0.3) return uTeam * 0.85;
-  if (k < 0.38) return uTeam2 * 0.85;
-  if (k < 0.46) return vec3(0.05, 0.1, 0.24) * (0.7 + k2);
-  // the rest: saturated, varied hues
-  return hsv(fract(k * 7.7 + k2 * 3.1), 0.45 + 0.4 * fract(k2 * 5.3), 0.28 + 0.5 * fract(k2 * 9.1 + k));
+  if (k < 0.1) return vec3(0.34, 0.34, 0.35);
+  if (k < 0.2) return vec3(0.05, 0.05, 0.062);
+  if (k < 0.3) return uTeam * 0.55;
+  if (k < 0.38) return uTeam2 * 0.55;
+  if (k < 0.46) return vec3(0.07, 0.11, 0.2) * (0.8 + 0.5 * k2);
+  // the rest: muted, narrow value range (the crowd is a texture behind the fight, not the subject)
+  return hsv(fract(k * 7.7 + k2 * 3.1), 0.22 + 0.22 * fract(k2 * 5.3), 0.2 + 0.2 * fract(k2 * 9.1 + k));
 }
 /** printed detail on a shirt at local (x across, y up): hoops, a chest logo, a zip line; the rest stay plain */
 vec3 shirtPattern(vec3 col, float x, float y, float k, float k2){
   float m = fract(k * 3.7 + k2 * 1.3);
   if (m < 0.16) col = mix(col, col * 0.4 + uTeam2 * 0.12, step(0.5, fract(y * 8.0)));
-  else if (m < 0.3) { if (abs(x) < 0.075 && y > 1.02 && y < 1.2) col = mix(col, vec3(0.8), 0.75); }
+  else if (m < 0.3) { if (abs(x) < 0.075 && y > 1.02 && y < 1.2) col *= 0.6; }
   else if (m < 0.42) { col *= 1.0 - 0.6 * step(abs(x), 0.014); if (y > 1.26) col *= 1.35; }
   return col;
+}
+/** row-depth haze: the further rows sink into a theme-tinted atmosphere (lifted, desaturated), which also makes the first rows pop */
+vec3 rowFog(vec3 col, vec3 w){
+  float d = smoothstep(8.6, 19.0, length(w.xz));
+  float l = dot(col, vec3(0.3, 0.55, 0.15));
+  col = mix(col, vec3(l), 0.5 * d);
+  return mix(col, uFog * 1.7 + uRim * 0.02, d * 0.55);
 }
 vec3 pants(float k){ float q = fract(k * 7.3); return q < 0.45 ? vec3(0.03, 0.045, 0.1) : q < 0.75 ? vec3(0.03, 0.03, 0.035) : vec3(0.1, 0.085, 0.06); }
 `;
@@ -428,10 +435,10 @@ void main(){
     if (vP0.z > 0.02) {
       float eyes = smoothstep(0.016, 0.0, abs(vP0.y - 1.635)) * smoothstep(0.012, 0.03, abs(vP0.x)) * step(abs(vP0.x), 0.065);
       float mouth = smoothstep(0.008, 0.0, abs(vP0.y - 1.568)) * step(abs(vP0.x), 0.028);
-      base *= 1.0 - 0.55 * eyes - 0.35 * mouth;
+      base *= 1.0 - 0.1 * eyes - 0.08 * mouth;
       if (vL.w > 0.72 && vP0.y < 1.6) base = mix(base, hair(vL.y * 0.7), 0.7 * smoothstep(1.6, 1.56, vP0.y));
     }
-    base *= 0.72 + 0.28 * smoothstep(1.5, 1.66, vP0.y);
+    base *= 0.8 + 0.2 * smoothstep(1.5, 1.66, vP0.y);
   }
   else if (vPart < 2.5) { base = vL.y > 0.93 ? uTeam * 0.9 : hair(vL.y); }
   else if (vPart > 9.5) base = shirtA * 0.9;
@@ -457,15 +464,21 @@ void main(){
   else if (vPart < 6.5) base = skin(vL.x);
   vec3 irr = vIrr;
   float hemi = 0.5 + 0.5 * N.y;
-  vec3 col = base * (0.012 + 0.03 * hemi);
-  col += base * irr * (0.25 + 0.75 * front);
-  col += uRim * pow(1.0 - abs(N.y), 2.0) * front * 0.05 * (0.3 + irr.r);
+  vec3 col = base * (0.02 + 0.04 * hemi);
+  float wrap = smoothstep(-0.35, 1.0, dot(N, toC));
+  float isFace = (vPart > 0.5 && vPart < 1.5) || (vPart > 5.5 && vPart < 6.5) ? 1.0 : 0.0;
+  col += base * irr * (0.3 + 0.7 * wrap) * (1.2 + 0.4 * isFace);
+  // soft rim from the ring lights: shoulders / hair / head-tops facing the ring catch a thin theme-coloured edge
+  float ringL = exp(-max(length(vW.xz) - 8.8, 0.0) * 0.22);
+  col += uRim * (pow(1.0 - abs(N.y), 2.0) * front * 0.05 + pow(max(N.y, 0.0), 2.0) * 0.045) * ringL * (0.4 + irr.r);
   col *= 0.5 + 0.5 * smoothstep(0.0, 1.5, vHeight + 0.3);
   col *= 0.8 + 0.4 * vS.w;
   if (vPart > 4.5 && vPart < 5.5) {
     float blink = 0.55 + 0.45 * step(0.4, fract(uTime * 0.37 + vS.y * 9.0));
-    col = uPhone * (1.6 * blink + 7.0 * vFlash);
-  }
+    // a third are lighters: a small warm flickering point instead of a cold screen
+    bool lighter = fract(vS.y * 17.3) < 0.34;
+    col = lighter ? vec3(1.0, 0.55, 0.16) * (2.4 + 1.2 * sin(uTime * 17.0 + vS.x * 60.0) + 4.0 * vFlash * 0.5) : uPhone * (1.6 * blink + 7.0 * vFlash);
+  } else col = rowFog(col, vW);
   float fogF = 1.0 - exp(-pow(vDist * uFogD, 2.0));
   col = mix(col, uFog, clamp(fogF, 0.0, 1.0));
   gl_FragColor = vec4(col, 1.0);
@@ -588,7 +601,7 @@ void main(){
     col = hl > 0.0 ? hair(vL.y) : sk;
     if (vL.y > 0.93 && hl > 0.0) col = uTeam * 0.9;
     // shadow under the brow / chin
-    if (hl <= 0.0) col *= 0.75 + 0.25 * smoothstep(1.5, 1.62, q.y);
+    if (hl <= 0.0) col *= 0.86 + 0.14 * smoothstep(1.5, 1.62, q.y);
   }
   if (dCap < 0.0) col = vL.z < 0.5 ? uTeam * 0.9 : (vL.w < 0.5 ? vec3(0.04, 0.05, 0.08) : vec3(0.55, 0.12, 0.08));
   if (dA < 0.0) {
@@ -606,14 +619,16 @@ void main(){
   // lighting: dark hall, the ring's spill, the sweeping house lights, rim light on every silhouette edge
   vec3 irr = vIrr;
   float topL = smoothstep(0.6, 1.75, yy);
-  vec3 lit = col * (0.014 + 0.03 * topL) + col * irr * (0.4 + 0.6 * topL);
-  lit += uRim * edge * (0.03 + 0.1 * irr.r + 0.04 * topL) * smoothstep(0.3, 1.2, yy);
+  vec3 lit = col * (0.022 + 0.04 * topL) + col * irr * (0.5 + 0.7 * topL);
+  lit += col * irr * 0.3 * step(dHead, 0.0) * step(d, 0.0);   // faces a touch lifted: soft shading, never a black band
+  lit += uRim * edge * (0.045 + 0.12 * irr.r + 0.05 * topL) * smoothstep(0.3, 1.2, yy) * exp(-max(length(vW.xz) - 8.8, 0.0) * 0.18);
   lit *= 0.8 + 0.4 * vS.w;
   lit *= 0.55 + 0.45 * smoothstep(0.1, 1.0, yy);
   if (dPhone < 0.0) {
     float blink = 0.55 + 0.45 * step(0.4, fract(uTime * 0.37 + vS.y * 9.0));
-    lit = uPhone * (1.6 * blink + 7.0 * vSt.y);
-  }
+    bool lighter = fract(vS.y * 17.3) < 0.34;
+    lit = lighter ? vec3(1.0, 0.55, 0.16) * (2.4 + 1.2 * sin(uTime * 17.0 + vS.x * 60.0) + 2.0 * vSt.y) : uPhone * (1.6 * blink + 7.0 * vSt.y);
+  } else lit = rowFog(lit, vW);
   float fogF = 1.0 - exp(-pow(vDist * uFogD, 2.0));
   lit = mix(lit, uFog, clamp(fogF, 0.0, 1.0));
   gl_FragColor = vec4(lit, 1.0);
