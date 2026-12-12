@@ -6,7 +6,9 @@ export const SCREEN_CSS = /* css */ `
 .scr{isolation:isolate}
 .scr::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
   background:radial-gradient(ellipse 85% 80% at 50% 52%,transparent 55%,rgba(3,5,9,.45) 100%),linear-gradient(180deg,rgba(3,5,9,.5) 0,transparent 20%),linear-gradient(0deg,rgba(3,5,9,.45) 0,transparent 20%)}
-.scr::after{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:var(--hatch);opacity:.9}
+.scr::after{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none}
+html.fx .scr:not(.vs)::after{background:var(--hatch)}
+.results>.top::after{display:none}
 .scr.title::before{background:linear-gradient(180deg,rgba(3,5,9,.6) 0,transparent 40%),linear-gradient(0deg,rgba(3,5,9,.78) 0,transparent 34%)}
 .scr.pause::before,.scr.pause::after{display:none}
 .wide{width:100%}
@@ -253,7 +255,7 @@ i.coin,.ic.coin.fly{flex:0 0 auto}
 /* ---------- versus: tale of the tape ---------- */
 .vs{justify-content:space-between}
 .scr.vs::before{background:radial-gradient(ellipse 70% 75% at 50% 52%,transparent 45%,rgba(3,5,9,.5) 100%),linear-gradient(180deg,rgba(3,5,9,.6) 0,transparent 26%),linear-gradient(0deg,rgba(3,5,9,.62) 0,transparent 38%)}
-.scr.vs::after{background:linear-gradient(112deg,rgba(255,176,32,.2) 0,rgba(255,176,32,.05) 24%,transparent 38%),linear-gradient(292deg,rgba(59,214,255,.18) 0,rgba(59,214,255,.04) 24%,transparent 38%),var(--hatch);opacity:1}
+.scr.vs::after{background:linear-gradient(112deg,rgba(255,176,32,.2) 0,rgba(255,176,32,.05) 24%,transparent 38%),linear-gradient(292deg,rgba(59,214,255,.18) 0,rgba(59,214,255,.04) 24%,transparent 38%)}
 .vs-head{flex:0 0 auto}
 .vs-back-pad{width:var(--tap);flex:0 0 auto}
 .vs-cup{display:flex;flex-direction:column;align-items:center;gap:calc(var(--u)*1.4);text-align:center}
