@@ -193,6 +193,7 @@ export class SpecialFx {
   /** victims whose body is arcing (tesla / arc sweep) until particle time */
   private readonly elec = [0, 0];
   private readonly elecNext = [0, 0];
+  private readonly arcNext = [0, 0];
   private readonly prev: Vector3[] = [new Vector3(), new Vector3()];
   private readonly prevOk = [false, false];
   private readonly shieldUntil = [0, 0];
@@ -307,7 +308,7 @@ export class SpecialFx {
     this.P.emit(x, y, z, 0, 0, 0, life, size * 0.8, size, r, g, b, a, r * 0.5, g * 0.4, b * 0.5, 0, 0, 0, 0, 0, TILE.glow, 1);
   }
   private flare(x: number, y: number, z: number, size: number, r: number, g: number, b: number, life = 0.16): void {
-    this.P.emit(x, y, z, 0, 0, 0, life, size, size * 1.5, r, g, b, 1, r * 0.7, g * 0.5, b * 0.4, 0, 0, 0, 0, 0, TILE.flare, 1);
+    this.P.emit(x, y, z, 0, 0, 0, life, size, size * 1.5, r, g, b, 0.8, r * 0.7, g * 0.5, b * 0.4, 0, 0, 0, 0, 0, TILE.flare, 1);
   }
   private ringBb(x: number, y: number, z: number, s0: number, s1: number, r: number, g: number, b: number, life = 0.3): void {
     this.P.emit(x, y, z, 0, 0, 0, life, s0, s1, r, g, b, 0.9, r * 0.5, g * 0.5, b * 0.5, 0, 0, 0, 0, 0, TILE.ring, 1);
@@ -322,18 +323,21 @@ export class SpecialFx {
       );
     }
   }
-  /** flame / thruster particles */
+  /**
+   * flame / thruster particles: stretched, noise-eroded tongues. Hot fire runs orange -> deep red and goes partly opaque (additive 0.55) so that
+   * dozens of overlapping tongues stay orange instead of summing to white; thrusters (`cold`) are a cyan-blue tongue with a violet-blue tail.
+   */
   private flames(x: number, y: number, z: number, dx: number, dy: number, dz: number, n: number, speed: number, spread: number, size: number, cold: boolean, life = 0.36): void {
     for (let i = 0; i < n; i++) {
       const s = speed * this.rr(0.6, 1.15);
-      const r0 = cold ? 0.8 : 2.6;
-      const g0 = cold ? 1.5 : 1.45;
-      const b0 = cold ? 2.8 : 0.4;
+      const h = this.rr(0.85, 1.1);
       this.P.emit(
         x + this.rr(-0.02, 0.02), y + this.rr(-0.02, 0.02), z + this.rr(-0.02, 0.02),
         dx * s + this.rr(-1, 1) * spread, dy * s + this.rr(-1, 1) * spread + (cold ? 0 : 0.5), dz * s + this.rr(-1, 1) * spread,
-        life * this.rr(0.7, 1.2), size * 0.7, size * (cold ? 0.5 : 1.7), r0, g0, b0, 0.95, cold ? 0.25 : 0.9, cold ? 0.45 : 0.18, cold ? 1.6 : 0.05, 0,
-        cold ? 0 : -0.6, 1.4, this.rr(-3, 3), 0, TILE.flame, 1,
+        life * this.rr(0.7, 1.2), size * 0.55, size * (cold ? 0.5 : 1.15),
+        cold ? 0.45 * h : 1.7 * h, cold ? 1.05 * h : 0.8 * h, cold ? 1.9 * h : 0.14 * h, 0.8,
+        cold ? 0.3 : 0.62, cold ? 0.18 : 0.07, cold ? 1.1 : 0.015, 0.45,
+        cold ? 0 : -0.6, 1.4, 0, 3.2, TILE.lick, 0.55,
       );
     }
   }
@@ -377,16 +381,28 @@ export class SpecialFx {
       );
     }
   }
-  /** an electric bolt with side forks: the main trunk and two short branches */
-  private forkBolt(ax: number, ay: number, az: number, bx: number, by: number, bz: number, r: number, g: number, b: number, w = 0.2): void {
-    this.bolt(ax, ay, az, bx, by, bz, 8, 0.14, r, g, b, w);
-    for (let i = 0; i < 2; i++) {
-      const k = this.rr(0.3, 0.75);
-      const px = ax + (bx - ax) * k + this.rr(-0.06, 0.06);
-      const py = ay + (by - ay) * k + this.rr(-0.06, 0.06);
-      const pz = az + (bz - az) * k + this.rr(-0.06, 0.06);
-      const L = this.rr(0.3, 0.55);
-      this.bolt(px, py, pz, px + this.rr(-1, 1) * L, py + this.rr(-0.6, 0.8) * L, pz + this.rr(-1, 1) * L, 4, 0.07, r, g, b, w * 0.6);
+  /**
+   * the Tesla discharge: `n` separate jagged arcs from the fist to different points of the target's body (chest, head, hips, hands), each a
+   * 7-segment polyline with a cyan fringe and a blue-violet core. Wide enough (about 0.2 m) to read at broadcast distance on a phone.
+   */
+  private teslaArcs(f: Fighter, from: Vector3, n: number, w = 0.2): void {
+    const J = f.opp.bot.joints;
+    const pts = [J.chest, J.head, J.pelvis, J.hand.L, J.hand.R, J.chest];
+    const far = Math.hypot(f.opp.x - f.x, f.opp.z - f.z);
+    const fx = Math.sin(f.yaw);
+    const fz = Math.cos(f.yaw);
+    const o = (this.rnd() * pts.length) | 0;
+    for (let i = 0; i < n; i++) {
+      if (far < 3.4) {
+        pts[(o + i) % pts.length].getWorldPosition(_c);
+        _c.x -= fx * 0.12;
+        _c.z -= fz * 0.12;
+      } else {
+        // no target in reach: the arcs fan out in front of the fist
+        _c.set(from.x + fx * 1.3 + this.rr(-0.5, 0.5), from.y + this.rr(-0.4, 0.5), from.z + fz * 1.3 + this.rr(-0.5, 0.5));
+      }
+      const len = Math.hypot(_c.x - from.x, _c.y - from.y, _c.z - from.z);
+      this.bolt(from.x, from.y, from.z, _c.x, _c.y, _c.z, 7, 0.1 + len * 0.12, 0.5, 1.2, 2.6, w * this.rr(0.8, 1.15));
     }
   }
   /** three long crossing streaks in the plane facing (dx,dz): the gash of a blade */
@@ -427,10 +443,10 @@ export class SpecialFx {
         const vx = (sx / L) * 0.03;
         const vy = (sy / L) * 0.03;
         const vz = (sz / L) * 0.03;
-        const life = 0.07;
-        // glow underlay and white core
-        this.P.emit(mx, my, mz, vx, vy, vz, life, w * 1.5, w * 1.2, r, g, b, 0.8, r * 0.5, g * 0.5, b * 0.6, 0, 0, 2, 0, (L * 1.25) / (w * 1.5 * 0.35), TILE.streak, 1);
-        this.P.emit(mx, my, mz, vx, vy, vz, life, w * 0.7, w * 0.5, 2.6, 2.6, 2.8, 1, 1.2, 1.4, 2.0, 0, 0, 2, 0, (L * 1.2) / (w * 0.7 * 0.35), TILE.streak, 1);
+        const life = 0.1;
+        // cyan fringe (wide, soft) under a blue-violet body; no white core, so the arc stays a readable coloured line
+        this.P.emit(mx, my, mz, vx, vy, vz, life, w * 3.4, w * 2.6, r * 0.4, g * 0.85, b * 0.6, 0.55, r * 0.2, g * 0.5, b * 0.4, 0, 0, 2, 0, (L * 1.3) / (w * 3.4 * 0.35), TILE.streak, 1);
+        this.P.emit(mx, my, mz, vx, vy, vz, life, w * 1.5, w * 1.1, 1.1, 0.75, 2.2, 1, 0.5, 0.4, 1.4, 0, 0, 2, 0, (L * 1.25) / (w * 1.5 * 0.35), TILE.streak, 1);
       }
       px = x;
       py = y;
@@ -523,14 +539,8 @@ export class SpecialFx {
       case 'tesla':
         // Volta: blue-white lightning; a forked bolt leaps off the knuckles
         if (stage === 'fire' && this.sock(f, `fist.${this.fistSide(f)}.strike`, _a)) {
-          this.flare(_a.x, _a.y, _a.z, 1.1, 1.0, 1.8, 2.8, 0.2);
-          f.opp.bot.joints.chest.getWorldPosition(_b);
-          const far = Math.hypot(_b.x - _a.x, _b.z - _a.z) < 3.2;
-          const tx = far ? _b.x : _a.x + fx * 1.4;
-          const ty = far ? _b.y : _a.y;
-          const tz = far ? _b.z : _a.z + fz * 1.4;
-          this.forkBolt(_a.x, _a.y, _a.z, tx - fx * 0.1, ty, tz - fz * 0.1, 0.5, 1.2, 2.6, 0.26);
-          for (let i = 0; i < 2; i++) this.bolt(_a.x, _a.y, _a.z, _a.x + fx * 1.0 + this.rr(-0.4, 0.4), _a.y + this.rr(-0.3, 0.4), _a.z + fz * 1.0 + this.rr(-0.4, 0.4), 6, 0.14, 0.5, 1.2, 2.6, 0.18);
+          this.flare(_a.x, _a.y, _a.z, 0.6, 0.9, 0.9, 2.2, 0.16);
+          this.teslaArcs(f, _a, this.n(5));
           this.P.sparks(_a.x, _a.y, _a.z, fx, 0.2, fz, this.n(10), 3.4, 0.5, 1.2, 2.4);
         }
         break;
@@ -685,12 +695,12 @@ export class SpecialFx {
         if (this.rnd() < 0.3) this.P.oil(x, y, z, -dx * 0.3, 0.4, -dz * 0.3, this.n(2));
         break;
       case 'tesla':
-        // blue-white lightning: a forked bolt, an arc crackle, a scorch and light pool under the victim (the 'chain' event adds the body arcs)
-        this.flare(x, y, z, 1.0, 1.0, 1.8, 2.8, 0.14);
-        this.P.arcs(x, y, z, this.n(16), 4);
-        this.discBurst(x, y, z, dx, dz, this.n(14), 6, 0.5, 1.2, 2.8, 0.26, 0.1);
-        this.forkBolt(x, y, z, x + this.rr(-0.6, 0.6) - dx * 0.3, y + this.rr(-0.6, 0.6), z + this.rr(-0.6, 0.6) - dz * 0.3, 0.5, 1.2, 2.6, 0.2);
-        this.P.floorLight(x, z, 1.4, 0.55, 0.45, 1.0, 2.6, 0.28);
+        // lightning: a violet flash, a fan of arcs crawling off the contact point, a scorch and light pool under the victim (the 'chain' event adds the body arcs)
+        this.flare(x, y, z, 0.7, 0.9, 0.9, 2.2, 0.14);
+        this.P.arcs(x, y, z, this.n(12), 4);
+        this.discBurst(x, y, z, dx, dz, this.n(12), 6, 0.4, 1.0, 2.4, 0.26, 0.1);
+        for (let q = 0; q < this.n(3); q++) this.bolt(x, y, z, x + this.rr(-0.7, 0.7) - dx * 0.3, y + this.rr(-0.6, 0.6), z + this.rr(-0.7, 0.7) - dz * 0.3, 6, 0.1, 0.5, 1.2, 2.6, 0.18);
+        this.P.floorLight(x, z, 1.4, 0.45, 0.35, 0.8, 2.2, 0.28);
         break;
       case 'bash':
         this.flare(x, y, z, 1.0, 1.0, 2.0, 2.8, 0.14);
@@ -861,16 +871,21 @@ export class SpecialFx {
       case 'tesla': {
         if (t > 0.04 && t < 0.56) {
           const u = clamp(t / 0.5, 0, 1);
-          for (const s of ['L', 'R']) {
-            if (!this.sock(f, `fist.${s}.strike`, _a)) continue;
+          for (const sd of ['L', 'R']) {
+            if (!this.sock(f, `fist.${sd}.strike`, _a)) continue;
             // a flickering plasma ball on the knuckles and arcs crawling over the whole forearm
             const fl = 0.7 + 0.5 * this.rnd();
-            this.glow(_a.x, _a.y, _a.z, (0.2 + 0.35 * u) * fl, 0.5, 1.2, 2.8, 0.1);
-            if (this.rnd() < dt * (24 + 40 * u) * rate) this.bolt(_a.x, _a.y, _a.z, _a.x + this.rr(-0.45, 0.45), _a.y + this.rr(-0.4, 0.45), _a.z + this.rr(-0.45, 0.45), 3, 0.08, 0.5, 1.2, 2.6, 0.16);
-            f.bot.joints.hand[s as 'L' | 'R'].getWorldPosition(_c);
+            this.glow(_a.x, _a.y, _a.z, (0.18 + 0.3 * u) * fl, 0.45, 0.7, 2.2, 0.1);
+            if (this.rnd() < dt * (24 + 40 * u) * rate) this.bolt(_a.x, _a.y, _a.z, _a.x + this.rr(-0.45, 0.45), _a.y + this.rr(-0.4, 0.45), _a.z + this.rr(-0.45, 0.45), 3, 0.08, 0.5, 1.2, 2.6, 0.14);
+            f.bot.joints.hand[sd as 'L' | 'R'].getWorldPosition(_c);
             if (this.rnd() < dt * (12 + 24 * u) * rate) this.bolt(_a.x, _a.y, _a.z, _c.x + this.rr(-0.1, 0.1), _c.y + this.rr(-0.1, 0.25), _c.z + this.rr(-0.1, 0.1), 4, 0.09, 0.5, 1.2, 2.6, 0.12);
             if (this.rnd() < dt * 30 * rate) this.P.sparks(_a.x, _a.y, _a.z, 0, 0.2, 0, 1, 2.4, 0.5, 1.2, 2.4);
           }
+        }
+        // the discharge: while the fist is out, 3-5 arcs re-roll to the target at ~22 Hz so the lightning crackles and reads on every frame
+        if (t > cm.actStart - 0.06 && t < cm.actEnd + 0.12 && this.P.time >= this.arcNext[f.idx] && this.sock(f, `fist.${this.fistSide(f)}.strike`, _a)) {
+          this.arcNext[f.idx] = this.P.time + 0.045;
+          this.teslaArcs(f, _a, this.n(4), 0.17);
         }
         break;
       }
