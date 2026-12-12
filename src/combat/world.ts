@@ -255,7 +255,7 @@ export class World {
         }
       }
     }
-    if (worst > 0.05) this.clinchGap = Math.min(0.3, this.clinchGap + Math.min(0.012, (worst - 0.05) * 0.3));
+    if (worst > 0.05) this.clinchGap = Math.min(0.18, this.clinchGap + Math.min(0.012, (worst - 0.05) * 0.3));
     else if (worst < 0.02) this.clinchGap = Math.max(0, this.clinchGap - 0.002);
     const want = (a.chestR() + b.chestR()) * 1.06 + 0.05 + this.clinchGap;
     let cx = (a.x + b.x) * 0.5;

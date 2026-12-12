@@ -179,7 +179,7 @@ export class GrappleSystem {
   /** grapples started per attacker index */
   readonly byAtk = [0, 0];
   /** largest correction (m) the placement may draw the victim toward the attacker so that held hands can reach (tools set 0 to see the raw reach error) */
-  pullMax = 0.2;
+  pullMax = 0.35;
   /** last finished grapple (telemetry for tools / commentary) */
   last: { id: string; atk: number; t: number } | null = null;
 
