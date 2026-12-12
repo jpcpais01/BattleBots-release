@@ -204,7 +204,7 @@ void main(){
     vec3 wn = normalize(N + wv * 0.03);
     vec3 H = normalize(uSunV + V);
     float nh = max(dot(wn, H), 0.0);
-    float glint = pow(nh, 190.0) * 0.22 + pow(nh, 30.0) * 0.012;
+    float glint = pow(nh, 900.0) * 0.1;   // a tight sparkle on the wave facets only: the broad lobes read as a white smudge over the ocean
     float fres = pow(1.0 - max(dot(Ng, V), 0.0), 4.0);
     vec3 refl = vec3(0.1, 0.22, 0.45) * (0.08 + 0.9 * fres) * day;
     col += (sunCol * glint * smoothstep(0.0, 0.2, ndlG) * (1.0 - cl * 0.85) + refl) * water;
@@ -306,6 +306,7 @@ void main(){
   for (int k = 0; k < 3; k++) {
     float sc = k == 0 ? 55.0 : k == 1 ? 120.0 : 26.0;
     vec3 p = d * sc;
+    float px = max(length(vec2(length(dFdx(p)), length(dFdy(p)))), 1e-4);   // pixel footprint in cell units (outside the branch: derivatives)
     vec3 ip = floor(p);
     vec3 fp = p - ip - 0.5;
     float h = hash13(ip + float(k) * 17.0);
@@ -316,9 +317,12 @@ void main(){
       float mag = (h - thr) / (1.0 - thr);
       float tw = 0.85 + 0.15 * sin(uTime * (1.0 + h * 5.0) + h * 80.0);
       vec3 sc2 = mix(vec3(0.7, 0.8, 1.0), vec3(1.0, 0.85, 0.7), hash13(ip + 3.3));
-      // sizes spread over a wide range: most stars are pin-pricks, a few are fat and bright, the sparse near layer has the big ones
-      float size = (k == 2 ? 0.2 : 0.15) * (0.4 + 1.5 * mag * mag);
-      col += sc2 * smoothstep(size, 0.0, r) * (0.45 + mag * (k == 2 ? 2.2 : 2.4)) * tw * (k == 1 ? 0.7 : 1.0);
+      // crisp points of widely varying size: the radius is measured in screen pixels (most stars are a 1 px pin-prick, a few reach 2-3 px),
+      // anti-aliased over one pixel, with only a faint tight halo on the brightest few so nothing reads as a soft blob
+      float rad = px * (0.55 + (k == 2 ? 1.5 : 1.0) * 1.7 * mag * mag);
+      float core = 1.0 - smoothstep(rad - px * 0.5, rad + px * 0.5, r);
+      float halo = exp(-r * r / max(rad * rad * 5.0, 1e-6)) * 0.12 * mag;
+      col += sc2 * (core * (0.5 + mag * 1.3) + halo) * tw * (k == 1 ? 0.75 : 1.0);
     }
   }
   gl_FragColor = vec4(col, 1.0);
