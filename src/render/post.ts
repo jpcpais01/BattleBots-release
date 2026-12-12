@@ -104,10 +104,10 @@ export interface PostStack {
   update(dt: number): void;
 }
 
-export function createPostStack(renderer: WebGLRenderer, scene: Scene, camera: Camera, q: QualitySettings): PostStack {
+export function createPostStack(renderer: WebGLRenderer, scene: Scene, camera: Camera, q: QualitySettings, msaaSamples = 0): PostStack {
   const composer = new EffectComposer(renderer, {
     frameBufferType: q.hdr ? HalfFloatType : UnsignedByteType,
-    multisampling: 0,
+    multisampling: msaaSamples,
     depthBuffer: true,
     stencilBuffer: false,
   });
@@ -140,8 +140,8 @@ export function createPostStack(renderer: WebGLRenderer, scene: Scene, camera: C
   composer.addPass(effectPass);
 
   let smaaPass: EffectPass | null = null;
-  if (q.smaa) {
-    smaaPass = new EffectPass(camera, new SMAAEffect({ preset: SMAAPreset.MEDIUM }));
+  if (q.aa === 'smaa') {
+    smaaPass = new EffectPass(camera, new SMAAEffect({ preset: q.tier === 'high' ? SMAAPreset.MEDIUM : SMAAPreset.LOW }));
     composer.addPass(smaaPass);
   }
 
