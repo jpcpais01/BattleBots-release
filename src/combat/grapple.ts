@@ -525,9 +525,11 @@ export class GrappleSystem {
       const e = this.measure(g, f, p);
       if (f === g.atk && e > worst) worst = e;
     }
-    this.separate(g);
-    // the attacker's hands could not reach (arm at full stretch): draw the victim in a little; let go slowly once there is slack
-    if (worst > 0.03) g.pull = Math.min(g.pull + (worst - 0.02) * 0.5, this.pullMax);
+    const overlapping = this.separate(g);
+    // the attacker's hands could not reach (arm at full stretch): draw the victim in a little; let go slowly once there is slack.
+    // Bodies that still overlap win over the reach: no pull into the other bot's chest (the arm stretches a little instead)
+    if (overlapping) g.pull = Math.max(0, g.pull - 0.012);
+    else if (worst > 0.03) g.pull = Math.min(g.pull + (worst - 0.02) * 0.5, this.pullMax);
     else if (worst < 0.012) g.pull = Math.max(0, g.pull - 0.003);
   }
 
@@ -536,7 +538,7 @@ export class GrappleSystem {
    * design) is measured after both are posed and the victim's placement is eased out along the horizontal contact normal. The correction
    * engages within a few frames and lets go slowly, so it reads as the bodies pressing against each other, not as a snap.
    */
-  private separate(g: Active): void {
+  private separate(g: Active): boolean {
     const { atk, vic } = g;
     let px = 0, pz = 0, worst = 0;
     for (const h of vic.hurt) {
@@ -567,19 +569,21 @@ export class GrappleSystem {
     const nl = hyp2(px, pz);
     if (nl > 0.005) {
       // the summed push overshoots when several capsule pairs share one overlap: move by the deepest one, in the summed direction
-      const step = Math.min(worst * 0.6, 0.045);
+      const step = Math.min(worst * 0.6, 0.05);
       g.sepX += (px / nl) * step;
       g.sepZ += (pz / nl) * step;
       const sl = hyp2(g.sepX, g.sepZ);
-      if (sl > 0.4) {
-        g.sepX *= 0.4 / sl;
-        g.sepZ *= 0.4 / sl;
+      if (sl > 0.55) {
+        g.sepX *= 0.55 / sl;
+        g.sepZ *= 0.55 / sl;
       }
+      return true;
     } else {
       const k = 1 - Math.exp(-1.5 / 60);
       g.sepX -= g.sepX * k;
       g.sepZ -= g.sepZ * k;
     }
+    return false;
   }
 
   /** wrist-to-anchor distance of the hands that are on a hold (stats for the tools); returns the worst one */
