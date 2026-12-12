@@ -163,13 +163,15 @@ export class FightDirector {
     this.exchLastT = now;
     const answer = now >= this.exchCoolUntil;
     this.specials.onHit(e, atk, def);
-    if (!e.blocked && !e.parried) this.temper[ia].noteHit(e.part);
+    // a shot caught on the forearm is a partial block (half damage, world.ts): to the fighters it is a blocked shot, not a landed one
+    const caught = !e.blocked && !e.parried && !e.stagger && (e.part === 'armL' || e.part === 'armR') && !e.detached;
+    if (!e.blocked && !e.parried && !caught) this.temper[ia].noteHit(e.part);
     if (e.parried) {
       this.shift(-sign * 0.22);
       B[ia].onResult('parry');
       return;
     }
-    if (e.blocked) {
+    if (e.blocked || caught) {
       this.shift(sign * 0.03);
       B[ia].onResult('block');
       if (answer) B[id].returnFire('block', 0.12);
