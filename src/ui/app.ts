@@ -298,6 +298,7 @@ export class App {
           playerStyle: isStyleId(this.game.d.playerStyle) ? this.game.d.playerStyle : 'balanced',
           enemyStyle: opp.styleId,
           skipVsCards: false,
+          label: `${cup.name} · Fight ${fightIndex + 1} of ${cup.fights.length}`,
         },
       );
       await readyP;

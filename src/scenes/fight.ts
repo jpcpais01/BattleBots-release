@@ -3,6 +3,7 @@ import { clamp, lerp, smoothstep, hyp3 } from '../anim/curves';
 import { MOVES } from '../anim/library';
 import type { BotBuild } from '../bots/data/types';
 import { Brain } from '../combat/brain';
+import { icon } from '../ui/icons';
 import { Commentator } from '../combat/commentary';
 import { ReplaySystem, type ReplayClip, type ReplayDetach } from '../combat/replay';
 import { FightDirector, type DirectorEvent } from '../combat/director';
@@ -205,7 +206,7 @@ export class FightScene implements GameScene {
     this.cam.aspect = ctx.gl.size.width / Math.max(1, ctx.gl.size.height);
     this.cam.snap();
     this.hud.setPhaseVisible(false);
-    if (!mo?.skipVsCards) this.hud.showVS(this.names, this.fighters.map((f) => f.dominantMaker()) as [never, never]);
+    if (!mo?.skipVsCards) this.hud.showVS(this.names, this.fighters.map((f) => f.dominantMaker()) as [never, never], { label: mo?.label, styles: this.styles });
     this.buildSpectator(init.onPause);
     this.syncOverlays();
     sfx('sfx:crowd', { kind: 'chant', intensity: 0.6 });
@@ -239,9 +240,9 @@ export class FightScene implements GameScene {
       box.appendChild(b);
       return b;
     };
-    this.speedBtn = mk('speed', '1x', 'Playback speed', () => this.cycleSpeed());
-    mk('skip', 'SKIP<i></i>', 'Skip to the result', () => this.skipToResult());
-    if (cb) mk('pause', '<u></u><u></u>', 'Pause', () => {
+    this.speedBtn = mk('speed', `<span class="sp-t">1x</span>${icon('ff')}`, 'Playback speed', () => this.cycleSpeed());
+    mk('skip', `<span>Skip</span>${icon('skip')}`, 'Skip to the result', () => this.skipToResult());
+    if (cb) mk('pause', icon('pause'), 'Pause', () => {
       if (!this.paused && this.phase !== 'done') cb();
     });
     this.root.appendChild(box);
@@ -252,7 +253,8 @@ export class FightScene implements GameScene {
   /** 1x <-> 2x */
   cycleSpeed(): void {
     this.speed = this.speed === 1 ? 2 : 1;
-    if (this.speedBtn) this.speedBtn.textContent = `${this.speed}x`;
+    const sp = this.speedBtn?.querySelector('.sp-t');
+    if (sp) sp.textContent = `${this.speed}x`;
     this.specEl?.classList.toggle('fast', this.speed > 1);
     if (!this.paused) this.setUserTimeScale(this.speed);
   }
