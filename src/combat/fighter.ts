@@ -1205,6 +1205,7 @@ export class Fighter {
     else a.look.set(opp.x, opp.bot.height * 0.78, opp.z);
     // footwork knows where the other bot stands: square up in a clinch, never plant a foot on the other bot's feet
     const lo = a.loco;
+    lo.fidget = this.state === 'idle' && !this.locked;
     lo.clinchK = damp(lo.clinchK, this.state === 'clinch' && !this.kinematic ? 1 : 0, 6, dt);
     lo.avoidN = 0;
     if (opp.lyingAmt() < 0.3) {
