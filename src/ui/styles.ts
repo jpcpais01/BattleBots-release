@@ -100,7 +100,7 @@ html.fx .panel.glass{background:var(--hatch),linear-gradient(165deg,rgba(30,38,5
 .btn.lg{min-height:max(48px,calc(var(--u)*13));font-size:var(--t-xl);padding:0 calc(var(--u)*8);--k:calc(var(--u)*3.4)}
 .btn.quiet{background:linear-gradient(180deg,rgba(255,176,32,.2),rgba(255,176,32,.08));box-shadow:inset 0 1px 0 rgba(255,211,106,.5),inset 0 0 0 1px rgba(255,176,32,.35);color:var(--brand-hi)}
 .btn.quiet:hover{filter:brightness(1.15)}
-.btn.ghost{background:transparent;box-shadow:none;color:var(--tx2)}
+.btn.ghost{background:linear-gradient(180deg,rgba(255,255,255,.1),rgba(255,255,255,.03));box-shadow:inset 0 1px 0 rgba(255,255,255,.18),inset 0 0 0 1px rgba(255,255,255,.2);color:var(--tx)}
 .btn.ghost:hover{background:rgba(255,255,255,.06)}
 .btn.icon{padding:0;width:var(--tap);font-size:calc(var(--u)*5.6)}
 .btn.warn{color:#fff;background:linear-gradient(180deg,#ff7d89,#e03748 55%,#c92638);box-shadow:inset 0 1px 0 rgba(255,255,255,.4)}

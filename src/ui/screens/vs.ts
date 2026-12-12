@@ -50,7 +50,7 @@ export class VsScreen extends BaseScreen {
     g.reset();
     ensurePortraits(g, [opp.build]);
     g.setBuild({ ...game.build });
-    g.setVersus({ ...opp.build });
+    g.setVersus({ ...opp.build }, [game.d.playerName, opp.name]);
     g.viewShiftTarget = g.viewShift = 0;
     const H = Math.max(g.bot.height, 2.3);
     g.rig.distTarget = H * 1.3 + 3.5;

@@ -31,6 +31,7 @@ import { Particles } from '../fx/particles';
 import { MathUtils } from 'three';
 import type { GameScene, SceneContext } from './types';
 import { applyShowroomPose } from './showroom';
+import { StageSet } from './stageSet';
 
 const BACKDROP_VERT = /* glsl */ `
 varying vec3 vDir;
@@ -80,11 +81,16 @@ void main(){
   rc += texture2D(tDiffuse, uv + vec2(0.0, blur * 1.6)).rgb * 0.16;
   rc += texture2D(tDiffuse, uv - vec2(0.0, blur * 1.6)).rgb * 0.16;
   float fade = smoothstep(9.0, 0.8, r);
-  float fres = 0.5;
-  // faint floor rings + pool of light under the turntable
+  float fres = 0.5 + 0.35 * smoothstep(0.0, 9.0, vP.y);
+  // faint floor rings + tile joints + pool of light under the turntable
   float rings = smoothstep(0.03, 0.0, abs(fract(r * 0.5) - 0.5) - 0.47) * 0.5;
-  vec3 base = color + uAccent * (rings * 0.05 * smoothstep(8.0, 1.5, r)) + color * 0.0;
+  vec2 gp = abs(fract(vP * 0.8 + 0.5) - 0.5);
+  float joints = smoothstep(0.012, 0.0, min(gp.x, gp.y)) * smoothstep(12.0, 2.0, r);
+  vec3 base = color + uAccent * (rings * 0.05 * smoothstep(8.0, 1.5, r)) + vec3(0.06, 0.08, 0.12) * joints * 0.55;
   base += vec3(0.05, 0.06, 0.08) * smoothstep(5.5, 0.0, r) * 0.6;
+  // the lit wall and its strips glow in the polish further back (fake gloss, no extra pass)
+  float back = smoothstep(1.0, 10.5, vP.y);
+  base += uAccent * 0.085 * back * (0.55 + 0.45 * sin(vP.x * 0.55)) + vec3(0.03, 0.045, 0.07) * back;
   vec3 col = base + rc * (0.8 * fade * fres);
   col = mix(col, uFar, smoothstep(4.5, 15.0, r));
   col += (h21(gl_FragCoord.xy) - 0.5) * 0.01;
@@ -113,6 +119,15 @@ export class GarageScene implements GameScene {
   private accent = new Color();
   private rimA!: DirectionalLight;
   private backdrop!: ShaderMaterial;
+  private set!: StageSet;
+  private rimB!: DirectionalLight;
+  private fill!: DirectionalLight;
+  /** hero 3/4 view: the idle turntable sways around this yaw instead of spinning the bot round to its side and back */
+  heroYaw = 0.5;
+  swayRange = 0.5;
+  private spinSign = 1;
+  /** idle sway speed (rad/s); set by Stage.frame */
+  spinBase = 0.2;
   private tableMesh!: Mesh;
   readonly particles = new Particles(360, 0.07);
   private clock = 0;
@@ -136,7 +151,7 @@ export class GarageScene implements GameScene {
     this.rig = new TurntableRig(this.camera);
     this.rig.attach(ctx.canvas);
     if (opts.yaw !== undefined) this.rig.yaw = this.rig.yawTarget = Number(opts.yaw);
-    if (opts.spin === '0') this.rig.autoSpin = 0;
+    if (opts.spin === '0') { this.rig.autoSpin = 0; this.spinBase = 0; }
     if (opts.pitch !== undefined) this.rig.pitch = this.rig.pitchTarget = Number(opts.pitch);
     else this.rig.pitch = this.rig.pitchTarget = 0.1;
 
@@ -151,8 +166,8 @@ export class GarageScene implements GameScene {
       vertexShader: BACKDROP_VERT,
       fragmentShader: BACKDROP_FRAG,
       uniforms: {
-        cA: { value: new Color(0x05070c) },
-        cB: { value: new Color(0x0e1626) },
+        cA: { value: new Color(0x04060a) },
+        cB: { value: new Color(0x0a111d) },
         cHaze: { value: new Color(0x16203a).multiplyScalar(0.6) },
         cGlowA: { value: new Color(0x2d4a7a).multiplyScalar(0.55) },
         cGlowB: { value: new Color(lead.accent).multiplyScalar(0.12) },
@@ -176,7 +191,7 @@ export class GarageScene implements GameScene {
     this.scene.add(this.turntable);
 
     // floor with planar reflection
-    const floorGeo = new CircleGeometry(16, 64);
+    const floorGeo = new CircleGeometry(16, 96);
     const floor = new Reflector(floorGeo, {
       color: new Color(0x05070b),
       textureWidth: Math.round(512 * (quality.tier === 'high' ? 1 : 0.75)),
@@ -205,7 +220,13 @@ export class GarageScene implements GameScene {
     const rimA = createRimLight(lead.accent, 3.4, new Vector3(3.5, 3.2, -4.5));
     const rimB = createRimLight(0xff9a5a, 2.2, new Vector3(-4, 2.2, -3.5));
     this.rimA = rimA;
-    this.scene.add(rimA, rimB, this.particles.mesh);
+    this.rimB = rimB;
+    // cool fill from the front-right keeps the shadow side of the bot readable (no shadow, one cheap directional)
+    this.fill = new DirectionalLight(0x8fb4ff, 0.85);
+    this.fill.position.set(4.2, 1.6, 5.2);
+    this.scene.add(rimA, rimB, this.fill, this.particles.mesh);
+    this.set = new StageSet(lead.accent);
+    this.scene.add(this.set.group);
     setBotRim(lead.accent, 0.4);
 
     this.bot = assembleBot(this.build, { name: 'GARAGE' });
@@ -267,17 +288,17 @@ export class GarageScene implements GameScene {
   private buildTurntableGeometry() {
     const g = new Geo();
     // base drum + top plate + inner ring + emissive edge strip
-    g.cyl(1.62, 1.7, 0.1, 64, 0.02, { p: [0, 0.05, 0], m: Mat.DARK, bevelSeg: 2 });
-    g.cyl(1.5, 1.52, 0.05, 64, 0.012, { p: [0, 0.075, 0], m: Mat.PRIMARY, bevelSeg: 2 });
-    g.cyl(1.42, 1.42, 0.012, 64, 0, { p: [0, 0.103, 0], m: Mat.SECONDARY });
-    g.torus(1.36, 0.012, { p: [0, 0.108, 0], radial: 96, tube: 6, m: Mat.EMISSIVE });
-    g.torus(0.62, 0.008, { p: [0, 0.108, 0], radial: 64, tube: 6, m: Mat.METAL });
-    g.torus(1.0, 0.006, { p: [0, 0.108, 0], radial: 64, tube: 6, m: Mat.METAL });
+    g.cyl(1.62, 1.7, 0.1, 128, 0.02, { p: [0, 0.05, 0], m: Mat.DARK, bevelSeg: 2 });
+    g.cyl(1.5, 1.52, 0.05, 128, 0.012, { p: [0, 0.075, 0], m: Mat.PRIMARY, bevelSeg: 2 });
+    g.cyl(1.42, 1.42, 0.012, 128, 0, { p: [0, 0.103, 0], m: Mat.SECONDARY });
+    g.torus(1.36, 0.012, { p: [0, 0.108, 0], radial: 192, tube: 6, m: Mat.EMISSIVE });
+    g.torus(0.62, 0.008, { p: [0, 0.108, 0], radial: 128, tube: 6, m: Mat.METAL });
+    g.torus(1.0, 0.006, { p: [0, 0.108, 0], radial: 128, tube: 6, m: Mat.METAL });
     for (let k = 0; k < 24; k++) {
       const a = (k / 24) * Math.PI * 2;
       g.box([0.16, 0.012, 0.03], { p: [Math.cos(a) * 1.23, 0.108, Math.sin(a) * 1.23], r: [0, -a, 0], m: k % 2 ? Mat.METAL : Mat.EMISSIVE, v: k % 2 ? Var.A : 0 }, 0.3);
     }
-    g.torus(1.665, 0.016, { p: [0, 0.055, 0], radial: 96, tube: 6, m: Mat.EMISSIVE });
+    g.torus(1.665, 0.016, { p: [0, 0.055, 0], radial: 192, tube: 8, m: Mat.EMISSIVE });
     return g.toGeometry();
   }
 
@@ -315,8 +336,10 @@ export class GarageScene implements GameScene {
     this.viewShift = this.viewShiftTarget = 0;
     this.appliedShift = NaN;
     this.camera.clearViewOffset();
+    this.set.setLogo(false);
     this.render(0, 0);
     gl.render(0);
+    this.set.setLogo(true);
     const src = gl.canvas;
     const side = Math.min(src.width, src.height);
     const out = document.createElement('canvas');
@@ -331,6 +354,7 @@ export class GarageScene implements GameScene {
     const c = new Color(hexColor);
     (this.backdrop.uniforms.cGlowB.value as Color).copy(c).multiplyScalar(0.12);
     this.rimA.color.copy(c);
+    this.set.setAccent(hexColor);
     const old = this.table;
     this.table = this.makeTable(hexColor, this.tableLivery);
     this.tableMesh.material = this.table.material;
@@ -389,7 +413,7 @@ export class GarageScene implements GameScene {
   }
 
   /** two-bot "versus" staging: player left, opponent right, facing each other (no turntable) */
-  setVersus(enemy: BotBuild | null): void {
+  setVersus(enemy: BotBuild | null, names?: [string, string]): void {
     if (this.versus) {
       this.scene.remove(this.versus.group);
       this.versus.enemy.dispose();
@@ -399,6 +423,9 @@ export class GarageScene implements GameScene {
       this.bot.root.rotation.set(0, 0, 0);
       this.turntable.visible = true;
       this.rig.autoSpin = 0.25;
+      this.set.setVersus(null);
+      this.rimA.color.set(this.accent);
+      this.rimB.color.set(0xff9a5a);
     }
     if (!enemy) return;
     const grp = new Group();
@@ -414,6 +441,10 @@ export class GarageScene implements GameScene {
     this.bot.setHandPose('both', 'fist');
     eb.setHandPose('both', 'fist');
     this.versus = { group: grp, enemy: eb };
+    // corner colours: the player's side blue, the rival's amber-red; the back rim lights follow
+    this.set.setVersus(names ? [{ name: names[0], color: 0x3d8bff }, { name: names[1], color: 0xff6a2a }] : null);
+    this.rimA.color.set(0xff7a3a);
+    this.rimB.color.set(0x4f8cff);
     this.rig.autoSpin = 0;
     this.rig.yaw = this.rig.yawTarget = 0;
     const H = Math.max(this.bot.height, eb.height);
@@ -475,6 +506,18 @@ export class GarageScene implements GameScene {
 
   render(_alpha: number, dt: number): void {
     this.clock += dt;
+    this.set.update(dt);
+    if (!this.versus && this.swayRange > 0 && this.spinBase > 0) {
+      // sway around the hero yaw: ease towards the turn-around points, flip there
+      let d = this.rig.yawTarget - this.heroYaw;
+      d -= Math.round(d / (Math.PI * 2)) * Math.PI * 2;
+      if (Math.abs(d) < 1.7) {
+        if (d > this.swayRange) this.spinSign = -1;
+        else if (d < -this.swayRange) this.spinSign = 1;
+      }
+      const ease = 0.35 + 0.65 * Math.cos(MathUtils.clamp(d / this.swayRange, -1, 1) * Math.PI * 0.5);
+      this.rig.autoSpin = this.spinBase * this.spinSign * ease;
+    }
     this.rig.update(dt);
     this.turntable.rotation.y = this.rig.yaw;
     // turntable: relaxed showroom pose; the versus staging keeps the fight stance
@@ -530,6 +573,7 @@ export class GarageScene implements GameScene {
     this.rig.detach();
     this.particles.dispose();
     this.versus?.enemy.dispose();
+    this.set.dispose();
     this.bot.dispose();
     this.table.dispose();
     this.envTex.dispose();

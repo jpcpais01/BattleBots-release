@@ -413,6 +413,24 @@ i.coin,.ic.coin.fly{flex:0 0 auto}
 .pause .slider{min-width:0}
 .btn.leave{color:var(--bad)}
 
+/* ---------- U4 fixes: list scroll affordance, garage footer, compact world-tour rows ---------- */
+.cupcard{min-height:max(38px,calc(var(--u)*11.4))}
+.cup-list{gap:calc(var(--u)*.9);padding-bottom:2px}
+.cup-list.more{-webkit-mask-image:linear-gradient(180deg,#000 calc(100% - var(--u)*9),transparent);mask-image:linear-gradient(180deg,#000 calc(100% - var(--u)*9),transparent)}
+.cup-list.more::after,.bracket.more::after{content:"";position:sticky;bottom:0;flex:0 0 auto;align-self:center;width:calc(var(--u)*3);height:calc(var(--u)*3);min-width:9px;min-height:9px;margin:calc(var(--u)*-2.4) 0 calc(var(--u)*.8);border:solid var(--brand);border-width:0 2.5px 2.5px 0;transform:rotate(45deg);animation:moreNudge 1.3s ease-in-out infinite;filter:drop-shadow(0 1px 2px rgba(0,0,0,.8))}
+@keyframes moreNudge{0%,100%{transform:translateY(0) rotate(45deg);opacity:.55}50%{transform:translateY(calc(var(--u)*1)) rotate(45deg);opacity:1}}
+.map-hint{bottom:calc(var(--safe-b) + var(--pad-y) - 2px);padding:calc(var(--u)*1) calc(var(--u)*3);background:rgba(8,10,16,.55);clip-path:var(--clip-slant);--k:calc(var(--u)*1.2)}
+/* garage: the list ends clear of the action button (fade, breathing room, a divider and a solid footer) */
+.g-right{gap:calc(var(--u)*1.2)}
+.g-list{padding-bottom:calc(var(--u)*5)}
+.g-right.more .g-list{-webkit-mask-image:linear-gradient(180deg,#000 calc(100% - var(--u)*6),transparent);mask-image:linear-gradient(180deg,#000 calc(100% - var(--u)*6),transparent)}
+.g-foot{position:relative;padding-top:calc(var(--u)*2.2);border-top:1px solid rgba(255,255,255,.12);z-index:2}
+.g-foot::before{content:"";position:absolute;left:0;right:0;top:-1px;height:1px;background:linear-gradient(90deg,var(--brand),transparent 40%);opacity:.7}
+.g-more{display:none}
+.g-right.more .g-more{display:block;position:absolute;left:50%;bottom:calc(var(--tap) + var(--u)*5.5);width:calc(var(--u)*2.6);height:calc(var(--u)*2.6);min-width:8px;min-height:8px;margin-left:calc(var(--u)*-1.3);border:solid var(--brand);border-width:0 2.5px 2.5px 0;transform:rotate(45deg);z-index:3;pointer-events:none;animation:moreNudge 1.3s ease-in-out infinite}
+.rw-acts .btn.ghost{padding:0 calc(var(--u)*3.4)}
+.rw-total .ic.coin{flex:0 0 auto}
+
 @media (max-height:380px){
   .setrow small{display:none}
 }
