@@ -1,15 +1,18 @@
 import { MANUFACTURERS } from '../../bots/data/manufacturers';
 import { getPart, partsForSlot } from '../../bots/data/parts';
 import { deriveStats, type DerivedStats } from '../../bots/data/stats';
-import type { BotBuild, PartDef, Slot } from '../../bots/data/types';
+import type { BotBuild, MakerId, PartDef, Slot } from '../../bots/data/types';
 import { SLOTS } from '../../bots/data/types';
 import { sfx } from '../../combat/sfxEvents';
 import { haptics } from '../../core/haptics';
 import type { GarageScene } from '../../scenes/garage';
-import { accentOf, button, price, stars, statRow, toast } from '../kit';
+import { accentOf, button, price, stars, toast } from '../kit';
 import { clear, fmt, h, hex, stagger } from '../dom';
 import { icon, iconEl, type IconName } from '../icons';
+import { partRole, specialOf } from '../partInfo';
 import { BaseScreen, type Params } from '../screen';
+
+const MAKERS: MakerId[] = ['kodiak', 'zephyr', 'talon', 'volta', 'aegis', 'scrapyard'];
 
 export const SLOT_LABEL: Record<Slot, string> = { head: 'HEAD', chest: 'CHEST', core: 'CORE', arms: 'ARMS', fists: 'FISTS', legs: 'LEGS' };
 export const SLOT_ICON: Record<Slot, IconName> = { head: 'head', chest: 'chest', core: 'core', arms: 'arms', fists: 'fists', legs: 'legs' };
@@ -59,7 +62,9 @@ export class GarageUiScreen extends BaseScreen {
   private statsHead!: HTMLElement;
   private chips!: HTMLElement;
   private footer!: HTMLElement;
-  private head!: HTMLElement;
+  private mkRail!: HTMLElement;
+  /** maker filter (null = all); persists across slots so one maker's whole set can be browsed slot by slot */
+  private maker: MakerId | null = null;
   private selId: string | null = null;
   private listPanel!: HTMLElement;
 
@@ -67,6 +72,7 @@ export class GarageUiScreen extends BaseScreen {
   private updateMore(): void {
     const l = this.list;
     this.listPanel.classList.toggle('more', l.scrollHeight - l.scrollTop - l.clientHeight > 8);
+    this.listPanel.classList.toggle('moreup', l.scrollTop > 8);
   }
 
   async setup(p: Params): Promise<void> {
@@ -89,8 +95,8 @@ export class GarageUiScreen extends BaseScreen {
     this.chips = h('div', { class: 'g-chips' });
     this.list = h('div', { class: 'g-list' });
     this.footer = h('div', { class: 'g-foot' });
-    this.head = h('div', { class: 'g-head' });
-    this.listPanel = h('div', { class: 'panel g-right st r', 'data-i': 2 }, this.head, this.list, this.footer);
+    this.mkRail = h('div', { class: 'g-mk', role: 'tablist', 'aria-label': 'Maker filter' });
+    this.listPanel = h('div', { class: 'panel g-right st r', 'data-i': 2 }, this.mkRail, this.list, this.footer);
     this.list.addEventListener('scroll', () => this.updateMore(), { passive: true });
     const stats = h('div', { class: 'panel flat g-stats st l', 'data-i': 7 }, h('div', { class: 'sec-h' }, h('b', null, 'BUILD'), h('span', { class: 'sp' }), this.statsHead), this.statsEl);
     this.root.append(
@@ -123,11 +129,16 @@ export class GarageUiScreen extends BaseScreen {
     const game = this.app.game;
     this.slot = s;
     this.selId = game.build[s];
+    // browsing one maker's set: preview that maker's part for the new slot straight away
+    if (this.maker) {
+      const mp = partsForSlot(s).find((x) => x.maker === this.maker);
+      if (mp) this.selId = mp.id;
+    }
     this.tiles.querySelectorAll<HTMLElement>('.stile').forEach((t) => t.classList.toggle('on', t.dataset.slot === s));
-    if (!first) this.g.setBuild({ ...game.build }, true);
+    if (!first) this.g.setBuild(this.selId !== game.build[s] ? this.viewBuild() : { ...game.build }, true);
     this.app.stage.focusSlot(s);
     if (!first) this.g.bot.hitPart(s, 'both', 0.3);
-    this.head.replaceChildren(iconEl(SLOT_ICON[s]), h('b', { class: 'disp' }, SLOT_LABEL[s]), h('span', { class: 'sp' }), h('span', { class: 'tx3' }, `${partsForSlot(s).length}`));
+    this.renderMakers();
     this.renderList();
     this.renderStats(false);
     this.renderFooter();
@@ -139,17 +150,59 @@ export class GarageUiScreen extends BaseScreen {
     return b;
   }
 
+  /** maker filter: one chip per maker, tap again to clear (a dot marks the maker whose part is equipped in this slot) */
+  private renderMakers(): void {
+    const game = this.app.game;
+    const eqMaker = getPart(game.build[this.slot]).maker;
+    const chip = (id: MakerId | null): HTMLElement => {
+      const m = id ? MANUFACTURERS[id] : null;
+      const b = h('button', { class: 'mkc' + (this.maker === id ? ' on' : '') + (id && id === eqMaker ? ' eq' : ''), type: 'button', role: 'tab', 'aria-selected': this.maker === id ? 'true' : 'false', 'aria-label': m ? m.name : 'All makers', style: m ? `--ac:${hex(m.accent)}` : '', data: { maker: id ?? 'all', snd: 'tab' } },
+        h('span', { class: 'md' }, m ? m.name[0] : iconEl('grid')));
+      b.addEventListener('click', () => this.setMaker(this.maker === id ? null : id));
+      return b;
+    };
+    this.mkRail.replaceChildren(...MAKERS.map((id) => chip(id)));
+  }
+
+  private setMaker(id: MakerId | null): void {
+    if (this.maker === id) return;
+    const game = this.app.game;
+    this.maker = id;
+    this.selId = game.build[this.slot];
+    if (id) {
+      const mp = partsForSlot(this.slot).find((x) => x.maker === id);
+      if (mp) {
+        this.selId = mp.id;
+        game.markSeen(mp.id);
+      }
+    }
+    this.g.swapPart(this.viewBuild(), this.slot);
+    this.app.stage.focusSlot(this.slot);
+    haptics.play('light');
+    this.mkRail.querySelectorAll<HTMLElement>('.mkc').forEach((c) => {
+      const on = (c.dataset.maker ?? 'all') === (id ?? 'all');
+      c.classList.toggle('on', on);
+      c.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    this.renderList();
+    this.renderStats(true);
+    this.renderFooter();
+  }
+
   private renderList(): void {
     const game = this.app.game;
     clear(this.list);
     const equipped = game.build[this.slot];
     const cur = deriveStats(game.build);
-    const parts = partsForSlot(this.slot).slice().sort((a, b) => (a.id === equipped ? -1 : b.id === equipped ? 1 : 0) || Number(game.owns(b.id)) - Number(game.owns(a.id)) || a.tier - b.tier || a.price - b.price);
+    const parts = partsForSlot(this.slot)
+      .filter((p) => !this.maker || p.maker === this.maker)
+      .sort((a, b) => (a.id === equipped ? -1 : b.id === equipped ? 1 : 0) || Number(game.owns(b.id)) - Number(game.owns(a.id)) || a.tier - b.tier || a.price - b.price);
     parts.forEach((p, i) => {
       const owned = game.owns(p.id);
       const isEq = p.id === equipped;
       const sel = p.id === this.selId;
       const m = MANUFACTURERS[p.maker];
+      const sp = specialOf(p);
       const next = deriveStats(game.withPart(p.id));
       const deltas = isEq ? [] : deltasFor(cur, next, sel ? 3 : 1);
       const req = p.requires && getPart(game.build[p.requires.slot]).maker !== p.requires.maker;
@@ -157,20 +210,29 @@ export class GarageUiScreen extends BaseScreen {
         ? h('span', { class: 'tag brand', 'aria-label': 'Equipped' }, iconEl('check'))
         : owned ? null : price(p.price);
       const dl = deltas.map((d) => h('span', { class: `delta ${d.good ? 'up' : 'dn'}` }, `${d.text} ${d.label}`));
-      const card = h('div', { class: `pcard pressable st r${sel ? ' sel' : ''}${isEq ? ' eq' : ''}${owned ? '' : ' unowned'}`, style: `--ac:${hex(m.accent)}`, data: { id: p.id, i: 4 + i, snd: 'tick' } },
+      const card = h('div', { class: `pcard pressable st r${sel ? ' sel' : ''}${isEq ? ' eq' : ''}${owned ? '' : ' unowned'}${sp ? ' has-sp' : ''}`, style: `--ac:${hex(m.accent)}`, data: { id: p.id, i: 4 + i, snd: 'tick' } },
         h('div', { class: 'pc-row' },
           h('span', { class: 'pc-ic' }, iconEl(SLOT_ICON[p.slot])),
           h('div', { class: 'pc-main' },
             h('div', { class: 'pc-name ellip' }, p.name, game.isFresh(p.id) ? h('span', { class: 'tag good', style: 'margin-left:.6em;height:calc(var(--u)*4.4)' }, 'NEW') : null),
-            h('div', { class: 'pc-sub' }, h('span', { class: 'mkn' }, m.name), stars(p.tier))),
+            h('div', { class: 'pc-sub' }, h('span', { class: 'mkn' }, m.name), stars(p.tier)),
+            sp ? h('div', { class: 'pc-sp' }, iconEl(sp.icon), h('b', null, sp.name), h('span', { class: 'ellip' }, sp.desc)) : null),
           h('div', { class: 'pc-end' }, state, sel ? null : (dl[0] ?? null))),
         sel ? h('div', { class: 'pc-more' },
-          h('div', { class: 'pc-blurb' }, p.blurb),
-          dl.length ? h('div', { class: 'pc-deltas' }, ...dl) : h('div', { class: 'pc-spec' }, this.specialLine(p)),
+          sp
+            ? h('div', { class: 'pc-spec' }, h('span', { class: 'si' }, iconEl(sp.icon)), h('div', null, h('div', { class: 'k' }, p.slot === 'fists' ? 'FIST SPECIAL' : 'LEG SPECIAL'), h('b', null, sp.name), h('p', null, sp.desc)))
+            : h('div', { class: 'pc-blurb' }, p.blurb),
+          h('div', { class: 'pc-role' }, partRole(p)),
+          dl.length ? h('div', { class: 'pc-deltas' }, ...dl) : null,
           req ? h('span', { class: 'tag warn' }, iconEl('warn'), `Needs ${p.requires!.maker.toUpperCase()} ${p.requires!.slot.toUpperCase()}`) : null) : null);
       card.addEventListener('click', () => this.pick(p));
       this.list.appendChild(card);
     });
+    if (this.maker) {
+      const all = button('Show all makers', { ghost: true, icon: 'grid', cls: 'wide mk-all', onClick: () => this.setMaker(null) });
+      all.classList.add('st', 'r');
+      this.list.appendChild(all);
+    }
     const selEl = this.list.querySelector('.sel');
     selEl?.scrollIntoView({ block: 'nearest' });
     this.updateMore();
@@ -191,16 +253,6 @@ export class GarageUiScreen extends BaseScreen {
       const b = button(h('span', { class: 'price' }, can ? 'BUY' : 'NEED', ' ', price(can ? p.price : p.price - game.credits)), { primary: can, cls: 'wide' + (can ? '' : ' cant'), snd: can ? 'buy' : 'error', onClick: () => this.buy(p) });
       this.footer.appendChild(b);
     }
-  }
-
-  private specialLine(p: PartDef): string {
-    const s = p.stats as Record<string, number | string>;
-    if (p.slot === 'fists') return `Special: ${s.special}`;
-    if (p.slot === 'legs') return `Load ${s.loadCapacity} kg · Dodge ${(Number(s.dodge) * 100).toFixed(0)}% · Kick ${s.kickPower}`;
-    if (p.slot === 'core') return `Stability ${s.stability} · Regen ${s.energyRegen} · Turn ${s.turnSpeed}`;
-    if (p.slot === 'head') return `Accuracy ${s.accuracy} · Reaction ${s.reaction} ms`;
-    if (p.slot === 'arms') return `Punch speed ${s.punchSpeed} · Reach ${s.reach}`;
-    return `Energy ${s.energyCap} · HP ${p.hp} · Armor ${(p.armor * 100).toFixed(0)}%`;
   }
 
   private pick(p: PartDef): void {
@@ -256,14 +308,30 @@ export class GarageUiScreen extends BaseScreen {
       const v = r.get(s);
       const o = r.get(eq);
       const diff = v - o;
-      if (!differs || Math.abs(diff) < (r.max > 100 ? 0.5 : 0.04)) return statRow(r.label, v, r.max, r.fmt(v));
-      return statRow(r.label, o, r.max, r.fmt(v), { ghost: v, dir: diff > 0 ? 'up' : 'dn', delta: `${diff > 0 ? '+' : '−'}${r.dfmt(Math.abs(diff))}` });
+      const frac = (x: number): number => Math.max(0.02, Math.min(1, x / r.max));
+      const changed = differs && Math.abs(diff) >= (r.max > 100 ? 0.5 : 0.04);
+      const track = h('div', { class: 'bar' });
+      if (changed) {
+        const a = h('i', { class: diff > 0 ? 'gain' : 'loss' });
+        a.style.transform = `scaleX(${frac(Math.max(v, o))})`;
+        const b = h('i');
+        b.style.transform = `scaleX(${frac(Math.min(v, o))})`;
+        b.style.zIndex = '3';
+        track.append(a, b);
+      } else {
+        const f = h('i');
+        f.style.transform = `scaleX(${frac(v)})`;
+        track.appendChild(f);
+      }
+      return h('div', { class: 'gs' },
+        h('div', { class: 'gs-t' }, h('span', null, r.label), h('b', { class: 'num' }, r.fmt(v)), changed ? h('em', { class: `d ${diff > 0 ? 'up' : 'dn'}` }, `${diff > 0 ? '▲' : '▼'}${r.dfmt(Math.abs(diff))}`) : null),
+        track);
     }));
     void animate;
     const sets = s.setBonuses;
     this.chips.replaceChildren();
     if (s.overloaded) this.chips.appendChild(h('div', { class: 'gchip warn' }, iconEl('warn'), h('span', null, h('b', null, 'Overloaded'), ` legs carry ${s.loadCapacity} kg, build is ${fmt(s.massAboveLegs)} kg (−25% speed)`)));
-    for (const w of s.warnings) if (!w.startsWith('Overloaded')) this.chips.appendChild(h('div', { class: 'gchip warn' }, iconEl('warn'), h('span', null, w)));
+    for (const w of s.warnings) if (!w.startsWith('Overloaded')) this.chips.appendChild(h('div', { class: 'gchip warn' }, iconEl('warn'), h('span', null, w.replace(/requires a /, 'needs '))));
     if (sets.length) {
       const m = MANUFACTURERS[sets[0].maker];
       this.chips.appendChild(h('div', { class: 'gchip', style: `--ac:${hex(m.accent)}` }, iconEl('bolt'), h('span', null, h('b', null, `${m.name} set ${sets[0].count}/6`), ` ${m.setBonus.desc}`)));
