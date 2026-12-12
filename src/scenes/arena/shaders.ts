@@ -279,7 +279,7 @@ export function createBarrierMaterial(theme: ArenaTheme, u: ArenaUniforms): Shad
     depthWrite: false,
     side: DoubleSide,
     blending: AdditiveBlending,
-    uniforms: { uTime: u.uTime, uColA: new Uniform(new Color(theme.led)), uColB: new Uniform(new Color(theme.led2)), uGain: new Uniform(1.5) },
+    uniforms: { uTime: u.uTime, uColA: new Uniform(new Color(theme.led)), uColB: new Uniform(new Color(theme.led2)), uGain: new Uniform(0.95) },
     vertexShader: /* glsl */ `varying vec2 vUv; varying vec3 vW; void main(){ vUv = uv; vec4 wp = modelMatrix * vec4(position, 1.0); vW = wp.xyz; gl_Position = projectionMatrix * viewMatrix * wp; }`,
     fragmentShader: /* glsl */ `
       uniform float uTime; uniform vec3 uColA; uniform vec3 uColB; uniform float uGain;

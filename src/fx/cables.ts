@@ -50,8 +50,8 @@ export class CableFx {
     this.mesh = new Mesh(g, new MeshBasicMaterial({ vertexColors: true, side: DoubleSide, fog: false }));
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 8;
-    this.mesh.visible = false;
-    this.mesh.name = 'cables';
+    this.mesh.name = 'cables'; // always visible (draw range 0 = nothing drawn) so its program compiles with the scene
+
   }
 
   /** hang `n` cables from a moving anchor (world position getter) for `life` seconds */
@@ -79,7 +79,6 @@ export class CableFx {
 
   clear(): void {
     this.cables.length = 0;
-    this.mesh.visible = false;
     this.geo.setDrawRange(0, 0);
   }
 
@@ -150,7 +149,6 @@ export class CableFx {
         }
       }
     }
-    this.mesh.visible = vi > 0;
     this.geo.setDrawRange(0, (vi / 4) * 6);
     (this.geo.attributes.position as BufferAttribute).needsUpdate = true;
     (this.geo.attributes.color as BufferAttribute).needsUpdate = true;

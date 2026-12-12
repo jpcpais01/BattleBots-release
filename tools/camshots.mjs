@@ -26,6 +26,7 @@ page.on('pageerror', (e) => logs.push('pageerror: ' + e.message + '\n' + (e.stac
 await page.goto(`http://127.0.0.1:${PORT}/?scene=fight&a=talon&b=aegis&styleA=aggressor&styleB=counter&seed=2&difficulty=3&dynres=0&theme=${theme}&${query}`);
 await page.waitForFunction(() => window.__bb && window.__bb.ready, null, { timeout: 240000 });
 await page.evaluate(() => { __bb.freeze(true); __bb.setTimeScale(0); __bb.skipTo('fight'); });
+const prog0 = await page.evaluate(() => __bb.getState().memory.programs);
 await page.evaluate((n) => __bb.step(n), steps);
 if (dmg) await page.evaluate((d) => { const s = __bb.scene(); const f = s.fighters[1]; for (const k of Object.keys(f.hp)) { if (f.maxHp[k] > 0 && !f.detached[k]) { f.hp[k] = f.maxHp[k] * (1 - d); f.syncDamage(k); } } f.bot.clearHits(); for (let i = 0; i < Math.round(d * 10); i++) for (const slot of ['chest', 'head', 'core', 'arms', 'legs']) f.bot.hitPart(slot, 'both', 0.6); for (let k = 0; k < 14; k++) f.bot.update(0.5); }, +dmg);
 if (det) await page.evaluate((p) => { const s = __bb.scene(); s.world.detach(s.fighters[1], p, 0.9, 1, 0, s.fighters[0]); for (let i = 0; i < 24; i++) { __bb.step(5); if (s.replay.playing) s.endReplay(); } }, det);
@@ -35,7 +36,7 @@ for (const sh of shots) {
   await page.evaluate((n) => __bb.step(n), extra);
   await page.screenshot({ path: `${out}/${tag}_${sh}.png` });
 }
-const st = await page.evaluate(() => { const s = __bb.getState(); const f = __bb.scene(); return { dc: s.drawCalls, tri: s.triangles, mem: s.memory, particles: f.particles && f.particles.alive, cables: f.cables && f.cables.mesh.visible }; });
-console.log(tag, JSON.stringify(st));
+const st = await page.evaluate(() => { const s = __bb.getState(); const f = __bb.scene(); return { dc: s.drawCalls, tri: s.triangles, mem: s.memory, particles: f.particles && f.particles.alive, cables: f.cables && f.cables.mesh.geometry.drawRange.count }; });
+console.log(tag, JSON.stringify(st), 'programs at fight start:', prog0);
 if (logs.length) console.log('LOGS', logs.slice(0, 8).join('\n'));
 await browser.close();
