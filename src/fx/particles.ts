@@ -649,12 +649,13 @@ export class Particles {
 
   /** a jet of steam / hot vapour from a damaged joint along (dx,dy,dz): pale, fast, billowing */
   steam(x: number, y: number, z: number, dx: number, dy: number, dz: number, n: number, speed = 1.6, size = 0.22): void {
+    n = Math.max(1, Math.round(n * 0.6));
     for (let i = 0; i < n; i++) {
       const sp = speed * this.rr(0.6, 1.2);
       this.emit(
         x + this.rr(-0.02, 0.02), y, z + this.rr(-0.02, 0.02),
         dx * sp + this.rr(-0.25, 0.25), dy * sp + this.rr(0.1, 0.5), dz * sp + this.rr(-0.25, 0.25),
-        this.rr(0.6, 1.1), size * 0.3, size * 1.8, 0.95, 0.94, 0.93, 0.6, 0.7, 0.7, 0.72, 0,
+        this.rr(0.6, 1.1), size * 0.3, size * 1.8, 0.55, 0.55, 0.56, 0.35, 0.4, 0.4, 0.42, 0,
         -0.45, 1.6, this.rr(-1.2, 1.2), 0, TILE.steam, 0,
       );
     }
