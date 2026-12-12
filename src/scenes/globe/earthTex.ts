@@ -81,7 +81,7 @@ function polylineBlobs(g: CanvasRenderingContext2D, W: number, H: number, pts: R
  */
 export function bakeEarth(renderer: WebGLRenderer, size: number, anisotropy: number): EarthTextures {
   const W = size, H = size / 2;
-  const small = Math.max(512, size / 2);
+  const small = Math.max(1024, size / 2);
   const rings = decodeLand();
 
   // ---- canvas A: land mask (r), desert (g), forest (b)
@@ -163,7 +163,7 @@ export function bakeEarth(renderer: WebGLRenderer, size: number, anisotropy: num
   const mat = (mode: number, octaves: number): ShaderMaterial =>
     new ShaderMaterial({
       defines: { MODE: mode, OCT: octaves },
-      uniforms: { tA: { value: tA }, tB: { value: tB }, tC: { value: tC }, tCoast: { value: tCoast }, uTexel: { value: new Vector2(1.15 / W, 1.15 / H) } },
+      uniforms: { tA: { value: tA }, tB: { value: tB }, tC: { value: tC }, tCoast: { value: tCoast }, uTexel: { value: new Vector2(1.15 / W, 1.15 / H) }, uTexelB: { value: new Vector2(1 / small, 2 / small) } },
       vertexShader: BAKE_VERT,
       fragmentShader: BAKE_FRAG,
       depthTest: false,
@@ -216,46 +216,66 @@ export function bakeEarth(renderer: WebGLRenderer, size: number, anisotropy: num
 
 /** procedural moon map (maria + craters) for the Orbital Championship */
 export function moonTexture(): CanvasTexture {
-  const [c, g] = mk(512, 256);
+  const [c, g] = mk(1024, 512);
   let s = 11;
   const rnd = (): number => ((s = (s * 16807) % 2147483647) / 2147483647);
-  g.fillStyle = '#8d8a86';
-  g.fillRect(0, 0, 512, 256);
-  // mottling
-  for (let i = 0; i < 260; i++) {
-    const x = rnd() * 512, y = rnd() * 256, r = 10 + rnd() * 40;
+  g.fillStyle = '#85858a';
+  g.fillRect(0, 0, 1024, 512);
+  // large soft mottling (regolith albedo variation)
+  for (let i = 0; i < 380; i++) {
+    const x = rnd() * 1024, y = rnd() * 512, r = 14 + rnd() * 70;
     const gr = g.createRadialGradient(x, y, 0, x, y, r);
-    const v = rnd() < 0.5 ? '255,255,255' : '40,38,36';
-    gr.addColorStop(0, `rgba(${v},${0.05 + rnd() * 0.07})`);
+    const v = rnd() < 0.5 ? '255,255,255' : '30,30,32';
+    gr.addColorStop(0, `rgba(${v},${0.04 + rnd() * 0.06})`);
     gr.addColorStop(1, `rgba(${v},0)`);
     g.fillStyle = gr;
     g.fillRect(x - r, y - r, r * 2, r * 2);
   }
-  // maria
-  for (let i = 0; i < 14; i++) {
-    const x = 90 + rnd() * 330, y = 50 + rnd() * 150, r = 24 + rnd() * 46;
+  // maria: dark, irregular, low contrast patches
+  for (let i = 0; i < 18; i++) {
+    const x = 160 + rnd() * 700, y = 90 + rnd() * 300, r = 40 + rnd() * 90;
     const gr = g.createRadialGradient(x, y, 0, x, y, r);
-    gr.addColorStop(0, 'rgba(52,54,60,0.75)');
-    gr.addColorStop(0.7, 'rgba(60,60,64,0.55)');
-    gr.addColorStop(1, 'rgba(60,60,64,0)');
+    gr.addColorStop(0, 'rgba(44,44,48,0.5)');
+    gr.addColorStop(0.7, 'rgba(50,50,54,0.34)');
+    gr.addColorStop(1, 'rgba(50,50,54,0)');
     g.fillStyle = gr;
     g.save();
     g.translate(x, y);
-    g.scale(1, 0.8);
+    g.rotate(rnd() * 3);
+    g.scale(1, 0.55 + rnd() * 0.4);
     g.translate(-x, -y);
     g.fillRect(x - r, y - r, r * 2, r * 2);
     g.restore();
   }
-  // craters
-  for (let i = 0; i < 520; i++) {
-    const x = rnd() * 512, y = rnd() * 256, r = 1.5 + Math.pow(rnd(), 2.6) * 15;
-    const gr = g.createRadialGradient(x, y, r * 0.15, x, y, r);
-    gr.addColorStop(0, 'rgba(30,29,28,0.5)');
-    gr.addColorStop(0.72, 'rgba(40,38,36,0.28)');
-    gr.addColorStop(0.9, 'rgba(240,238,232,0.4)');
-    gr.addColorStop(1, 'rgba(240,238,232,0)');
+  // craters: many small ones with a dark floor, a thin bright rim and a soft shadow side; a few big ones with a central peak
+  for (let i = 0; i < 1500; i++) {
+    const x = rnd() * 1024, y = rnd() * 512, r = 1.2 + Math.pow(rnd(), 3.0) * 26;
+    const gr = g.createRadialGradient(x, y, r * 0.2, x, y, r);
+    gr.addColorStop(0, 'rgba(34,34,36,0.34)');
+    gr.addColorStop(0.75, 'rgba(48,48,50,0.2)');
+    gr.addColorStop(0.92, 'rgba(210,210,214,0.22)');
+    gr.addColorStop(1, 'rgba(210,210,214,0)');
     g.fillStyle = gr;
     g.fillRect(x - r, y - r, r * 2, r * 2);
+    if (r > 10) {
+      g.fillStyle = 'rgba(190,190,194,0.2)';
+      g.beginPath();
+      g.arc(x, y, r * 0.1, 0, Math.PI * 2);
+      g.fill();
+    }
+  }
+  // bright ray systems from a few fresh impacts
+  for (let i = 0; i < 4; i++) {
+    const x = rnd() * 1024, y = 60 + rnd() * 390;
+    for (let k = 0; k < 14; k++) {
+      const a = rnd() * Math.PI * 2, L = 30 + rnd() * 70;
+      g.strokeStyle = 'rgba(235,235,238,0.07)';
+      g.lineWidth = 1 + rnd() * 2;
+      g.beginPath();
+      g.moveTo(x, y);
+      g.lineTo(x + Math.cos(a) * L, y + Math.sin(a) * L);
+      g.stroke();
+    }
   }
   const t = new CanvasTexture(c);
   t.anisotropy = 4;

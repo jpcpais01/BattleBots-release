@@ -16,9 +16,18 @@ void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 export const BAKE_FRAG = /* glsl */ `
 precision highp float;
 varying vec2 vUv;
-uniform sampler2D tA; uniform sampler2D tB; uniform sampler2D tC; uniform sampler2D tCoast; uniform vec2 uTexel;
+uniform sampler2D tA; uniform sampler2D tB; uniform sampler2D tC; uniform sampler2D tCoast; uniform vec2 uTexel; uniform vec2 uTexelB;
 const float PI = 3.14159265;
 ${NOISE}
+// mountain / ice / steppe map: wide 13-tap blur (about 3 texels) so the low-res painted ridges have no pixel steps once thresholded
+vec4 blurB(vec2 uv){
+  vec2 t = uTexelB * 1.6;
+  vec4 s = texture2D(tB, uv) * 4.0;
+  s += (texture2D(tB, uv + vec2(t.x, 0.0)) + texture2D(tB, uv - vec2(t.x, 0.0)) + texture2D(tB, uv + vec2(0.0, t.y)) + texture2D(tB, uv - vec2(0.0, t.y))) * 2.0;
+  s += texture2D(tB, uv + t) + texture2D(tB, uv - t) + texture2D(tB, uv + vec2(t.x, -t.y)) + texture2D(tB, uv + vec2(-t.x, t.y));
+  s += (texture2D(tB, uv + vec2(t.x * 2.2, 0.0)) + texture2D(tB, uv - vec2(t.x * 2.2, 0.0)) + texture2D(tB, uv + vec2(0.0, t.y * 2.2)) + texture2D(tB, uv - vec2(0.0, t.y * 2.2))) * 0.75;
+  return s / 19.0;
+}
 float fbmN(vec3 p){
   float a = 0.5, s = 0.0, t = 0.0;
   for (int i = 0; i < OCT; i++) { s += a * vnoise(p); t += a; p = p * 2.03 + vec3(1.7, 9.2, 3.3); a *= 0.5; }
@@ -57,7 +66,10 @@ void main(){
   float cov = A.r * 4.0;
   cov += (texture2D(tA, vUv + vec2(uTexel.x, 0.0)).r + texture2D(tA, vUv - vec2(uTexel.x, 0.0)).r + texture2D(tA, vUv + vec2(0.0, uTexel.y)).r + texture2D(tA, vUv - vec2(0.0, uTexel.y)).r) * 2.0;
   cov += texture2D(tA, vUv + uTexel).r + texture2D(tA, vUv - uTexel).r + texture2D(tA, vUv + vec2(uTexel.x, -uTexel.y)).r + texture2D(tA, vUv + vec2(-uTexel.x, uTexel.y)).r;
-  cov /= 16.0;
+  vec2 u2 = uTexel * 2.0;
+  cov += (texture2D(tA, vUv + vec2(u2.x, 0.0)).r + texture2D(tA, vUv - vec2(u2.x, 0.0)).r + texture2D(tA, vUv + vec2(0.0, u2.y)).r + texture2D(tA, vUv - vec2(0.0, u2.y)).r) * 0.75;
+  cov += (texture2D(tA, vUv + u2).r + texture2D(tA, vUv - u2).r + texture2D(tA, vUv + vec2(u2.x, -u2.y)).r + texture2D(tA, vUv + vec2(-u2.x, u2.y)).r) * 0.5;
+  cov /= 21.0;
   float land = smoothstep(0.36, 0.64, cov);
   float depthK = smoothstep(0.03, 0.4, coast + (n2 - 0.5) * 0.12);
   float seaIce = seaIceAt(latDeg, n2);
@@ -73,7 +85,7 @@ void main(){
   // the painted biome maps are domain-warped so the blobs lose their ellipse shapes
   vec2 wp = (vec2(fbmN(n * 6.0 + 2.0), fbmN(n * 6.0 + 11.0)) - 0.5) * 0.05;
   vec4 Aw = texture2D(tA, vUv + wp);
-  vec4 B = texture2D(tB, vUv + wp);
+  vec4 B = blurB(vUv + wp);
   float n4 = fbmN(n * 42.0 + 3.0);
   float rg1 = 1.0 - abs(2.0 * fbmN(n * 30.0 + 5.0) - 1.0);
   float rg2 = 1.0 - abs(2.0 * vnoise(n * 95.0 + 2.0) - 1.0);
@@ -109,14 +121,14 @@ void main(){
   c = mix(c, sand, desert);
   float rockK = smoothstep(0.4, 0.78, mountH + (n4 - 0.5) * 0.35);
   c = mix(c, rock * (0.7 + 0.6 * n4) * (0.85 + 0.35 * rg2), rockK * 0.75 * (1.0 - desert * 0.3));
-  float snowAlt = smoothstep(0.78, 1.02, mountH + (rg2 - 0.5) * 0.3) * smoothstep(0.7, 1.0, mount);
+  float snowAlt = smoothstep(0.7, 1.15, mountH + (rg2 - 0.5) * 0.42 + (n4 - 0.5) * 0.2) * smoothstep(0.45, 1.0, mount) * 0.8;
   float coldK = smoothstep(26.0, 56.0, al);
   float snow = clamp(snowAlt * (0.1 + 0.9 * coldK), 0.0, 1.0);
   float iceBlob = smoothstep(0.3, 0.7, B.g + (n2 - 0.5) * 0.7);
   float antarctic = 1.0 - smoothstep(-68.0, -62.0, latDeg + (n1 - 0.5) * 5.0);
   float arcticLand = smoothstep(72.0, 80.0, latDeg + (n2 - 0.5) * 8.0);
   snow = max(snow, max(max(iceBlob, antarctic), arcticLand * 0.9));
-  c = mix(c, vec3(0.72, 0.78, 0.84) * (0.9 + 0.2 * n3), snow);
+  c = mix(c, vec3(0.66, 0.7, 0.74) * (0.85 + 0.25 * n3), snow);
   c *= 0.85 + 0.3 * n3;
 
   vec3 deep = vec3(0.004, 0.022, 0.075);
@@ -335,10 +347,11 @@ uniform sampler2D tMoon; uniform vec3 uSunV;
 void main(){
   vec3 m = texture2D(tMoon, vUv).rgb;
   m = m * m;
+  m = vec3(dot(m, vec3(0.3, 0.59, 0.11))) * vec3(1.0, 0.99, 0.97);
   float ndl = dot(normalize(vVN), uSunV);
   vec3 col = m * (vec3(1.0, 0.96, 0.9) * 2.2 * smoothstep(-0.03, 0.2, ndl) * max(ndl, 0.0) + vec3(0.02, 0.025, 0.045));
   float rim = pow(1.0 - max(normalize(vVN).z, 0.0), 3.0);
-  col += vec3(0.5, 0.35, 1.0) * rim * 0.25;
+  col += vec3(0.38, 0.4, 0.55) * rim * 0.16;
   gl_FragColor = vec4(col, 1.0);
 }`;
 export const MOON_VERT = /* glsl */ `
