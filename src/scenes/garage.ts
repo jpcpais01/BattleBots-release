@@ -29,6 +29,8 @@ import { BotMaterialHandle, setBotRim } from '../render/materials/botMaterial';
 import type { GradeConfig } from '../render/post';
 import { Particles } from '../fx/particles';
 import { MathUtils } from 'three';
+import { EffectPass, SMAAEffect, SMAAPreset } from 'postprocessing';
+import { bus } from '../core/events';
 import type { GameScene, SceneContext } from './types';
 import { applyShowroomPose } from './showroom';
 import { StageSet } from './stageSet';
@@ -113,6 +115,9 @@ export class GarageScene implements GameScene {
   private table: BotMaterialHandle;
   private keyLight: DirectionalLight;
   private disposables: Array<{ dispose(): void }> = [];
+  /** menu-only SMAA pass (tiers whose fight scene runs without AA); lives on the shared composer only while this scene is current */
+  private menuAaPass: EffectPass | null = null;
+  private menuAaOff: (() => void) | null = null;
   private time = 0;
   private envTex: Texture;
   private floorMat: ShaderMaterial;
@@ -232,6 +237,10 @@ export class GarageScene implements GameScene {
     this.bot = assembleBot(this.build, { name: 'GARAGE' });
     this.mountBot();
     ctx.gl.setGrade(this.grade, this.tone);
+    // leaving the stage (fight / arena / lab) takes the pass off the shared composer again; the fight keeps its own tier AA
+    this.menuAaOff = bus.on('sceneChange', (e) => {
+      if (e.to !== 'garage') this.dropMenuAa();
+    });
     this.frameBot();
     if (opts.hand) this.bot.setHandPose('both', opts.hand as HandPoseName);
     if (opts.handr) this.bot.setHandPose('R', opts.handr as HandPoseName);
@@ -512,7 +521,28 @@ export class GarageScene implements GameScene {
     this.time += dt;
   }
 
+  /** SMAA (LOW preset) on the stage for tiers whose fight AA is off. Idempotent; re-adds after a post-stack rebuild (tier change). */
+  private ensureMenuAa(): void {
+    const { gl } = this.ctx;
+    const quality = gl.quality;
+    if (quality.menuAa !== 'smaa' || quality.aa === 'smaa') return;
+    const composer = gl.post.composer;
+    if (this.menuAaPass && composer.passes.includes(this.menuAaPass)) return;
+    this.menuAaPass = new EffectPass(this.camera, new SMAAEffect({ preset: SMAAPreset.LOW }));
+    composer.addPass(this.menuAaPass);
+  }
+
+  private dropMenuAa(): void {
+    const pass = this.menuAaPass;
+    if (!pass) return;
+    this.menuAaPass = null;
+    const composer = this.ctx.gl.post.composer;
+    if (composer.passes.includes(pass)) composer.removePass(pass);
+    pass.dispose();
+  }
+
   render(_alpha: number, dt: number): void {
+    this.ensureMenuAa();
     this.clock += dt;
     this.set.update(dt);
     if (!this.versus && this.swayRange > 0 && this.spinBase > 0) {
@@ -578,6 +608,8 @@ export class GarageScene implements GameScene {
   }
 
   dispose(): void {
+    this.menuAaOff?.();
+    this.dropMenuAa();
     this.rig.detach();
     this.particles.dispose();
     this.versus?.enemy.dispose();
