@@ -37,9 +37,9 @@ for (const [id, sg] of [['hitHeavyA', 1], ['hitHeavyB', -1]] as const) {
   add({
     id, kind: 'react', blendIn: 0.05, turnMul: 0.35,
     segs: [
-      sp(REC, 0.1, { ...arms(0.78, 0.18, 0.2), pDrop: 0.2, pYaw: -0.22 + 0.3 * sg, sYaw: -0.2 + 0.5 * sg, cYaw: 0.2 * sg, sPitch: -0.12, sRoll: 0.1 * sg, nPitch: -0.2, look: 0.6 }),
-      sp(REC, 0.14, { ...arms(0.98, 0.08, -0.06), pDrop: 0.25, pYaw: -0.22 + 0.48 * sg, sYaw: -0.2 + 0.7 * sg, cYaw: 0.32 * sg, sPitch: 0.12, sRoll: -0.16 * sg, nPitch: 0.1, nYaw: -0.25 * sg, look: 0.45 }),
-      sp(REC, 0.15, { ...arms(0.84, 0.02, 0.1), pDrop: 0.17, pYaw: -0.22 + 0.2 * sg, sYaw: -0.2 + 0.32 * sg, cYaw: 0.12 * sg, sPitch: 0.18, sRoll: 0.06 * sg, nPitch: 0.12, look: 0.7 }),
+      sp(REC, 0.1, { ...arms(0.82, 0.04, 0.12), pDrop: 0.2, pYaw: -0.22 + 0.3 * sg, sYaw: -0.2 + 0.5 * sg, cYaw: 0.2 * sg, sPitch: -0.12, sRoll: 0.1 * sg, nPitch: -0.2, look: 0.6 }),
+      sp(REC, 0.14, { ...arms(1.0, -0.26, -0.3), pDrop: 0.25, pYaw: -0.22 + 0.48 * sg, sYaw: -0.2 + 0.7 * sg, cYaw: 0.32 * sg, sPitch: 0.12, sRoll: -0.16 * sg, nPitch: 0.1, nYaw: -0.25 * sg, look: 0.45 }),
+      sp(REC, 0.15, { ...arms(0.86, -0.2, -0.06), pDrop: 0.17, pYaw: -0.22 + 0.2 * sg, sYaw: -0.2 + 0.32 * sg, cYaw: 0.12 * sg, sPitch: 0.18, sRoll: 0.06 * sg, nPitch: 0.12, look: 0.7 }),
       sp(REC, 0.18, { pDrop: 0.1, sYaw: -0.22, sPitch: 0.14 }),
       sp(REC, 0.14),
     ],
@@ -127,7 +127,7 @@ function fall(id: string, dir: 1 | -1, lie: number, getup: boolean, ko: boolean)
     // the body slides away from the attacker while it topples, then stays put
     root: [{ t0: 0, t1: 0.52, z: away * (dir === 1 ? 0.55 : 0.35), ease: E.out2 }],
     iframes: ko ? [0, 99] : [0.12, 99],
-    holdAfter: ko ? 4 : undefined,
+    holdAfter: 4,
     cues: [{ t: landT, type: 'stomp', arg: 2 }],
   };
 }

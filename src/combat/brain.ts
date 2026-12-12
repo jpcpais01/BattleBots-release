@@ -271,11 +271,15 @@ export class Brain {
     inp.block = false;
     inp.cover = false;
     if (this.paused) return;
-    if (f.locked || !f.fightLive || f.state === 'ko') return;
+    if (f.locked || !f.fightLive || f.state === 'ko') {
+      this.tele.staticRun = 0;
+      return;
+    }
     this.t += dt;
     const o = f.opp;
     const dist = f.opponentDist;
     if (f.state === 'stun' || f.state === 'stagger' || f.state === 'down' || f.state === 'zapped' || f.state === 'clinch') {
+      this.tele.staticRun = 0;
       if (this.plan.length) this.endPlan();
       this.threat = null;
       this.counterAt = -1;
@@ -359,7 +363,8 @@ export class Brain {
     T.distT += dt;
     if (inp.block || inp.cover) T.guardT += dt;
     const sp = hyp2(f.anim.root.vx, f.anim.root.vz);
-    if (f.state === 'idle' && sp < 0.15) {
+    // (a bot waiting out the referee's count or the corner break is not a feel-out: the stance bounce carries it)
+    if (f.state === 'idle' && sp < 0.15 && this.t >= this.holdUntil && f.opp.state !== 'down' && f.opp.state !== 'ko') {
       T.staticT += dt;
       T.staticRun += dt;
       if (T.staticRun > T.staticMax) T.staticMax = T.staticRun;

@@ -37,6 +37,8 @@ export interface ReplayClip {
   frames: Float32Array;
   n: number;
   eventAt: number;
+  /** replay frame counter when the clip was cut (a clip that has waited too long for a calm moment is stale) */
+  madeAt: number;
   fx: number;
   fy: number;
   fz: number;
@@ -146,7 +148,7 @@ export class ReplaySystem {
       frames.set(this.buf.subarray(s, s + 2 * F), i * 2 * F);
     }
     this.clips.push({
-      kind: p.kind, score: p.score, round: p.round, frames, n, eventAt: p.at - start, fx: p.fx, fy: p.fy, fz: p.fz, dx: p.dx, dz: p.dz, label: p.label, detach: p.detach,
+      kind: p.kind, score: p.score, round: p.round, frames, n, eventAt: p.at - start, madeAt: this.frame, fx: p.fx, fy: p.fy, fz: p.fz, dx: p.dx, dz: p.dz, label: p.label, detach: p.detach,
     });
     if (this.clips.length > 14) this.clips.splice(0, this.clips.length - 14);
   }
@@ -165,6 +167,11 @@ export class ReplaySystem {
       if (c.score >= minScore && (!kind || c.kind === kind) && !played.has(c)) return c;
     }
     return null;
+  }
+
+  /** forget a clip that missed its moment */
+  drop(c: ReplayClip): void {
+    played.add(c);
   }
 
   // ---- playback -------------------------------------------------------------------------------------------------

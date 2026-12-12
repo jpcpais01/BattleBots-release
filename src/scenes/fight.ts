@@ -355,11 +355,28 @@ export class FightScene implements GameScene {
   private skippedKo = false;
   private replayLimit = 0;
 
-  /** a big moment is in the can: show it again in slow motion, from a dramatic angle, then back to the live fight */
+  private lastBusyT = 0;
+
+  /**
+   * a big moment is in the can: show it again in slow motion, from a dramatic angle, then back to the live fight. Replays are sequenced
+   * around the action: never while a bot is on the floor, the referee is counting, a bot is stunned / staggering / locked in a clinch or a reactor
+   * is about to blow (the clip waits), and only once the ring has been calm for a second; a clip that waited more than 14 s is dropped.
+   */
   private liveReplay(): void {
+    const [a, b] = this.fighters;
+    const busy = (f: Fighter): boolean => f.state === 'down' || f.state === 'ko' || f.state === 'zapped' || f.state === 'stagger' || f.state === 'stun' || f.state === 'clinch' || f.lyingAmt() > 0.02 || f.reactorT >= 0;
+    if (busy(a) || busy(b) || a.attacking || b.attacking) {
+      if (busy(a) || busy(b)) this.lastBusyT = this.simT;
+      return;
+    }
     if (this.skipping || this.world.over || this.simT - this.lastReplayEnd < 9 || this.replayLimit >= 5) return;
+    if (this.simT - this.lastBusyT < 1.0) return;
     const c = this.replay.take(70);
     if (!c || c.round !== this.world.round) return;
+    if (this.replay.frames - c.madeAt > 14 * 60) {
+      this.replay.drop(c);
+      return;
+    }
     this.replayLimit++;
     this.beginReplay(c, 'live');
   }

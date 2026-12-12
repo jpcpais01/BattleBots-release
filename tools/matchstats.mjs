@@ -19,6 +19,7 @@ for (let m = 0; m < N; m++) {
   const a = MAKERS[m % 6], b = MAKERS[(m * 5 + 1 + Math.floor(m / 6)) % 6];
   const sa = FIXED[0] || STYLES[(m * 7 + 3) % 6], sb = FIXED[1] || STYLES[(m * 5 + Math.floor(m / 6) + 1) % 6];
   await page.evaluate(async ([a, b, s, d, sa, sb]) => { await __bb.goto('fight', { a, b, seed: String(s), difficulty: d, theme: 'rustbelt', styleA: sa, styleB: sb }); __bb.setTimeScale(0); __bb.skipTo('fight'); }, [a, b, s, DIFF, sa, sb]);
+  await page.evaluate(() => { const w = __bb.scene().world; window.__rolls = []; const o = w.rollGetUp.bind(w); w.rollGetUp = (f) => { o(f); window.__rolls.push([+f.hpPct().toFixed(2), f.getUpAt === Infinity ? 1 : 0, f.lieDir, f.knockdowns]); }; });
   let st = null;
   for (let i = 0; i < 90; i++) {
     await page.evaluate((n) => __bb.step(n), CHUNK);
@@ -27,8 +28,9 @@ for (let m = 0; m < N; m++) {
   }
   const f = st.fighters, dr = st.director;
   const det = [...f[0].detached, ...f[1].detached].filter((k) => !k.startsWith('fist')).length;
+  const rolls = await page.evaluate(() => window.__rolls);
   const tele = await page.evaluate(() => __bb.scene().director.brains.map((b) => ({ ...b.tele, style: b.style.id })));
-  rows.push({ a, b, s, sa, sb, method: st.outcome?.method ?? 'none', winner: st.outcome?.winner, time: st.outcome?.time ?? st.time, det, thrown: [f[0].thrown, f[1].thrown], landed: [f[0].landed, f[1].landed], spm: dr.strikesPerMin, ex: dr.exchanges, probes: dr.probes, counters: dr.counters, idle: dr.idlePct, quiet: dr.quietPct, kd: [f[0].knockdowns, f[1].knockdowns], cl: [f[0].clinches, f[1].clinches], variety: new Set([...Object.keys(f[0].moves), ...Object.keys(f[1].moves)]).size, tele, replays: st.replays, rounds: st.round });
+  rows.push({ a, b, s, sa, sb, method: st.outcome?.method ?? 'none', winner: st.outcome?.winner, time: st.outcome?.time ?? st.time, det, thrown: [f[0].thrown, f[1].thrown], landed: [f[0].landed, f[1].landed], spm: dr.strikesPerMin, ex: dr.exchanges, probes: dr.probes, counters: dr.counters, idle: dr.idlePct, quiet: dr.quietPct, kd: [f[0].knockdowns, f[1].knockdowns], cl: [f[0].clinches, f[1].clinches], variety: new Set([...Object.keys(f[0].moves), ...Object.keys(f[1].moves)]).size, tele, replays: st.replays, rounds: st.round, hp: [f[0].hp, f[1].hp], rolls, hpPct: [f[0].hpPct, f[1].hpPct], detList: [f[0].detached, f[1].detached] });
   console.log(m, a + ':' + b, sa + ':' + sb, s, st.outcome?.method ?? 'none', 't=' + (st.outcome?.time ?? st.time).toFixed(0), 'det', det, 'spm', dr.strikesPerMin, 'static', JSON.stringify(tele.map((t) => [+(t.staticT ?? 0).toFixed(1), +(t.staticMax ?? 0).toFixed(1)])));
 }
 const n = rows.length;

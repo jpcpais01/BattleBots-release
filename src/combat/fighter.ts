@@ -185,7 +185,7 @@ export class Fighter {
     this.poise = this.poiseMax;
     const m = bot.stats.maxHP;
     // fists share their arm's HP pool (hits on the hand count against the arm)
-    this.maxHp = { head: m.head * TUNE.headHpMul, chest: m.chest * TUNE.chestHpMul, core: m.core, armL: m.armL + m.fistL * 0.5, armR: m.armR + m.fistR * 0.5, fistL: 0, fistR: 0, legL: m.legL, legR: m.legR };
+    this.maxHp = { head: m.head * TUNE.headHpMul, chest: m.chest * TUNE.chestHpMul, core: m.core * TUNE.coreHpMul, armL: m.armL + m.fistL * 0.5, armR: m.armR + m.fistR * 0.5, fistL: 0, fistR: 0, legL: m.legL, legR: m.legR };
     this.hp = { ...this.maxHp };
     this.detached = { head: false, chest: false, core: false, armL: false, armR: false, fistL: false, fistR: false, legL: false, legR: false };
     const fd = bot.parts.fists.dims;
@@ -832,7 +832,7 @@ export class Fighter {
     this.clinches++;
     this.cmd = null;
     this.rootScale = 1;
-    this.runner.start(MOVES.clinchHold, 1);
+    this.runner.start(this.idx === 0 ? MOVES.clinchHold : MOVES.clinchHoldB, 1);
   }
 
   leaveClinch(): void {
@@ -905,10 +905,19 @@ export class Fighter {
     a.kickValid[0] = a.kickValid[1] = false;
     a.aimHold[0] = a.aimHold[1] = false;
     a.kickHold[0] = a.kickHold[1] = false;
+    if (this.state === 'clinch' && this.clinchWith) {
+      this.twoHandAim(this.clinchWith, 'collar');
+      return;
+    }
     const r = this.runner;
     const cm = r.cm;
     if (!cm || r.done || !cm.def.hit || this.state !== 'move') return;
     const h = cm.def.hit;
+    if ((h.grab || cm.id === 'shove') && !r.hitConnected && r.t <= cm.actEnd + 0.01) {
+      // two-handed moves: both hands go for the partner (the grab for neck and shoulder, the shove for the chest plate)
+      this.twoHandAim(this.opp, cm.id === 'shove' ? 'chest' : 'collar');
+      return;
+    }
     const idx = SRC[h.src];
     if (idx >= 4) return;
     const limbIsFoot = idx >= 2;
@@ -936,7 +945,7 @@ export class Fighter {
     else _v2.set(sg * rig.shoulderX, rig.shoulderY, 0).applyMatrix4(J.chest.matrixWorld);
     // target choice: the AI's preferred weak part, else head/body mix (a move aims at the first listed part, or reversed)
     let radius = 0;
-    if (this.aimPref && (aim.includes(this.aimPref) || (this.aimPref === 'arms' && h.height === 'high' && !limbIsFoot))) radius = this.opp.targetPoint(this.aimPref, _v2, _v);
+    if (this.aimPref && (aim.includes(this.aimPref) || (this.aimPref === 'arms' && h.height === 'high' && !limbIsFoot) || (this.aimPref === 'core' && aim.includes('chest') && !limbIsFoot))) radius = this.opp.targetPoint(this.aimPref, _v2, _v);
     if (radius <= 0) {
       if (this.aimFlip && aim.length > 1) for (let i = aim.length - 1; i >= 0 && radius <= 0; i--) radius = this.opp.targetPoint(aim[i], _v2, _v);
       else for (let i = 0; i < aim.length && radius <= 0; i++) radius = this.opp.targetPoint(aim[i], _v2, _v);
@@ -958,6 +967,38 @@ export class Fighter {
     else a.aimValid[lim] = true;
     this.aimSerial[idx] = r.serial;
   }
+
+  /**
+   * Both hands aimed at the partner's upper body (clinch hold / grab / shove). 'collar': each hand goes to the partner's nearer neck side or
+   * shoulder top (a collar tie, elbows flared); 'chest': flat hands on the chest plate.
+   */
+  private twoHandAim(p: Fighter, mode: 'collar' | 'chest'): void {
+    const a = this.anim;
+    const pr = p.bot.rig;
+    const PJ = p.bot.joints;
+    const J = this.bot.joints;
+    const Ap = p.anim.A;
+    // the partner's two target points (chest space -> world), side s = -1 / +1
+    const pts = this.clinchPts;
+    for (let k = 0; k < 2; k++) {
+      const sx = k === 0 ? -1 : 1;
+      if (mode === 'collar') {
+        // [0],[1]: neck side (lead hand); [2],[3]: shoulder top (rear hand)
+        pts[k].set(sx * pr.shoulderX * 0.34, pr.neckY - 0.06 * Ap, 0.02 * Ap).applyMatrix4(PJ.chest.matrixWorld);
+        pts[2 + k].set(sx * pr.shoulderX * 0.92, pr.shoulderY + 0.1 * Ap, 0.02 * Ap).applyMatrix4(PJ.chest.matrixWorld);
+      } else {
+        pts[k].set(sx * pr.shoulderX * 0.5, pr.shoulderY - 0.12 * Ap, 0.3 * Ap).applyMatrix4(PJ.chest.matrixWorld);
+        pts[2 + k].copy(pts[k]);
+      }
+    }
+    // which partner side is nearer to my hand 0 (world distance from my own shoulder)
+    _v2.set(this.anim.signOf(0) * this.bot.rig.shoulderX, this.bot.rig.shoulderY, 0).applyMatrix4(J.chest.matrixWorld);
+    const near0 = pts[0].distanceToSquared(_v2) <= pts[1].distanceToSquared(_v2) ? 0 : 1;
+    a.aim[0].copy(pts[near0]);
+    a.aim[1].copy(pts[2 + (1 - near0)]);
+    a.aimValid[0] = a.aimValid[1] = true;
+  }
+  private readonly clinchPts = [new Vector3(), new Vector3(), new Vector3(), new Vector3()];
 
   /** runner serial of the move whose aim point each hit source last set */
   private readonly aimSerial = [-1, -1, -1, -1, -1, -1];
