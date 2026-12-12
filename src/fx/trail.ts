@@ -32,9 +32,10 @@ varying vec4 vC;
 varying float vU;
 void main(){
   float edge = 1.0 - vU * vU;
-  float a = vC.a * (0.45 * edge + 0.55 * edge * edge * edge);
+  float a = vC.a * pow(edge, 3.0);
   if (a < 0.004) discard;
-  gl_FragColor = vec4(vC.rgb * a, a);
+  vec3 c = mix(vC.rgb, vec3(1.0), 0.55 * edge * edge * edge * edge * edge);
+  gl_FragColor = vec4(c * a, a);
 }`;
 
 const NP = 14; // points per trail

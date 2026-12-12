@@ -75,7 +75,7 @@ export function chest(part: PartDef<'chest'>): BuiltPart {
   g.both((gg, s) => {
     shellFront(gg, [[ph(0.045), h * 0.52], [ph(0.5), h * 0.58], [ph(0.52), h * 0.86], [ph(0.04), h * 0.88]], 0.1, { p: [s === 1 ? 0 : 0, 0, d * 0.37], m: P, bevel: 0.03 });
     shellFront(gg, [[ph(0.045), h * 0.28], [ph(0.34), h * 0.2], [ph(0.46), h * 0.5], [ph(0.045), h * 0.49]], 0.09, { p: [0, 0, d * 0.375], m: P, bevel: 0.026 });
-    shellFront(gg, [[ph(0.05), h * 0.14], [ph(0.28), h * 0.12], [ph(0.32), h * 0.26], [ph(0.05), h * 0.27]], 0.085, { p: [0, 0, d * 0.38], m: P, v: Var.A, bevel: 0.02 });
+    shellFront(gg, [[ph(0.05), h * 0.14], [ph(0.28), h * 0.12], [ph(0.32), h * 0.26], [ph(0.05), h * 0.27]], 0.085, { p: [0, 0, d * 0.38], m: P, bevel: 0.02 });
     // side hydraulics
     ram(gg, [s * w * 0.44, h * 0.1, d * 0.28], [s * w * 0.49, h * 0.7, d * 0.22], 0.034, { hose: true });
     ram(gg, [s * w * 0.42, h * 0.12, -d * 0.26], [s * w * 0.48, h * 0.72, -d * 0.22], 0.034);
@@ -87,7 +87,7 @@ export function chest(part: PartDef<'chest'>): BuiltPart {
     boltRing(gg, [s * (shoulderX + 0.065), shoulderY, 0], 0.095, 6, 0.01, [s, 0, 0]);
     // shoulder yoke slabs
     shellFront(gg, [[ph(0.3), h * 0.86], [ph(0.56), h * 0.84], [ph(0.6), h * 0.97], [ph(0.46), h * 1.02], [ph(0.3), h * 0.99]], d * 0.78, { p: [0, 0, 0], m: P, bevel: 0.03 });
-    plate(gg, [0.3, 0.045, d * 0.8], 0.016, { p: [s * (shoulderX - 0.1), shoulderY + 0.2, 0], m: P, v: Var.A });
+    plate(gg, [0.3, 0.045, d * 0.8], 0.016, { p: [s * (shoulderX - 0.1), shoulderY + 0.2, 0], m: P });
     // exhaust stacks with heat shields (back, top)
     gg.cyl(0.05, 0.055, 0.28, 10, 0.006, { p: [s * w * 0.2, h * 1.0, -d * 0.36], m: D });
     gg.cyl(0.062, 0.062, 0.1, 10, 0.006, { p: [s * w * 0.2, h * 0.9, -d * 0.36], m: S });
@@ -156,7 +156,7 @@ export function core(part: PartDef<'core'>): BuiltPart {
   plate(g, [pw, ph, pd], 0.045, { m: S, taperBot: [0.82, 0.9] });
   // belt: wide plate with buckle + stencil, hazard skirt
   plate(g, [pw * 1.04, 0.055, pd * 1.04], 0.016, { p: [0, ph * 0.5, 0], m: P });
-  plate(g, [pw * 0.8, ph * 0.5, 0.08], 0.02, { p: [0, ph * 0.1, pd * 0.5], m: P, v: Var.A });
+  plate(g, [pw * 0.8, ph * 0.5, 0.08], 0.02, { p: [0, ph * 0.1, pd * 0.5], m: P });
   plate(g, [pw * 0.26, ph * 0.56, 0.1], 0.02, { p: [0, ph * 0.1, pd * 0.51], m: P });
   label(g, Decal.PAW, [0, ph * 0.1, pd * 0.562], pw * 0.2, pw * 0.1, [0, 0, 1], 0, P);
   plate(g, [pw * 0.4, ph * 0.5, 0.06], 0.02, { p: [0, -ph * 0.42, pd * 0.48], m: P, taperBot: [0.7, 1] });

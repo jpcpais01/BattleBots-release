@@ -312,8 +312,8 @@ if ( bbI == 2 ) {
     // secondary glow (coils / strips): keep it saturated - normalise to the hue, push the dominant channel apart from the others
     // and cap the peak so the core does not clip to white-mint under tone mapping / bloom
     float ecM = max( max( ec.r, ec.g ), ec.b );
-    vec3 ecH = pow( ec / max( ecM, 1e-3 ), vec3( 1.75 ) );
-    myEmissive = ecH * min( uLiv.y * 0.4, 0.8 ) * pulse * fl * ( 1.0 - dead );
+    vec3 ecH = pow( ec / max( ecM, 1e-3 ), vec3( 1.3 ) );
+    myEmissive = ecH * min( uLiv.y * 0.4, 0.55 ) * pulse * fl * ( 1.0 - dead );
     // variant 2: limb coils burn at half strength so the shoulder towers / chest reactor stay the focal glow
     if ( bbVar > 1.5 ) myEmissive *= 0.5;
   }
@@ -408,7 +408,7 @@ myRough = mix( myRough, 0.9, bkOcc * 0.3 );
 #ifndef BOT_LITE
 {
   float macro = bbVN( bbP.xy * 3.1 + bbP.z * 1.7 + uSeed.xy * 5.0 ) * 0.6 + bbVN( bbP.zy * 6.3 + uSeed.zx * 7.0 ) * 0.4;
-  base *= mix( 1.0, 0.8 + 0.4 * macro, isPaint );
+  base *= mix( 1.0, 0.92 + 0.16 * macro, isPaint );
   myRough = clamp( myRough + ( macro - 0.5 ) * 0.16 * isPaint, 0.04, 1.0 );
 }
 #endif
@@ -417,7 +417,7 @@ myRough = mix( myRough, 0.9, bkOcc * 0.3 );
 float seamCore = smoothstep( 0.62, 0.95, d1.b );
 float seamSoft = smoothstep( 0.05, 0.62, d1.b );
 if ( bbI <= 1 && bbVar < 0.5 ) {
-  base *= 0.9 + 0.2 * d1.a;
+  base *= 0.96 + 0.08 * d1.a;
   myRough = clamp( myRough + ( d1.a - 0.5 ) * 0.14, 0.04, 1.0 );
 }
 if ( bbI <= 3 ) {
@@ -507,14 +507,14 @@ if ( dmg > 0.001 || uHitCount > 0.5 ) {
     float breach = smoothstep( thrB, thrB + 0.025, FB );
     float rimB = smoothstep( thrB - 0.07, thrB, FB ) * ( 1.0 - breach );
     if ( breach > 0.001 || rimB > 0.001 ) {
-      vec2 gB = bbUV * 22.0 + uSeed.xy * 7.0;
+      vec2 gB = bbUV * 9.0 + uSeed.xy * 7.0;
       vec2 cellB = floor( gB );
       float hB = bbHash( cellB.x * 17.0 + cellB.y * 131.0 + uSeed.z * 29.0 );
       float trace = max( step( 0.9, fract( gB.x + floor( gB.y ) * 0.37 ) ), step( 0.9, fract( gB.y + floor( gB.x * 0.5 ) * 0.21 ) ) ) * bbAAT;
       float nodeB = step( 0.93, hB ) * smoothstep( 0.4, 0.15, length( fract( gB ) - 0.5 ) ) * bbAAT;
       float wireW = bbUV.x * 9.0 + sin( bbUV.y * 11.0 + uSeed.x * 6.0 ) * 0.45;
       float wire = smoothstep( 0.2, 0.0, abs( fract( wireW ) - 0.5 ) - 0.2 ) * step( 0.55, bbHash( floor( wireW ) + uSeed.y * 13.0 ) ) * bbAAT;
-      vec3 wireC = mix( vec3( 0.55, 0.06, 0.04 ), vec3( 0.04, 0.12, 0.5 ), step( 0.5, bbHash( floor( wireW ) * 3.1 ) ) );
+      vec3 wireC = uPalC[ 4 ] * 1.6;
       float arc = step( 0.95, bbHash( floor( uTime * 9.0 ) * 1.7 + hB * 40.0 ) ) * step( 0.86, hB ) * bbAAT;
       vec3 inner = vec3( 0.012, 0.012, 0.015 ) + wireC * wire * 0.4 + uPalC[ 4 ] * 0.05 * trace;
       // torn rim: bright bare metal, hot when freshly hit
@@ -568,7 +568,7 @@ if ( bbI <= 1 && uDamage > 0.12 ) {
   float sMiss = smoothstep( 0.3, 0.72, dd );
   float sBent = smoothstep( 0.5, 0.82, dd );
   float seamL = smoothstep( 0.12, 0.62, d1.b );
-  float miss = step( h2, 0.05 * sMiss + 0.08 * sMiss * sMiss );
+  float miss = step( h2, 0.08 * sMiss + 0.12 * sMiss * sMiss );
   float charP = step( h1, 0.3 * sChar ) * ( 1.0 - miss );
   float dentP = step( h3, 0.38 * sDent ) * ( 1.0 - miss );
   float bentP = step( h4, 0.24 * sBent ) * ( 1.0 - miss );
@@ -610,14 +610,14 @@ if ( bbI <= 1 && uDamage > 0.12 ) {
   }
   // missing plates: dark frame with torn lip; guts glow and sputter (intermittent)
   if ( miss > 0.5 ) {
-    vec2 gB = bbUV * 19.0 + uSeed.xy * 7.0 + h2 * 20.0;
+    vec2 gB = bbUV * 8.0 + uSeed.xy * 7.0 + h2 * 20.0;
     vec2 cellB = floor( gB );
     float hB = bbHash( cellB.x * 17.0 + cellB.y * 131.0 + uSeed.z * 29.0 );
     float trace = max( step( 0.86, fract( gB.x + floor( gB.y ) * 0.37 ) ), step( 0.86, fract( gB.y + floor( gB.x * 0.5 ) * 0.21 ) ) );
     float nodeB = step( 0.78, hB ) * smoothstep( 0.5, 0.15, length( fract( gB ) - 0.5 ) );
     float wireW = bbUV.x * 8.0 + sin( bbUV.y * 10.0 + uSeed.x * 6.0 ) * 0.45;
     float wire = smoothstep( 0.22, 0.0, abs( fract( wireW ) - 0.5 ) - 0.16 ) * step( 0.4, bbHash( floor( wireW ) + uSeed.y * 13.0 ) );
-    vec3 wireC = mix( vec3( 0.7, 0.07, 0.04 ), vec3( 0.05, 0.16, 0.6 ), step( 0.5, bbHash( floor( wireW ) * 3.1 ) ) );
+    vec3 wireC = uPalC[ 4 ] * 1.6;
     float sput = mix( 1.0, step( 0.35, bbHash( floor( uTime * 9.0 ) + h2 * 91.0 ) ) * 0.85 + 0.15, smoothstep( 0.55, 0.9, dd ) );
     float pulseG = 0.65 + 0.35 * sin( uTime * 4.0 + h2 * 40.0 );
     float lipT = smoothstep( 0.22, 0.62, d1.b );
