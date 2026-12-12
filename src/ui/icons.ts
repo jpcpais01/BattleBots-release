@@ -43,6 +43,7 @@ export const ICONS = {
   reset: '<path d="M4.6 12.4A7.5 7.5 0 1012 4.5H8.6"/><path d="M11 1.8L8.4 4.5 11 7.2"/>',
   info: `<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5"/><circle cx="12" cy="7.9" r="1.1" ${F}/>`,
   warn: `<path d="M12 3.6l9.4 16.4H2.6z"/><path d="M12 10v4.6"/><circle cx="12" cy="17.4" r="1" ${F}/>`,
+  dice: `<rect x="4.5" y="4.5" width="15" height="15" rx="3.6"/><g ${F}><circle cx="9" cy="9" r="1.2"/><circle cx="15" cy="9" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="9" cy="15" r="1.2"/><circle cx="15" cy="15" r="1.2"/></g>`,
   bolt: `<path d="M13.2 2.6L5.4 13.4h5.8l-1 8 8.4-11.2h-5.9z" ${F}/>`,
   trophy: '<path d="M7.2 4h9.6v5.2a4.8 4.8 0 01-9.6 0z"/><path d="M7.2 6H4v1.6a3.6 3.6 0 003.6 3.6M16.8 6H20v1.6a3.6 3.6 0 01-3.6 3.6"/><path d="M12 14v3.8M8.4 20.4h7.2M9.4 17.8h5.2"/>',
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><ellipse cx="12" cy="12" rx="4.2" ry="9"/>',

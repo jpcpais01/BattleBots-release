@@ -38,7 +38,7 @@ export class ShopScreen extends BaseScreen {
     this.head = h('div', { class: 'g-head' });
     const right = h('div', { class: 'panel g-right st r', 'data-i': 2 }, this.head, this.list, this.footer);
     this.root.append(
-      this.topbar('PART SHOP', 'Manufacturers'),
+      this.topbar('PART SHOP'),
       h('div', { class: 'g-body fill pass' }, h('div', { class: 'g-left' }, this.tiles, this.info), h('div', { class: 'g-center pass' }), right),
     );
     stagger(this.root);
@@ -101,7 +101,7 @@ export class ShopScreen extends BaseScreen {
             h('div', { class: 'pc-name ellip' }, p.name),
             h('div', { class: 'pc-sub' }, h('span', { class: 'mkn' }, SLOT_LABEL[p.slot]), stars(p.tier), p.requires ? h('span', { class: 'tag warn' }, `Needs ${p.requires.maker.toUpperCase()}`) : null)),
           owned
-            ? h('span', { class: 'tag good' }, iconEl('check'), 'OWNED')
+            ? h('span', { class: 'tag good', 'aria-label': 'Owned' }, iconEl('check'))
             : button(price(p.price), { primary: can, snd: can ? 'buy' : 'error', cls: 'buy' + (can ? '' : ' cant'), onClick: () => this.buy(p.id) })));
       this.list.appendChild(card);
     });

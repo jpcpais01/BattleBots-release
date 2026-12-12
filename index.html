@@ -12,7 +12,7 @@
       #app canvas { display: block; width: 100%; height: 100%; outline: none; }
 
       /* boot screen: emblem, wordmark and a smooth progress bar. Transform / opacity animation only. */
-      #loading { --u: clamp(3.6px, min(1.03vh, .474vw), 6px); position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(var(--u) * 7); background: radial-gradient(ellipse 70% 80% at 50% 42%, #18202f 0%, #0b0e15 55%, #07090e 100%); color: #e9eef7; font-family: 'Barlow', system-ui, sans-serif; z-index: 50; transition: opacity .45s ease; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+      #loading { --u: clamp(2.7px, min(.8vh, .37vw), 5px); position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(var(--u) * 7); background: radial-gradient(ellipse 70% 80% at 50% 42%, #18202f 0%, #0b0e15 55%, #07090e 100%); color: #e9eef7; font-family: 'Barlow', system-ui, sans-serif; z-index: 50; transition: opacity .45s ease; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
       #loading::before { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(115deg, rgba(255,255,255,.022) 0 2px, transparent 2px 14px); pointer-events: none; }
       #loading::after { content: ""; position: absolute; inset: 0; background: radial-gradient(ellipse 90% 90% at 50% 50%, transparent 55%, rgba(0,0,0,.6) 100%); pointer-events: none; }
       #loading.done { opacity: 0; pointer-events: none; }

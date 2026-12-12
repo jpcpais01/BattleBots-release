@@ -81,7 +81,6 @@ export class FightHud {
   private lastTimer = -1;
   private style: HTMLStyleElement;
   private roundEl!: HTMLElement;
-  private pipEls: HTMLElement[] = [];
   private refEls: HTMLElement[] = [];
   private refT = [0, 0];
   private rcEl: HTMLElement;
@@ -104,9 +103,8 @@ export class FightHud {
     for (let i = 0; i < 2; i++) top.appendChild(this.makePanel(i, names[i]));
     this.timerEl = document.createElement('div');
     this.timerEl.className = 'bb-timer';
-    this.timerEl.innerHTML = '<i class="rd">Round 1</i><b>60</b><i class="pips"><s class="on"></s><s></s><s></s></i>';
+    this.timerEl.innerHTML = '<i class="rd">Round 1</i><b>60</b>';
     this.roundEl = this.timerEl.querySelector('.rd') as HTMLElement;
-    this.pipEls = Array.from(this.timerEl.querySelectorAll<HTMLElement>('.pips s'));
     top.insertBefore(this.timerEl, top.children[1]);
     const mk = (cls: string, parent: HTMLElement = root): HTMLElement => {
       const e = document.createElement('div');
@@ -157,12 +155,14 @@ export class FightHud {
       xs += `<g data-x="${s.k}"><path d="M${x} ${y}L${x + w} ${y + h}M${x + w} ${y}L${x} ${y + h}"/></g>`;
     }
     p.innerHTML = `
-      <div class="bb-info">
-        <div class="bb-who"><span class="bb-name">${escapeHtml(name)}</span><span class="bb-mk">${MANUFACTURERS[maker as MakerId].name}</span><b class="bb-pct">100<i>%</i></b></div>
-        <div class="bb-bar"><div class="bb-trail"></div><div class="bb-fill"></div><div class="bb-seg"></div></div>
-        <div class="bb-en"><div class="bb-enf"></div></div>
-      </div>
-      <svg class="bb-sil" viewBox="0 0 40 64" aria-hidden="true">${sil}<g class="bb-x">${xs}</g></svg>`;
+      <div class="bb-bar"><div class="bb-trail"></div><div class="bb-fill"></div></div>
+      <div class="bb-row">
+        <div class="bb-info">
+          <div class="bb-who"><span class="bb-name">${escapeHtml(name)}</span><b class="bb-pct">100<i>%</i></b></div>
+          <div class="bb-en"><div class="bb-enf"></div></div>
+        </div>
+        <svg class="bb-sil" viewBox="0 0 40 64" aria-hidden="true">${sil}<g class="bb-x">${xs}</g></svg>
+      </div>`;
     const xm = new Map<string, SVGGElement>();
     p.querySelectorAll<SVGGElement>('g[data-x]').forEach((g) => xm.set(g.dataset.x as string, g));
     const cells: Side['cells'] = [];
@@ -198,7 +198,7 @@ export class FightHud {
     const card = (i: number): string => {
       const m = MANUFACTURERS[makers[i]];
       const st = extra.styles ? STYLES[extra.styles[i]]?.name : '';
-      return `<div class="bb-card ${i === 0 ? 'l' : 'r'}" style="--ac:${hex(m.accent)}"><small>${i === 0 ? 'Your bot' : 'Challenger'}</small><b>${escapeHtml(names[i])}</b><i>${m.name}${st ? `<em>/</em>${st}` : ''}</i></div>`;
+      return `<div class="bb-card ${i === 0 ? 'l' : 'r'}" style="--ac:${hex(m.accent)}"><b>${escapeHtml(names[i])}</b><i>${m.name}${st ? `<em>/</em>${st}` : ''}</i></div>`;
     };
     this.vsEl.innerHTML = `${extra.label ? `<div class="bb-vs-lab">${escapeHtml(extra.label)}</div>` : ''}<div class="bb-vs-row">${card(0)}<div class="bb-vstxt">VS</div>${card(1)}</div>`;
     this.vsEl.classList.remove('out');
@@ -274,7 +274,6 @@ export class FightHud {
 
   setRound(n: number): void {
     this.roundEl.textContent = `Round ${n}`;
-    for (let i = 0; i < this.pipEls.length; i++) this.pipEls[i].classList.toggle('on', i < n);
   }
 
   setSkipping(on: boolean): void {
@@ -308,7 +307,7 @@ export class FightHud {
     const pct = (i: number): number => Math.round(fighters[i].hpPct() * 100);
     this.rcEl.style.setProperty('--a', ca);
     this.rcEl.style.setProperty('--b', cb);
-    this.rcEl.innerHTML = `<h4><small>Stats</small>Round ${round}<small>Complete</small></h4>
+    this.rcEl.innerHTML = `<h4>Round ${round}</h4>
       <div class="row head"><b>${escapeHtml(names[0])}</b><span></span><b>${escapeHtml(names[1])}</b></div>
       ${row('Landed', d(0, 'landed'), d(1, 'landed'), `${d(0, 'landed')}/${d(0, 'thrown')}`, `${d(1, 'landed')}/${d(1, 'thrown')}`)}
       ${row('Damage', d(0, 'dmg'), d(1, 'dmg'))}
