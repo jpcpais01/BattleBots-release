@@ -17,7 +17,7 @@ export const TUNE = {
   headQualHits: 2,
   limbQualHits: 2,
   /** limbs come off more readily than the head, so arms / legs KOs can happen */
-  limbDetachMul: 0.92,
+  limbDetachMul: 0.75,
   /** inner apothem of the ring walls (m) */
   ringApothem: 4.9,
   /** 3 rounds of 60 s with a 5 s corner break (DESIGN 7.1c) */
@@ -49,7 +49,7 @@ export const TUNE = {
   detachForce: 0.45,
   detachChance: 0.3,
   /** a part already at 0 HP (frac 1) is very likely to come off on the next solid hit */
-  deadPartDetachMul: 2.6,
+  deadPartDetachMul: 2.0,
   /** energy */
   dodgeCost: 12,
   specialCost: 45,
