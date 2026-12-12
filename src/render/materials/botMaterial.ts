@@ -61,12 +61,13 @@ interface PaletteUniforms {
   uPalC: Uniform<Vector3[]>;
   uPalM: Uniform<Vector4[]>;
   uLiv: Uniform<Vector4>;
+  uBlk: Uniform<Vector4>;
 }
 
 const paletteCache = new Map<string, PaletteUniforms>();
 
 function liveryKey(l: Livery): string {
-  return [l.primary, l.secondary, l.metal, l.dark, l.emissive, l.emissive2, l.glass, l.paintRough, l.paintMetal, l.secRough, l.secMetal, l.rust, l.glow, l.detailScale ?? 1, l.rim ?? 1].join('|');
+  return [l.primary, l.secondary, l.metal, l.dark, l.emissive, l.emissive2, l.glass, l.paintRough, l.paintMetal, l.secRough, l.secMetal, l.rust, l.glow, l.detailScale ?? 1, l.rim ?? 1, l.block ?? 0, l.blockColor ?? 0].join('|');
 }
 
 function paletteFor(l: Livery): PaletteUniforms {
@@ -90,6 +91,10 @@ function paletteFor(l: Livery): PaletteUniforms {
       new Vector4(0, 0, 0, 0),
     ]),
     uLiv: new Uniform(new Vector4(l.rust, l.glow, l.detailScale ?? 1, l.rim ?? 1)),
+    uBlk: new Uniform(((): Vector4 => {
+      const bc = new Color(l.blockColor ?? l.secondary);
+      return new Vector4(bc.r, bc.g, bc.b, l.block ?? 0);
+    })()),
   };
   paletteCache.set(key, p);
   return p;
@@ -103,6 +108,8 @@ const VERT_PARS = /* glsl */ `
 attribute float aMat;
 attribute float aEdge;
 attribute vec4 aDec;
+attribute float aOcc;
+varying float vOcc;
 varying vec4 vDec;
 uniform vec4 uHitP[HIT_N];
 uniform vec4 uHitS[HIT_N];
@@ -119,6 +126,7 @@ vec3 transformed = vec3( position );
 vA = vec4( position, aEdge );
 vB = vec4( normal, aMat );
 vDec = aDec;
+vOcc = aOcc;
 vN0 = normalMatrix[0];
 vN1 = normalMatrix[1];
 vN2 = normalMatrix[2];
@@ -141,6 +149,8 @@ varying vec4 vDec;
 uniform vec3 uPalC[8];
 uniform vec4 uPalM[8];
 uniform vec4 uLiv;
+uniform vec4 uBlk;
+varying float vOcc;
 uniform vec3 uSeed;
 uniform float uDamage;
 uniform float uFlash;
@@ -218,6 +228,15 @@ float grainV = d1.r * 0.6 + d1b.r * 0.4;
 float bbCoat = 0.0;
 float bbFlake = 0.0;
 
+// ---- near-black paint (graphite / carbon / gunmetal armour): lift it to a readable charcoal and make it reflective, otherwise big
+// dark slabs render as flat black holes. The sheen comes from the environment reflection on a smoother, more metallic surface.
+if ( bbI <= 1 ) {
+  float dLum = dot( base, vec3( 0.3, 0.59, 0.11 ) );
+  float dark = 1.0 - smoothstep( 0.0, 0.07, dLum );
+  base += vec3( 0.026, 0.029, 0.036 ) * dark;
+  myRough = mix( myRough, min( myRough, 0.34 ), dark );
+  myMetal = mix( myMetal, max( myMetal, 0.7 ), dark );
+}
 // ---- paint variants
 if ( bbI <= 1 ) {
   if ( bbVar > 0.5 && bbVar < 1.5 ) {
@@ -239,14 +258,43 @@ if ( bbI <= 1 ) {
   }
 }
 
+// ---- colour blocking: a share of the paint panels wear the secondary / block colour (matte, with a thin dark panel line), so
+// big armour areas are never one flat tone
+float blockM = 0.0;
+if ( bbI == 0 && bbVar < 0.5 && uBlk.w > 0.001 ) {
+  vec2 bq = bbBoxUV( bbP, bbN ) * 4.6 + uSeed.xy * 1.7;
+  vec2 bcell = floor( bq );
+  float bh = bbHash( bcell.x * 13.1 + bcell.y * 57.7 + floor( abs( bbN.x ) * 2.0 + abs( bbN.y ) * 4.0 ) * 31.0 + uSeed.z * 9.0 );
+  blockM = step( bh, uBlk.w );
+  vec2 bf = abs( fract( bq ) - 0.5 );
+  float bline = smoothstep( 0.465, 0.495, max( bf.x, bf.y ) );
+  base = mix( base, uBlk.rgb * ( 0.9 + 0.2 * d1.a ), blockM );
+  myRough = mix( myRough, min( 0.7, myRough + 0.18 ), blockM );
+  myMetal = mix( myMetal, myMetal * 0.6, blockM );
+  base *= 1.0 - 0.45 * bline * blockM;
+}
+
 // ---- other ids
 if ( bbI == 2 ) {
-  if ( bbVar > 0.5 && bbVar < 1.5 ) { myRough = 0.26 + 0.34 * e1.a; }
+  if ( bbVar > 0.5 && bbVar < 1.5 ) { myRough = 0.3 + 0.16 * e1.a; }
   else if ( bbVar > 1.5 && bbVar < 2.5 ) { base *= vec3( 1.0, 0.62, 0.38 ); myRough = 0.28; }
   myRough += ( grainV - 0.5 ) * 0.1;
 } else if ( bbI == 3 ) {
   if ( bbVar > 0.5 && bbVar < 1.5 ) { myRough = 0.92; myMetal = 0.0; base *= 0.8; }
   else if ( bbVar > 1.5 && bbVar < 2.5 ) { base = mix( base, uPalC[ 7 ], 0.6 ); }
+  else {
+    // gunmetal frame: a blued-steel tint over the near-black livery colour, brushed (stretched grain) and subtly mottled so the
+    // mechanical layer reads as metal under the painted armour instead of a flat black hole
+#ifdef BOT_LITE
+    float brush = grainV;
+#else
+    float brush = bbVN( vec2( bbUV.x * 90.0, bbUV.y * 6.0 ) ) * 0.6 + bbVN( vec2( bbUV.y * 90.0, bbUV.x * 6.0 ) ) * 0.4;
+#endif
+    base = mix( base, uPalC[ 2 ] * vec3( 0.62, 0.66, 0.74 ), 0.2 + 0.1 * brush );
+    myRough = 0.36 + 0.2 * brush + ( grainV - 0.5 ) * 0.1;
+    myMetal = 0.9;
+    bumpH += ( brush - 0.5 ) * 0.07;
+  }
 } else if ( bbI == 4 ) {
   vec3 ec = bbVar > 0.5 ? uPalC[ 6 ] : uPalC[ 4 ];
   float pulse = 0.9 + 0.1 * sin( uTime * 3.0 + bbP.y * 6.0 + uSeed.x * 9.0 );
@@ -318,8 +366,23 @@ if ( bbI <= 3 ) {
   myMetal = mix( myMetal, 1.0, wearMask );
   myRough = mix( myRough, 0.34 + grainV * 0.16, wearMask );
 }
-// thin bright paint edge
-base *= 1.0 + 0.14 * edgePos * isPaint;
+// thin bright paint edge: a catch-light line on every bevel
+base *= 1.0 + 0.3 * edgePos * isPaint;
+// polished bevels: a sharp, glossier catch-light along every paint edge (specular breakup against the broad panel faces)
+myRough = mix( myRough, 0.16, clamp( edgePos * 1.3, 0.0, 1.0 ) * isPaint * 0.55 );
+// baked occlusion from the local geometry (inner corners, gaps under plates, between greebles): darkens colour AND ambient light
+float bkOcc = vOcc;
+if ( bbI <= 3 ) base *= 1.0 - 0.5 * bkOcc;
+ao *= 1.0 - 0.8 * bkOcc;
+myRough = mix( myRough, 0.9, bkOcc * 0.3 );
+// large-scale paint tone drift (sun-bleach / polish patches) and spray falloff, so no panel is one flat colour
+#ifndef BOT_LITE
+{
+  float macro = bbVN( bbP.xy * 3.1 + bbP.z * 1.7 + uSeed.xy * 5.0 ) * 0.6 + bbVN( bbP.zy * 6.3 + uSeed.zx * 7.0 ) * 0.4;
+  base *= mix( 1.0, 0.8 + 0.4 * macro, isPaint );
+  myRough = clamp( myRough + ( macro - 0.5 ) * 0.16 * isPaint, 0.04, 1.0 );
+}
+#endif
 
 // ---- panel seams + per-panel tone + soft groove AO (paint / dark)
 float seamCore = smoothstep( 0.62, 0.95, d1.b );
@@ -338,7 +401,13 @@ bumpH += d1.g * 0.2 * ( 0.3 + uDamage ) + ( grainV - 0.5 ) * 0.06;
 // ---- grime + rust
 float blotch = smoothstep( 0.4, 0.85, d1b.r * 0.7 + d1.r * 0.5 );
 float streak = e1.g;
-float grime = clamp( cav * 0.9 + blotch * ( 0.15 + rustAmt * 0.5 ) + streak * 0.25 * ( 0.3 + rustAmt ), 0.0, 1.0 ) * ( bbI == 2 ? 0.4 : 1.0 );
+// vertical drip / run-off streaks (part Y is gravity for limbs and torso), strongest below edges and in crevices
+#ifdef BOT_LITE
+float drip = 0.0;
+#else
+float drip = pow( bbVN( vec2( ( bbP.x + bbP.z * 0.7 ) * 48.0 + uSeed.x * 11.0, bbP.y * 2.6 + uSeed.y * 5.0 ) ), 3.0 ) * ( 0.25 + 0.75 * bbVN( bbP.xy * 5.0 + uSeed.zx * 3.0 ) );
+#endif
+float grime = clamp( cav * 0.9 + blotch * ( 0.05 + rustAmt * 0.6 ) + streak * 0.25 * ( 0.3 + rustAmt ) + drip * ( 0.22 + rustAmt * 0.5 ), 0.0, 1.0 ) * ( bbI == 2 ? 0.4 : 1.0 );
 if ( bbI <= 3 ) {
   base = mix( base, base * vec3( 0.28, 0.25, 0.22 ), grime * 0.55 );
   myRough = mix( myRough, 0.92, grime * 0.5 );
@@ -485,12 +554,20 @@ const FRAG_EMISSIVE = /* glsl */ `
   float fres = pow( 1.0 - ndv, 2.6 );
   totalEmissiveRadiance += myEmissive;
   totalEmissiveRadiance += uRim * fres * ( 0.35 + 0.65 * ao ) * uLiv.w;
+  // livery-tinted silhouette light: a tight fresnel band in the maker's glow colour so the outline pops against the dark arena
+  totalEmissiveRadiance += uPalC[ 4 ] * 0.05 * pow( 1.0 - ndv, 4.0 ) * ( 0.4 + 0.6 * ao ) * uLiv.w * step( 0.5, uLiv.w );
   totalEmissiveRadiance += vec3( 1.0, 0.62, 0.3 ) * uFlash * ( 0.18 + 1.6 * fres );
 }
 `;
 
 const FRAG_AO = /* glsl */ `
 #include <lights_fragment_end>
+{
+  // hemisphere occlusion: surfaces facing down / sideways sit in the shade of the body above them, tops catch the sky (form definition)
+  vec3 hwn = inverseTransformDirection( normal, viewMatrix );
+  float hemi = smoothstep( -0.6, 0.8, hwn.y );
+  ao *= mix( 0.5, 1.0, hemi );
+}
 reflectedLight.indirectDiffuse *= ao;
 reflectedLight.indirectSpecular *= mix( 1.0, ao, 0.7 );
 #if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular ) && !defined( BOT_SKINNED_NOCOAT )
@@ -505,7 +582,7 @@ if ( bbCoat > 0.02 ) {
 #endif
 `;
 
-const CACHE_KEY = 'bot-material-v2';
+const CACHE_KEY = 'bot-material-v4';
 
 // ------------------------------------------------------------------------------------------------
 // Material handle
@@ -574,6 +651,7 @@ export class BotMaterialHandle {
     u.uPalC = this.pal.uPalC;
     u.uPalM = this.pal.uPalM;
     u.uLiv = this.pal.uLiv;
+    u.uBlk = this.pal.uBlk;
     u.uSeed = this.uSeed;
     u.uDamage = this.uDamage;
     u.uFlash = this.uFlash;

@@ -59,3 +59,22 @@ export function segSegDistSq(
   out.distSq = px * px + py * py + pz * pz;
   return out.distSq;
 }
+
+/**
+ * Hurt capsule radius -> visible shell radius, by body part. Limb capsules are drawn about 1.15-1.25x fat for hit detection; the torso
+ * capsules are about as wide as the (boxy) plates and narrower than a broad chest seen from the side.
+ */
+export function visR(part: string, r: number): number {
+  switch (part) {
+    case 'chest':
+      return r * 1.08;
+    case 'head':
+    case 'core':
+      return r;
+    case 'legL':
+    case 'legR':
+      return r * 0.87;
+    default:
+      return r * 0.8;
+  }
+}

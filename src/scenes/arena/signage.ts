@@ -91,16 +91,26 @@ export function buildSponsorStrip(theme: ArenaTheme, aniso = 4, order = 0): Canv
   const g = c.getContext('2d')!;
   g.fillStyle = '#04060a';
   g.fillRect(0, 0, W, H);
-  const list = SPONSORS.slice(order).concat(SPONSORS.slice(0, order));
+  // pick as many sponsors as fit WITHOUT overlapping (the old strip packed all twelve into 2048 px and the names collided)
+  const all = SPONSORS.slice(order).concat(SPONSORS.slice(0, order));
   const h = 74;
-  const widths = list.map((b) => brandWidth(g, b, h));
-  const total = widths.reduce((a, b) => a + b, 0);
-  const gap = (W - total) / list.length;
+  const MIN_GAP = 96;
+  const list: Brand[] = [];
+  const widths: number[] = [];
+  let used = 0;
+  for (const b of all) {
+    const w = brandWidth(g, b, h);
+    if (used + w + MIN_GAP * (list.length + 1) > W) continue;
+    list.push(b);
+    widths.push(w);
+    used += w;
+  }
+  const gap = (W - used) / list.length;
   let x = gap * 0.5;
   list.forEach((b, i) => {
     drawBrand(g, b, x, H * 0.5 - 2, h);
     x += widths[i] + gap;
-    // separator chevron
+    // separator tick between sponsors
     g.fillStyle = css(theme.led);
     g.globalAlpha = 0.55;
     g.fillRect(x - gap * 0.5 - 2, H * 0.3, 4, H * 0.4);

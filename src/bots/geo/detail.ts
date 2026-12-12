@@ -44,12 +44,12 @@ export function spline(pts: V3[], perSeg = 4): V3[] {
 
 /** Cable / hose through key points with end collars. */
 export function cable(g: Geo, pts: V3[], r = 0.012, m: number = D, o: { v?: number; collars?: boolean; radial?: number; seg?: number } = {}): void {
-  const path = spline(pts, o.seg ?? (lod() >= 1 ? 4 : 2));
-  g.tube(path, r, o.radial ?? (lod() >= 1 ? 7 : 5), { m, v: o.v ?? Var.A });
+  const path = spline(pts, o.seg ?? (lod() >= 1 ? 3 : 2));
+  g.tube(path, r, o.radial ?? (lod() >= 1 ? 6 : 5), { m, v: o.v ?? Var.A });
   if (o.collars !== false && lod() >= 1) {
     for (const [a, b] of [[pts[0], pts[1]], [pts[pts.length - 1], pts[pts.length - 2]]] as Array<[V3, V3]>) {
       const dir: V3 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-      g.cyl(r * 1.5, r * 1.5, r * 2.2, 8, r * 0.2, { p: lerp3(a, b, r * 1.4 / Math.hypot(...dir)), q: quatFromY(dir), m: M });
+      g.cyl(r * 1.5, r * 1.5, r * 2.2, 6, 0, { p: lerp3(a, b, r * 1.4 / Math.hypot(...dir)), q: quatFromY(dir), m: M });
     }
   }
 }
@@ -61,16 +61,14 @@ export function ram(g: Geo, a: V3, b: V3, r = 0.028, o: { frac?: number; hose?: 
   dir.normalize();
   const q = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), dir);
   const frac = o.frac ?? 0.58;
+  const rad = 6;
   g.group({ p: a, q }, (gg) => {
-    gg.cyl(r * 1.35, r * 1.35, r * 1.8, 8, r * 0.25, { p: [0, r * 0.4, 0], m: M, v: Var.A });
-    gg.cyl(r, r, len * frac, 10, r * 0.22, { p: [0, len * frac * 0.5 + r, 0], m: o.body ?? D, capBot: false });
-    if (lod() >= 1) {
-      gg.cyl(r * 1.12, r * 1.12, len * 0.04, 10, 0, { p: [0, len * frac * 0.3 + r, 0], m: M });
-      gg.cyl(r * 1.12, r * 1.12, len * 0.04, 10, 0, { p: [0, len * frac * 0.75 + r, 0], m: M });
-    }
-    gg.cyl(r * 1.2, r * 1.2, len * 0.05, 10, 0, { p: [0, len * frac + r, 0], m: M });
-    gg.cyl(r * 0.5, r * 0.5, len * (1 - frac) - r, 8, 0, { p: [0, len * frac + (len * (1 - frac)) * 0.5, 0], m: M, v: Var.A, capTop: false });
-    gg.cyl(r * 1.1, r * 1.1, r * 1.6, 8, r * 0.2, { p: [0, len - r * 0.6, 0], m: M, v: Var.A });
+    gg.cyl(r * 1.35, r * 1.35, r * 1.8, rad, 0, { p: [0, r * 0.4, 0], m: M, v: Var.A });
+    gg.cyl(r, r, len * frac, rad, r * 0.2, { p: [0, len * frac * 0.5 + r, 0], m: o.body ?? D, capBot: false, bevelSeg: 1 });
+    if (lod() >= 2) gg.cyl(r * 1.12, r * 1.12, len * 0.04, rad, 0, { p: [0, len * frac * 0.55 + r, 0], m: M });
+    gg.cyl(r * 1.2, r * 1.2, len * 0.05, rad, 0, { p: [0, len * frac + r, 0], m: M });
+    gg.cyl(r * 0.5, r * 0.5, len * (1 - frac) - r, 6, 0, { p: [0, len * frac + (len * (1 - frac)) * 0.5, 0], m: M, v: Var.A, capTop: false });
+    gg.cyl(r * 1.1, r * 1.1, r * 1.6, rad, 0, { p: [0, len - r * 0.6, 0], m: M, v: Var.A });
     if (o.hose && lod() >= 1) cable(gg, [[r * 1.1, len * frac * 0.5, 0], [r * 3, len * frac * 0.6, r * 1], [r * 2.6, len * frac * 1.0, r * 2]], r * 0.28, D, { collars: false });
   });
 }
@@ -80,11 +78,12 @@ export function servo(g: Geo, p: V3, r: number, len: number, o: { axis?: 'x' | '
   const axis = o.axis ?? 'x';
   const rot: V3 = axis === 'x' ? [0, 0, Math.PI / 2] : axis === 'z' ? [Math.PI / 2, 0, 0] : [0, 0, 0];
   g.group({ p, r: rot }, (gg) => {
-    gg.cyl(r, r, len, 14, r * 0.12, { m: o.m ?? D });
+    const rad = lod() >= 2 ? 10 : 7;
+    gg.cyl(r, r, len, rad, r * 0.12, { m: o.m ?? D, bevelSeg: 1 });
     const ribs = o.ribs ?? 3;
-    for (let k = 0; k < ribs; k++) gg.cyl(r * 1.06, r * 1.06, len * 0.07, 14, 0, { p: [0, (k / Math.max(1, ribs - 1) - 0.5) * len * 0.6, 0], m: M });
-    gg.cyl(r * 0.55, r * 0.55, len * 0.1, 10, 0, { p: [0, len * 0.5, 0], m: o.cap ?? M, v: Var.A });
-    gg.cyl(r * 0.2, r * 0.2, len * 0.18, 6, 0, { p: [0, -len * 0.55, 0], m: M });
+    for (let k = 0; k < ribs; k++) gg.cyl(r * 1.06, r * 1.06, len * 0.07, rad, 0, { p: [0, (k / Math.max(1, ribs - 1) - 0.5) * len * 0.6, 0], m: M });
+    gg.cyl(r * 0.55, r * 0.55, len * 0.1, 8, 0, { p: [0, len * 0.5, 0], m: o.cap ?? M, v: Var.A });
+    gg.cyl(r * 0.2, r * 0.2, len * 0.18, 5, 0, { p: [0, -len * 0.55, 0], m: M });
   });
 }
 
@@ -141,8 +140,9 @@ export function ledRow(g: Geo, a: V3, b: V3, count: number, size = 0.012, v = 0)
 /** Coil winding: n tori stacked along local Y (emissive wire) around a core drum. */
 export function coil(g: Geo, p: V3, R: number, r: number, n: number, len: number, o: { m?: number; v?: number; core?: number; rot?: V3 } = {}): void {
   g.group({ p, r: o.rot }, (gg) => {
-    if (o.core !== undefined) gg.cyl(R * 0.94, R * 0.94, len, 14, 0, { m: o.core });
-    for (let k = 0; k < n; k++) gg.torus(R, r, { p: [0, (k / Math.max(1, n - 1) - 0.5) * len, 0], radial: lod() >= 2 ? 13 : lod() >= 1 ? 10 : 8, tube: 3, m: o.m ?? E, v: o.v ?? 0 });
+    if (o.core !== undefined) gg.cyl(R * 0.94, R * 0.94, len, lod() >= 1 ? 10 : 7, 0, { m: o.core });
+    // one continuous winding (cheaper than stacked rings, reads as a real wound coil)
+    helix(gg, [0, 0, 0], R, r * 1.15, n, len * (1 - 0.5 / n), o.m ?? E, o.v ?? 0, { seg: lod() >= 2 ? 8 : 6, radial: lod() >= 2 ? 5 : 4 });
   });
 }
 
@@ -151,9 +151,9 @@ export function nozzle(g: Geo, p: V3, dir: V3, r: number, len: number, o: { m?: 
   const q = quatFromY(dir);
   g.group({ p, q }, (gg) => {
     const prof = roundProfile([[r * 0.7, -len * 0.5, 0], [r * 0.82, -len * 0.1, 0.01], [r * 1.25, len * 0.5, 0.01], [r * 1.12, len * 0.5, 0], [r * 0.7, len * 0.05, 0]], 0.012, 2);
-    gg.lathe(prof, lod() >= 1 ? 16 : 10, { m: o.m ?? D });
-    gg.cyl(r * 1.14, r * 1.14, len * 0.1, lod() >= 1 ? 16 : 10, r * 0.06, { p: [0, len * 0.5, 0], m: M, v: Var.A, capTop: false });
-    gg.cyl(r * 0.92, r * 0.92, len * 0.05, 14, 0, { p: [0, len * 0.3, 0], m: o.glow !== undefined ? o.glow : E, v: 1 });
+    gg.lathe(prof, lod() >= 1 ? (r < 0.05 ? 12 : 16) : 8, { m: o.m ?? D });
+    gg.cyl(r * 1.14, r * 1.14, len * 0.1, lod() >= 1 ? 12 : 8, r * 0.06, { p: [0, len * 0.5, 0], m: M, v: Var.A, capTop: false });
+    gg.cyl(r * 0.92, r * 0.92, len * 0.05, 10, 0, { p: [0, len * 0.3, 0], m: o.glow !== undefined ? o.glow : E, v: 1 });
     if (o.vanes && lod() >= 1) for (let k = 0; k < 6; k++) gg.box([r * 1.6, len * 0.06, r * 0.1], { p: [0, len * 0.2, 0], r: [0, (k / 6) * Math.PI, 0], m: M }, 0.4);
   });
 }
@@ -168,8 +168,8 @@ export function chain(g: Geo, a: V3, b: V3, links: number, size = 0.03, sag = 0.
     const q = new Quaternion().setFromUnitVectors(new Vector3(1, 0, 0), dir);
     const roll = new Quaternion().setFromAxisAngle(dir, k % 2 ? Math.PI / 2 : 0);
     q.premultiply(roll);
-    g.torus(size * 0.5, size * 0.14, { p, q, radial: 10, tube: 5, m, v: k % 3 === 0 ? Var.C : 0, e: 0.2 });
-    g.cyl(size * 0.14, size * 0.14, size * 0.9, 5, 0, { p, q: q.clone().multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), Math.PI / 2)), m });
+    g.torus(size * 0.5, size * 0.14, { p, q, radial: 8, tube: 4, m, v: k % 3 === 0 ? Var.C : 0, e: 0.2 });
+    g.cyl(size * 0.14, size * 0.14, size * 0.9, 4, 0, { p, q: q.clone().multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), Math.PI / 2)), m });
   }
 }
 
@@ -253,6 +253,93 @@ export function blade(g: Geo, pts: Array<[number, number]>, thick: number, o: { 
 export function pin(g: Geo, p: V3, r: number, len: number): void {
   g.cyl(r, r, len, 10, r * 0.2, { p, r: [0, 0, Math.PI / 2], m: M, v: Var.A });
   for (const s of [-1, 1]) g.cyl(r * 1.5, r * 1.5, r * 0.5, 10, r * 0.1, { p: [p[0] + s * len * 0.5, p[1], p[2]], r: [0, 0, Math.PI / 2], m: D });
+}
+
+/** Jagged lightning bolt (emissive tube with random kinks) between a and b. Static, but reads as a live arc. */
+export function arcBolt(g: Geo, a: V3, b: V3, seed = 1, r = 0.0045, jag = 0.035, m: number = E, v = 1): void {
+  const n = lod() >= 2 ? 7 : 4;
+  const pts: V3[] = [];
+  const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
+  for (let k = 0; k <= n; k++) {
+    const t = k / n;
+    const edge = k === 0 || k === n ? 0 : 1;
+    const j = (x: number): number => (Math.sin(seed * 37.7 + k * 12.9898 + x * 78.233) * 43758.5453 % 1) * jag * edge;
+    pts.push([a[0] + dx * t + j(1), a[1] + dy * t + j(2), a[2] + dz * t + j(3)]);
+  }
+  g.tube(pts, r, 4, { m, v, caps: false });
+}
+
+/** Helical wire / spring around local Y (continuous tube, cheaper and nicer than stacked rings). */
+export function helix(g: Geo, p: V3, R: number, r: number, turns: number, len: number, m: number = M, v = 0, o: { rot?: V3; seg?: number; radial?: number; taper?: number } = {}): void {
+  const per = o.seg ?? (lod() >= 2 ? 8 : 6);
+  const n = Math.max(4, Math.round(turns * per));
+  const pts: V3[] = [];
+  for (let k = 0; k <= n; k++) {
+    const t = k / n;
+    const a = t * turns * Math.PI * 2;
+    const rr = R * (1 + ((o.taper ?? 1) - 1) * t);
+    pts.push([Math.cos(a) * rr, (t - 0.5) * len, Math.sin(a) * rr]);
+  }
+  g.group({ p, r: o.rot }, (gg) => gg.tube(pts, r, o.radial ?? 4, { m, v, caps: true }));
+}
+
+/**
+ * Tesla coil tower along +Y from p: ceramic foot, tapering copper winding (ridged lathe), toroid collar, spire and a glowing tip.
+ * Silhouette piece for VOLTA; `glow` draws the tip + a crackling gap lamp.
+ */
+export function teslaCoil(g: Geo, p: V3, r: number, h: number, o: { rot?: V3; glow?: boolean; rings?: number } = {}): void {
+  g.group({ p, r: o.rot }, (gg) => {
+    const hi = lod() >= 1;
+    gg.cyl(r * 1.3, r * 1.45, h * 0.07, hi ? 12 : 8, 0.004, { p: [0, h * 0.035, 0], m: P, v: Var.A, bevelSeg: 1 });
+    gg.cyl(r * 0.8, r * 1.0, h * 0.04, hi ? 12 : 8, 0, { p: [0, h * 0.09, 0], m: M, v: Var.A });
+    // brass-wound tapering core with a glowing winding over it
+    gg.lathe(roundProfile([[r * 0.01, h * 0.1], [r * 0.82, h * 0.1], [r * 0.58, h * 0.78], [r * 0.01, h * 0.78]], 0, 1), hi ? 12 : 8, { m: M, v: Var.B });
+    helix(gg, [0, (h * 0.1 + h * 0.78) / 2, 0], r * 0.87, r * 0.13, o.rings ?? 8, h * 0.66, E, 1, { taper: 0.7, seg: hi ? 8 : 5, radial: 4 });
+    gg.torus(r * 0.98, r * 0.3, { p: [0, h * 0.84, 0], radial: hi ? 16 : 8, tube: 6, m: M, v: Var.A, s: [1, 0.75, 1] });
+    gg.cyl(r * 0.05, r * 0.09, h * 0.2, 5, 0, { p: [0, h * 0.95, 0], m: M });
+    if (o.glow !== false) gg.sphere(r * 0.26, { p: [0, h * 1.06, 0], radial: 8, rings: 5, m: E, v: 1 });
+  });
+}
+
+/** Wire-mesh cage / roll bar over a point: n bent rods (half hoops) around local Y. */
+export function hoop(g: Geo, p: V3, R: number, r: number, o: { rot?: V3; arc?: number; m?: number; v?: number } = {}): void {
+  g.torus(R, r, { p, r: o.rot, radial: lod() >= 1 ? 14 : 8, tube: 4, m: o.m ?? M, v: o.v ?? 0, arc: o.arc });
+}
+
+/** Salvaged road sign / plate: thin bent plate with a dark rim line, optional stencil, rivets. Faces +Z. */
+export function sign(g: Geo, p: V3, w: number, h: number, o: { r?: V3; m?: number; v?: number; cell?: number; ink?: number; shape?: 'rect' | 'diamond' | 'oct'; bend?: number } = {}): void {
+  g.group({ p, r: o.r }, (gg) => {
+    const hw = w / 2, hh = h / 2;
+    const bend = o.bend ?? 0;
+    let pts: Array<[number, number]>;
+    if (o.shape === 'diamond') pts = [[0, -hh], [hw, 0], [0, hh], [-hw, 0]];
+    else if (o.shape === 'oct') { const c = Math.min(hw, hh) * 0.42; pts = [[-hw + c, -hh], [hw - c, -hh], [hw, -hh + c], [hw, hh - c], [hw - c, hh], [-hw + c, hh], [-hw, hh - c], [-hw, -hh + c]]; }
+    else pts = [[-hw, -hh], [hw, -hh + bend], [hw, hh], [-hw, hh - bend]];
+    gg.plate(pts, 0.012, 0.004, { m: o.m ?? P, v: o.v ?? 0, bevelSeg: 1 });
+    if (o.cell !== undefined) gg.decal(o.cell, w * 0.78, h * 0.5, { p: [0, 0, 0.0075], ink: o.ink ?? 0, m: o.m ?? P });
+    if (lod() >= 1) gg.rivets([-hw * 0.7, hh * 0.78, 0.008], [hw * 0.7, hh * 0.78, 0.008], [0, 0, 1], 2, 0.008);
+  });
+}
+
+/** Salvaged tyre: tread torus + hub plate, axis along local Z by default (rot to taste). */
+export function tyre(g: Geo, p: V3, R: number, w: number, o: { rot?: V3; hub?: boolean } = {}): void {
+  g.group({ p, r: o.rot }, (gg) => {
+    const hi = lod() >= 1;
+    gg.torus(R, w * 0.5, { radial: hi ? 20 : 12, tube: 6, m: D, v: Var.A, s: [1, 1, 1.15] });
+    if (hi) for (let k = 0; k < 10; k++) { const a = (k / 10) * Math.PI * 2; gg.box([w * 0.16, w * 0.2, w * 0.8], { p: [Math.cos(a) * (R + w * 0.46), Math.sin(a) * (R + w * 0.46), 0], r: [0, 0, a], m: D, v: Var.A }, 0.2); }
+    if (o.hub !== false) gg.cyl(R * 0.74, R * 0.74, w * 0.3, hi ? 14 : 8, 0.004, { r: [Math.PI / 2, 0, 0], m: M, v: Var.C });
+  });
+}
+
+/** Gas bottle / canister: rounded lathe body, neck collar, valve wheel. Axis +Y at p. */
+export function bottle(g: Geo, p: V3, r: number, h: number, o: { rot?: V3; m?: number; v?: number } = {}): void {
+  g.group({ p, r: o.rot }, (gg) => {
+    gg.lathe(roundProfile([[0, -h / 2], [r, -h / 2, r * 0.6], [r, h * 0.28, r * 0.8], [r * 0.34, h * 0.5, r * 0.5], [0, h * 0.5]], 0, 3), lod() >= 1 ? 14 : 8, { m: o.m ?? P, v: o.v ?? 0 });
+    gg.cyl(r * 0.2, r * 0.26, h * 0.12, 6, 0, { p: [0, h * 0.54, 0], m: M, v: Var.C });
+    gg.torus(r * 0.22, 0.007, { p: [0, h * 0.61, 0], r: [Math.PI / 2, 0, 0], radial: 10, tube: 4, m: S, v: Var.C });
+    gg.cyl(r * 1.02, r * 1.02, h * 0.07, lod() >= 1 ? 14 : 8, 0, { p: [0, -h * 0.3, 0], m: M, v: Var.C });
+    gg.cyl(r * 1.02, r * 1.02, h * 0.07, lod() >= 1 ? 14 : 8, 0, { p: [0, h * 0.12, 0], m: M, v: Var.C });
+  });
 }
 
 /** Weld bead: a wobbly thin tube between two points (scrapyard). */

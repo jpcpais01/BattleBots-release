@@ -545,6 +545,9 @@ export class Brain {
     const bursting = this.t < this.burstUntil;
     let gap = pr + st.range + st.bounceAmp * Math.sin(this.bph + this.t * Math.PI * 2 * st.bounceHz) + this.rangeNoise;
     gap -= this.pressure * (0.25 + 0.3 * this.pressure);
+    // never closer than shoulder to shoulder plus a forearm: inside that the guards overlap and nothing can be thrown
+    const personal = f.radius + o.radius + 0.32;
+    if (gap < personal) gap = personal;
     // after a burst the bot steps out and moves on its feet before the next one
     const resetting = this.t < this.resetUntil;
     if (resetting) gap += 0.3 * (1 - this.pressure);
@@ -559,7 +562,8 @@ export class Brain {
     // pressure: cut the ring off, step to the side the opponent is escaping to
     if (this.pressure > 0.2 && o.state !== 'ko') {
       const orad = hyp2(o.x, o.z);
-      fwd = Math.max(fwd, clamp((dist - (pr - 0.05)) * 2.6, 0.2, 1) * (0.5 + 0.5 * this.pressure));
+      // walk him down to punching range, not into his chest
+      if (dist > personal + 0.1) fwd = Math.max(fwd, clamp((dist - Math.max(pr - 0.05, personal)) * 2.6, 0.2, 1) * (0.5 + 0.5 * this.pressure));
       if (orad > 3.0) side *= 0.55;
     }
     if (this.f.hpPct() < 0.3 && this.pressure < 0.3) fwd -= 0.15;

@@ -29,6 +29,8 @@ import { BotMaterialHandle, setBotRim } from '../../render/materials/botMaterial
 import type { GradeConfig } from '../../render/post';
 import type { GameScene, SceneContext } from '../types';
 import { createCrowd, type Crowd, type CrowdCue } from './crowd';
+import { createMotes, type Motes } from './motes';
+import { createHaze, type Haze } from './haze';
 import { buildFloorTextures, type FloorTextures } from './floorTex';
 import { MatchCard, buildScreenAtlas2, buildSponsorStrip, type ScreenInfo } from './signage';
 import {
@@ -41,7 +43,8 @@ import {
   createScreenMaterial,
   type ArenaUniforms,
 } from './shaders';
-import { ARENA, buildArenaGeometry, C8 } from './structure';
+import { ARENA, buildArenaGeometry, C8, T8 } from './structure';
+import { createRingMaterial, type RingMaterial } from './ringMaterial';
 import { arenaLivery, themeFor, type ArenaTheme } from './themes';
 
 export { THEMES, THEME_IDS } from './themes';
@@ -116,10 +119,13 @@ export class ArenaScene implements GameScene {
   private strip: Texture;
   private card: MatchCard;
   private structMat: BotMaterialHandle;
+  private ringMat: RingMaterial;
   /** meshes the camera must never look through (padded wall, posts, trim); used by the occlusion tools */
   private solids: Mesh[] = [];
   private ray = new Raycaster();
   private crowd: Crowd;
+  private motes: Motes | null = null;
+  private haze: Haze | null = null;
   private contact = new ContactShadows();
   private _cp = new Vector3();
   private geos: BufferGeometry[] = [];
@@ -144,7 +150,7 @@ export class ArenaScene implements GameScene {
     // the TV key rig: one hard shadow-casting spot over the ring + two coloured rim spots behind the fighters.
     // The cones are fit to the ring and die out (distance + penumbra) before the stands: the venue stays dark.
     const centre = new Vector3(0, 0.5, 0);
-    this.keyLight = createKeySpot(quality, theme.key, KEY_CD, new Vector3(-1.6, 11.6, 4.2), centre, 0.5, 0.62);
+    this.keyLight = createKeySpot(quality, theme.key, KEY_CD * theme.keyIntensity, new Vector3(-1.6, 11.6, 4.2), centre, 0.5, 0.62);
     this.scene.add(this.keyLight, this.keyLight.target);
     this.scene.add(
       createRimSpot(softRim(theme.rimA), RIM_CD, new Vector3(6.0, 6.4, -6.0), new Vector3(-0.5, 1.3, 0.5), 0.36, 13),
@@ -154,8 +160,8 @@ export class ArenaScene implements GameScene {
 
     // ---- architecture --------------------------------------------------------------------------
     const geo = buildArenaGeometry(theme);
-    this.geos.push(geo.structure, geo.led, geo.screens, geo.cones, geo.pools, geo.ribbons, geo.barrier);
-    this.structTris = (geo.structure.getIndex()!.count + geo.led.getIndex()!.count) / 3;
+    this.geos.push(geo.structure, geo.ring, geo.led, geo.screens, geo.cones, geo.pools, geo.ribbons, geo.barrier);
+    this.structTris = (geo.structure.getIndex()!.count + geo.ring.getIndex()!.count + geo.led.getIndex()!.count) / 3;
     this.structMat = new BotMaterialHandle({ livery: arenaLivery(theme), seed: 31 });
     this.structMat.material.envMap = this.envTex;
     this.structMat.material.envMapIntensity = 0.28;
@@ -164,6 +170,13 @@ export class ArenaScene implements GameScene {
     structure.frustumCulled = false;
     this.scene.add(structure);
     this.solids.push(structure);
+    // the ring: padded wall, corner pads, quilted apron skirt, steel frame (own procedural material)
+    this.ringMat = createRingMaterial(theme, this.envTex, ARENA.wallA + ARENA.wallT / 2, ARENA.platA, T8, quality.tier === 'low');
+    const ring = new Mesh(geo.ring, this.ringMat.material);
+    ring.receiveShadow = true;
+    ring.frustumCulled = false;
+    this.scene.add(ring);
+    this.solids.push(ring);
 
     const ledMat = createLedMaterial(theme, this.uniforms);
     const led = new Mesh(geo.led, ledMat);
@@ -220,6 +233,11 @@ export class ArenaScene implements GameScene {
     cones.frustumCulled = false;
     cones.renderOrder = 5;
     this.scene.add(cones);
+    if (quality.haze && quality.beams) {
+      this.haze = createHaze(theme, this.uniforms, geo.spots, quality.tier === 'high');
+      this.haze.setBeams(Math.min(beamsN, 12));
+      this.scene.add(this.haze.mesh);
+    }
     const poolMat = createPoolMaterial(theme, this.uniforms);
     const pools = new Mesh(geo.pools, poolMat);
     pools.frustumCulled = false;
@@ -246,10 +264,16 @@ export class ArenaScene implements GameScene {
     this.mats.push(screenMat, coneMat, poolMat, bdMat, ribbonMat, barrierMat);
 
     // ---- crowd ---------------------------------------------------------------------------------
-    const nearBudget = quality.tier === 'high' ? 240 : quality.tier === 'med' ? 170 : 120;
+    const nearBudget = quality.tier === 'high' ? 200 : quality.tier === 'med' ? 150 : 100;
     this.crowd = createCrowd(theme, this.uniforms, geo.tiers, quality.crowd, nearBudget);
     for (const m of this.crowd.meshes) this.scene.add(m);
 
+    // dust drifting through the key light (a lot of the 'expensive' look of a TV arena for one draw call)
+    const moteN = quality.tier === 'high' ? 520 : quality.tier === 'med' ? 300 : 0;
+    if (moteN > 0) {
+      this.motes = createMotes(this.uniforms, moteN, this.keyLight.position, this.keyLight.target.position, 0.5);
+      this.scene.add(this.motes.points);
+    }
     this.scene.add(this.contact.mesh);
 
     // ---- fighters ------------------------------------------------------------------------------
@@ -376,6 +400,7 @@ export class ArenaScene implements GameScene {
     this.updateContact();
     this.crowd.update(dt);
     this.card.update(dt);
+    this.motes?.setViewHeight(this.ctx.gl.size.height * this.ctx.gl.pixelRatio);
     this.crowd.setFx(this.ctx.gl.fxLevel);
     this.crowd.setCheer(cheer ?? 0.2 + 0.18 * Math.sin(this.uniforms.uTime.value * 0.23));
   }
@@ -434,7 +459,9 @@ export class ArenaScene implements GameScene {
     this.updateContact();
     this.crowd.update(dt);
     this.card.update(dt);
+    this.motes?.setViewHeight(this.ctx.gl.size.height * this.ctx.gl.pixelRatio);
     this.crowd.setFx(this.ctx.gl.fxLevel);
+    if (this.haze) this.haze.mesh.visible = this.ctx.gl.fxLevel < 2;
     this.crowd.setCheer(0.2 + 0.18 * Math.sin(this.uniforms.uTime.value * 0.23));
   }
 
@@ -456,7 +483,10 @@ export class ArenaScene implements GameScene {
   dispose(): void {
     for (const b of this.bots) b.dispose();
     this.structMat.dispose();
+    this.ringMat.dispose();
     this.crowd.dispose();
+    this.motes?.dispose();
+    this.haze?.dispose();
     this.contact.dispose();
     this.floorTex.dispose();
     this.atlas.dispose();

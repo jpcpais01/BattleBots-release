@@ -16,6 +16,7 @@ import {
   Scene,
   ShaderMaterial,
   SphereGeometry,
+  TorusGeometry,
   TubeGeometry,
   Vector3,
 } from 'three';
@@ -103,6 +104,7 @@ export class GlobeScene implements GameScene {
   private atmoMat: ShaderMaterial;
   private skyMat: ShaderMaterial;
   private moonMat: ShaderMaterial;
+  private orbitMat!: ShaderMaterial;
   private lastShift = NaN;
   private tmp = new Vector3();
   private tmp2 = new Vector3();
@@ -167,7 +169,7 @@ export class GlobeScene implements GameScene {
     this.disposables.push(geo, cloudGeo, atmoGeo, this.earthMat, this.cloudMat, this.atmoMat, { dispose: () => this.earth.dispose() });
 
     // ---- pins --------------------------------------------------------------------------------
-    const discGeo = new CircleGeometry(0.075, 40);
+    const discGeo = new CircleGeometry(0.092, 48);
     const beamGeo = new CylinderGeometry(0.0045, 0.0085, 0.24, 8, 1, true);
     beamGeo.translate(0, 0.12, 0);
     const headGeo = new OctahedronGeometry(0.02, 0);
@@ -233,6 +235,23 @@ export class GlobeScene implements GameScene {
       this.globe.add(mesh);
       this.arcs.push({ mesh, mat, a: a.id, b: b.id });
       this.disposables.push(tg, mat);
+    }
+    // the lunar orbit: a faint dashed ring through the moon
+    {
+      const mp = this.moon.position.clone();
+      const R = mp.length();
+      const nrm = new Vector3().crossVectors(mp, new Vector3(0.25, 1, -0.35)).normalize();
+      const og = new TorusGeometry(R, 0.0022, 5, 220);
+      const om = new ShaderMaterial({
+        vertexShader: ARC_VERT, fragmentShader: ARC_FRAG, transparent: true, blending: AdditiveBlending, depthWrite: false,
+        uniforms: { uCol: { value: new Color(0.55, 0.45, 1.4) }, uTime: { value: 0 }, uDone: { value: 0 }, uAlpha: { value: 0.22 } },
+      });
+      const orbit = new Mesh(og, om);
+      orbit.quaternion.setFromUnitVectors(new Vector3(0, 0, 1), nrm);
+      orbit.renderOrder = 4;
+      this.scene.add(orbit);
+      this.orbitMat = om;
+      this.disposables.push(og, om);
     }
     this.attach(ctx.canvas);
     // dev entry (?scene=globe&lon=10&lat=30&dist=4.6&demo=1)
@@ -413,6 +432,7 @@ export class GlobeScene implements GameScene {
       p.core.scale.set(0.8, p.vis === 'locked' ? 0.8 : 1.3, 0.8);
     }
     for (const a of this.arcs) a.mat.uniforms.uTime.value = this.time;
+    this.orbitMat.uniforms.uTime.value = this.time;
 
     const { width, height } = this.ctx.gl.size;
     if (Math.abs(this.camera.aspect - width / height) > 1e-3) {

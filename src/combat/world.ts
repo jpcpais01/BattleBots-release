@@ -6,7 +6,7 @@ import { Rng } from '../core/rng';
 import { Fighter, type WorldHurt } from './fighter';
 import { GrappleSystem } from './grapple';
 import './grappleLib';
-import { newSegHit, segSegDistSq } from './geometry';
+import { newSegHit, segSegDistSq, visR } from './geometry';
 import { TUNE } from './tuning';
 import { slotOf, type HitEvent, type LossMethod, type PartKey } from './types';
 
@@ -249,13 +249,13 @@ export class World {
         if (!h.alive || !(h.id.startsWith('upperArm') || h.part === 'chest')) continue;
         for (const o of q.hurt) {
           if (!o.alive || !(o.part === 'chest' || o.part === 'head' || o.part === 'core')) continue;
-          const reach = (h.r + o.r) * 0.8;
+          const reach = visR(h.part, h.r) + visR(o.part, o.r);
           const dsq = segSegDistSq(h.ax, h.ay, h.az, h.bx, h.by, h.bz, o.ax, o.ay, o.az, o.bx, o.by, o.bz, seg);
           if (dsq < reach * reach) worst = Math.max(worst, reach - Math.sqrt(dsq));
         }
       }
     }
-    if (worst > 0.05) this.clinchGap = Math.min(0.3, this.clinchGap + Math.min(0.012, (worst - 0.05) * 0.3));
+    if (worst > 0.05) this.clinchGap = Math.min(0.18, this.clinchGap + Math.min(0.012, (worst - 0.05) * 0.3));
     else if (worst < 0.02) this.clinchGap = Math.max(0, this.clinchGap - 0.002);
     const want = (a.chestR() + b.chestR()) * 1.06 + 0.05 + this.clinchGap;
     let cx = (a.x + b.x) * 0.5;
@@ -331,6 +331,18 @@ export class World {
       const d = hyp2(dx, dz) || 1e-4;
       const locked = a.state === 'clinch' && b.state === 'clinch';
       const min = locked ? (a.chestR() + b.chestR()) * 0.98 : a.radius + b.radius;
+      // personal space between exchanges: two bots that are only standing / walking ease apart to a guard's length (a lunge or a clinch
+      // entry is a move and may close in)
+      if (!locked && a.state === 'idle' && b.state === 'idle') {
+        const ps = min + 0.22;
+        if (d < ps && d >= min) {
+          const step = Math.min(ps - d, 0.6 / 60);
+          a.x -= (dx / d) * step * 0.5;
+          a.z -= (dz / d) * step * 0.5;
+          b.x += (dx / d) * step * 0.5;
+          b.z += (dz / d) * step * 0.5;
+        }
+      }
       if (d < min) {
         const over = min - d;
         const nx = dx / d;
@@ -433,7 +445,7 @@ export class World {
       if (!h.alive || h.part === 'fistL' || h.part === 'fistR') continue;
       for (const q of o.hurt) {
         if (!q.alive || !(q.part === 'legL' || q.part === 'legR' || q.part === 'core')) continue;
-        const reach = (h.r + q.r) * 0.8;
+        const reach = visR(h.part, h.r) + visR(q.part, q.r);
         const dsq = segSegDistSq(q.ax, q.ay, q.az, q.bx, q.by, q.bz, h.ax, h.ay, h.az, h.bx, h.by, h.bz, seg);
         if (dsq >= reach * reach) continue;
         const pen = reach - Math.sqrt(dsq);

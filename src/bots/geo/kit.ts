@@ -434,6 +434,13 @@ function orientToNormals(raw: Raw): void {
 /** Beveled cylinder / cone frustum along Y, centered on the origin. */
 export function rawCylinder(rTop: number, rBot: number, h: number, radial = 16, bevel = 0, bevelSeg = 2, o: LatheOpts & { capTop?: boolean; capBot?: boolean } = {}): Raw {
   const hh = h / 2;
+  // small cylinders (pins, rods, hoses, bolts, rams) are most of the part count and never show a fillet: fewer sides, hard edge
+  // (the crease split still tags the rim with a high edge value, so wear and catch-lights stay)
+  const rmax = Math.max(rTop, rBot);
+  if (rmax < 0.03) radial = Math.min(radial, 8);
+  else if (rmax < 0.055) radial = Math.min(radial, 10);
+  else if (rmax < 0.09) radial = Math.min(radial, 14);
+  if (rmax < 0.05) bevel = 0;
   const pts: Array<[number, number, number?]> = [];
   const capBot = (o.capBot ?? true) && rBot > 1e-4;
   const capTop = (o.capTop ?? true) && rTop > 1e-4;
@@ -1150,6 +1157,7 @@ export class Geo {
     g.setAttribute('aMat', new BufferAttribute(new Float32Array(this.m), 1));
     g.setAttribute('aEdge', new BufferAttribute(new Float32Array(this.e), 1));
     g.setAttribute('aDec', new BufferAttribute(new Float32Array(this.dc), 4));
+    g.setAttribute('aOcc', new BufferAttribute(bakeOcclusion(this.p, this.n, this.i, this.m), 1));
     if (this.skinned) {
       const si = new Uint16Array(nv * 4);
       const sw = new Float32Array(nv * 4);
@@ -1165,6 +1173,73 @@ export class Geo {
     g.computeBoundingSphere();
     return g;
   }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Baked occlusion
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Cheap baked ambient occlusion per vertex (aOcc: 0 = open, 1 = fully occluded), computed once when a part is built.
+ * Every triangle becomes an area-weighted disc sample (centroid, normal, area); each vertex gathers the disc form factor
+ * of the samples inside radius R that sit above its tangent plane and face it. A spatial hash keeps it near-linear.
+ * Emissive and glass vertices are never occluded. Low tier (geoDetail < 0.7) skips it (all zeros).
+ */
+const AO_R = 0.085;
+function bakeOcclusion(P: number[], N: number[], I: number[], M: number[]): Float32Array {
+  const nv = P.length / 3;
+  const out = new Float32Array(nv);
+  if (DETAIL < 0.7 || nv === 0) return out;
+  const nt = I.length / 3;
+  const cx = new Float32Array(nt), cy = new Float32Array(nt), cz = new Float32Array(nt);
+  const fx = new Float32Array(nt), fy = new Float32Array(nt), fz = new Float32Array(nt), fa = new Float32Array(nt);
+  const inv = 1 / AO_R;
+  const cells = new Map<number, number[]>();
+  const key = (ix: number, iy: number, iz: number): number => ((ix + 512) & 1023) | (((iy + 512) & 1023) << 10) | (((iz + 512) & 1023) << 20);
+  for (let t = 0; t < nt; t++) {
+    const a = I[t * 3] * 3, b = I[t * 3 + 1] * 3, c = I[t * 3 + 2] * 3;
+    const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2];
+    const wx = P[c] - P[a], wy = P[c + 1] - P[a + 1], wz = P[c + 2] - P[a + 2];
+    const nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
+    const l = Math.hypot(nx, ny, nz);
+    if (l < 1e-12) continue;
+    fx[t] = nx / l; fy[t] = ny / l; fz[t] = nz / l; fa[t] = l * 0.5;
+    cx[t] = (P[a] + P[b] + P[c]) / 3; cy[t] = (P[a + 1] + P[b + 1] + P[c + 1]) / 3; cz[t] = (P[a + 2] + P[b + 2] + P[c + 2]) / 3;
+    const k = key(Math.floor(cx[t] * inv), Math.floor(cy[t] * inv), Math.floor(cz[t] * inv));
+    const arr = cells.get(k);
+    if (arr) arr.push(t); else cells.set(k, [t]);
+  }
+  const R2 = AO_R * AO_R;
+  for (let v = 0; v < nv; v++) {
+    const mid = Math.floor(M[v]);
+    if (mid === Mat.EMISSIVE || mid === Mat.GLASS) continue;
+    const px = P[v * 3], py = P[v * 3 + 1], pz = P[v * 3 + 2];
+    const nx = N[v * 3], ny = N[v * 3 + 1], nz = N[v * 3 + 2];
+    // start slightly off the surface so coplanar neighbours do not self-occlude
+    const ox = px + nx * 0.004, oy = py + ny * 0.004, oz = pz + nz * 0.004;
+    const ix = Math.floor(px * inv), iy = Math.floor(py * inv), iz = Math.floor(pz * inv);
+    let occ = 0;
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) {
+      const arr = cells.get(key(ix + dx, iy + dy, iz + dz));
+      if (!arr) continue;
+      for (let q = 0; q < arr.length; q++) {
+        const t = arr[q];
+        const rx = cx[t] - ox, ry = cy[t] - oy, rz = cz[t] - oz;
+        const d2 = rx * rx + ry * ry + rz * rz;
+        if (d2 > R2 || d2 < 1e-8) continue;
+        const dl = Math.sqrt(d2);
+        const c1 = (rx * nx + ry * ny + rz * nz) / dl;
+        if (c1 < 0.1) continue;
+        const c2 = -(rx * fx[t] + ry * fy[t] + rz * fz[t]) / dl;
+        if (c2 <= 0.05) continue;
+        // falloff to zero at the radius edge
+        const fall = 1 - d2 / R2;
+        occ += (fa[t] * c1 * c2 / (3.1416 * d2 + fa[t])) * fall;
+      }
+    }
+    out[v] = Math.min(1, occ * 2.4);
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -6,8 +6,8 @@
  */
 import type { BuiltPart, HandStyle } from './common';
 import { buildHand } from './common';
-import { Geo, Mat, Var } from '../kit';
-import { Decal, bellows, boltRing, cable, chain, coil, label, lens, lod, nozzle, plate, ram, screws, servo, shellFront, shellSide, weld, hazard } from '../detail';
+import { Geo, Mat, Var, roundProfile } from '../kit';
+import { Decal, bellows, boltRing, bottle, cable, chain, coil, helix, label, lens, lod, nozzle, plate, ram, screws, servo, shellFront, shellSide, sign, tyre, weld, hazard } from '../detail';
 import type { PartDef } from '../../data/types';
 
 const P = Mat.PRIMARY, S = Mat.SECONDARY, M = Mat.METAL, D = Mat.DARK, E = Mat.EMISSIVE, GL = Mat.GLASS;
@@ -16,8 +16,8 @@ const RUSTY = Var.C; // rusted metal
 /** pipe flange: ring with bolts around a pipe of radius r at p (axis Y) */
 function flange(g: Geo, p: [number, number, number], r: number, rot?: [number, number, number]): void {
   g.group({ p, r: rot }, (gg) => {
-    gg.cyl(r * 1.45, r * 1.45, r * 0.4, 14, r * 0.04, { m: M, v: RUSTY });
-    if (lod() >= 1) for (let k = 0; k < 6; k++) { const a = (k / 6) * Math.PI * 2; gg.cyl(r * 0.14, r * 0.14, r * 0.5, 6, 0, { p: [Math.cos(a) * r * 1.15, 0, Math.sin(a) * r * 1.15], m: M, facet: true }); }
+    gg.cyl(r * 1.45, r * 1.45, r * 0.4, 12, 0, { m: M, v: RUSTY });
+    if (lod() >= 1) for (let k = 0; k < 5; k++) { const a = (k / 5) * Math.PI * 2; gg.cyl(r * 0.16, r * 0.16, r * 0.5, 5, 0, { p: [Math.cos(a) * r * 1.15, 0, Math.sin(a) * r * 1.15], m: M, facet: true }); }
   });
 }
 
@@ -39,7 +39,10 @@ export function head(part: PartDef<'head'>): BuiltPart {
   const g = new Geo();
   g.cyl(0.05, 0.055, neck + 0.12, 8, 0, { p: [0, -neck * 0.5 - 0.02, 0], m: D });
   // the bucket: tapered drum, rolled rim, handle, dents
-  g.cyl(w * 0.5, w * 0.4, h * 0.95, lod() >= 1 ? 18 : 10, 0.012, { p: [0, h * 0.5, 0], m: P, capBot: true });
+  // two mismatched halves welded together
+  g.cyl(w * 0.5, w * 0.455, h * 0.5, lod() >= 1 ? 16 : 10, 0.01, { p: [0, h * 0.7, 0], m: P, capBot: false });
+  g.cyl(w * 0.455, w * 0.4, h * 0.5, lod() >= 1 ? 16 : 10, 0.01, { p: [0, h * 0.27, 0], m: S, v: RUSTY, capBot: true });
+  g.torus(w * 0.46, 0.009, { p: [0, h * 0.455, 0], radial: lod() >= 1 ? 20 : 10, tube: 4, m: M, v: Var.B });
   g.torus(w * 0.5, 0.014, { p: [0, h * 0.98, 0], radial: 24, tube: 6, m: S });
   g.torus(w * 0.42, 0.012, { p: [0, h * 0.74, 0], radial: 24, tube: 6, m: S });
   g.torus(w * 0.4, 0.01, { p: [0, h * 0.1, 0], r: [0, 0, 0], radial: 24, tube: 6, m: M, v: RUSTY });
@@ -51,7 +54,13 @@ export function head(part: PartDef<'head'>): BuiltPart {
   g.cyl(0.036, 0.036, 0.03, 12, 0.004, { p: [w * 0.2, h * 0.58, d * 0.47], r: [Math.PI / 2, 0, 0], m: GL });
   // mouth grille of mismatched slats, dent patches, tape
   g.grille(w * 0.4, h * 0.14, 3, 0.03, { p: [0, h * 0.26, d * 0.42], slatMat: M });
-  patch(g, [w * 0.3, h * 0.78, d * 0.4], w * 0.26, h * 0.2, S, 3, [0.0, 0.0, 0.2]);
+  // bent road-sign brim + wire cage over the dead eye + a funnel and a tin-can ear (asymmetric on purpose)
+  sign(g, [-w * 0.02, h * 0.82, d * 0.47], w * 0.84, h * 0.2, { r: [-0.5, 0, 0.07], m: S, v: Var.C, cell: Decal.CAUTION, ink: 0, bend: 0.03 });
+  if (lod() >= 1) for (let k = -1; k <= 1; k++) g.cyl(0.003, 0.003, 0.085, 4, 0, { p: [w * 0.2 + k * 0.022, h * 0.58, d * 0.5], m: M });
+  if (lod() >= 1) g.torus(0.047, 0.004, { p: [w * 0.2, h * 0.58, d * 0.5], radial: 12, tube: 4, m: M });
+  g.lathe(roundProfile([[0.012, 0], [0.012, 0.03], [0.06, 0.1], [0.064, 0.12]], 0.01, 2), lod() >= 1 ? 12 : 8, { p: [-w * 0.22, h * 0.97, -d * 0.12], r: [0.2, 0, 0.25], m: M, v: RUSTY });
+  if (lod() >= 1) g.cyl(0.04, 0.04, 0.07, 10, 0.004, { p: [w * 0.55, h * 0.42, 0], r: [0, 0, Math.PI / 2], m: S, v: Var.C });
+  if (lod() >= 1) g.cyl(0.032, 0.032, 0.01, 10, 0, { p: [w * 0.55 + 0.04, h * 0.42, 0], r: [0, 0, Math.PI / 2], m: D });
   patch(g, [-w * 0.46, h * 0.5, d * 0.1], d * 0.3, h * 0.3, S, 5, [0, -Math.PI / 2, 0.1]);
   g.both((gg, s) => {
     gg.cyl(0.03, 0.03, 0.06, 8, 0.005, { p: [s * (w * 0.48), h * 0.4, 0], r: [0, 0, Math.PI / 2], m: M, v: RUSTY });
@@ -60,8 +69,6 @@ export function head(part: PartDef<'head'>): BuiltPart {
   // pipe antenna and a spark plug
   g.cyl(0.012, 0.016, 0.24, 6, 0, { p: [w * 0.28, h + 0.12, -d * 0.1], r: [0.1, 0, -0.18], m: M, v: RUSTY });
   g.sphere(0.02, { p: [w * 0.37, h + 0.24, -d * 0.12], radial: 6, rings: 4, m: E, v: 0 });
-  g.cyl(0.02, 0.026, 0.07, 8, 0, { p: [-w * 0.2, h * 1.07, -d * 0.1], m: M, v: Var.B });
-  g.cyl(0.01, 0.01, 0.05, 6, 0, { p: [-w * 0.2, h * 1.12, -d * 0.1], m: S });
   label(g, Decal.N13, [-w * 0.24, h * 0.8, d * 0.4], w * 0.24, w * 0.12, [0, 0, 1], 0, P);
   return { segments: { head: g.toGeometry() }, sockets: { visor: [0, h * 0.58, d * 0.48], top: [0, h, 0] } };
 }
@@ -98,13 +105,26 @@ export function chest(part: PartDef<'chest'>): BuiltPart {
     // exhaust stack (one side) / lift handle
     if (s > 0) {
       gg.cyl(0.05, 0.055, 0.34, 10, 0.006, { p: [w * 0.26, h * 1.02, -d * 0.2], m: M, v: RUSTY });
-      gg.cyl(0.062, 0.062, 0.03, 10, 0, { p: [w * 0.26, h * 1.2, -d * 0.2], m: D });
+      gg.cyl(0.05, 0.05, 0.14, 10, 0.006, { p: [w * 0.26 + 0.05, h * 1.2 + 0.02, -d * 0.2], r: [0, 0, -0.9], m: M, v: RUSTY });
+      gg.cyl(0.062, 0.062, 0.03, 10, 0, { p: [w * 0.26 + 0.11, h * 1.2 + 0.07, -d * 0.2], r: [0, 0, -0.9], m: D });
       flange(gg, [w * 0.26, h * 0.88, -d * 0.2], 0.05);
     } else {
       gg.torus(0.07, 0.012, { p: [-w * 0.2, h * 0.98, -d * 0.1], r: [Math.PI / 2, 0, 0], radial: 14, tube: 5, m: M, v: RUSTY, arc: Math.PI });
     }
     ram(gg, [s * w * 0.42, h * 0.16, d * 0.2], [s * w * 0.46, h * 0.7, d * 0.18], 0.024);
   });
+  // asymmetric shoulders: a salvaged tyre on the left, a bent diamond road sign on the right
+  tyre(g, [-(shoulderX + 0.0), shoulderY + 0.13, 0], 0.115, 0.085, { rot: [0.2, Math.PI / 2, 0.45] });
+  sign(g, [shoulderX + 0.05, shoulderY + 0.2, 0.02], 0.36, 0.36, { r: [-0.1, 0.55, -0.2], shape: 'diamond', m: S, v: Var.C, cell: Decal.CAUTION, ink: 0 });
+  // chain bandolier across the boiler
+  if (lod() >= 1) chain(g, [-w * 0.34, h * 0.9, d * 0.5], [w * 0.3, h * 0.32, d * 0.52], 8, 0.04, 0.03);
+  // propane bottle strapped across the back, hoses to the boiler
+  bottle(g, [-w * 0.1, h * 0.52, -d * 0.74], 0.1, 0.42, { rot: [0, 0, 0.35], m: P });
+  if (lod() >= 1) for (const y of [0.4, 0.62]) g.torus(0.103, 0.008, { p: [-w * 0.1 - (y - 0.52) * 0.35 * h, h * y, -d * 0.74], radial: 12, tube: 4, m: D, v: 1, r: [Math.PI / 2, 0, 0.35] });
+  cable(g, [[-w * 0.2, h * 0.82, -d * 0.72], [-w * 0.36, h * 0.9, -d * 0.4], [-w * 0.3, h * 0.7, -d * 0.1]], 0.014, D, { v: 0 });
+  // welded seams around the boiler bands
+  if (lod() >= 1) g.torus(w * 0.44, 0.006, { p: [0, h * 0.33, 0], radial: lod() >= 1 ? 22 : 10, tube: 4, m: M, v: Var.B, s: [1, 1, d / w * 1.05] });
+  if (lod() >= 1) g.torus(w * 0.44, 0.006, { p: [0, h * 0.67, 0], radial: lod() >= 1 ? 22 : 10, tube: 4, m: M, v: Var.B, s: [1, 1, d / w * 1.05] });
   // back: engine scrap, fan, cable loom
   plate(g, [w * 0.6, h * 0.5, 0.08], 0.02, { p: [0, h * 0.5, -d * 0.42], m: S, v: Var.C });
   g.cyl(0.11, 0.11, 0.04, 18, 0.006, { p: [0, h * 0.52, -d * 0.48], r: [Math.PI / 2, 0, 0], m: D });
@@ -156,6 +176,9 @@ export function arms(part: PartDef<'arms'>): BuiltPart {
   u.torus(0.04, 0.007, { p: [0, -upper * 0.3, -rU * 1.25], radial: 12, tube: 5, m: S, v: RUSTY });
   cable(u, [[-rU * 1.0, -0.08, -rU * 0.5], [-rU * 1.8, -upper * 0.4, -rU * 0.2], [-rU * 1.0, -upper + 0.1, -rU * 0.4]], 0.016, D, { v: 0 });
   u.cyl(rU * 0.5, rU * 0.5, rU * 2.2, 8, 0, { p: [0, -upper * 0.7, -rU * 1.2], r: [0, 0, Math.PI / 2], m: M, v: RUSTY });
+  // hose wound round the pipe + a bent rebar spike on the shoulder
+  if (lod() >= 1) helix(u, [0, -upper * 0.5, 0], rU * 1.12, 0.011, 2.5, upper * 0.3, D, Var.A, { radial: 5 });
+  if (lod() >= 1) u.cyl(0.006, 0.006, 0.17, 5, 0, { p: [rU * 0.8, -0.04, -rU * 0.7], r: [0.5, 0, -0.9], m: M, v: RUSTY });
   servo(u, [0, -upper, 0], 0.065, 0.16, { axis: 'x', m: S, cap: M, ribs: 2 });
   const f = new Geo();
   f.sphere(0.08, { m: D, radial: 12, rings: 6 });
@@ -166,6 +189,9 @@ export function arms(part: PartDef<'arms'>): BuiltPart {
   weld(f, [rF * 0.9, -fore * 0.25, rF * 0.4], [rF * 0.9, -fore * 0.8, rF * 0.4], 0.006, 4);
   f.torus(rF * 1.1, 0.014, { p: [0, -fore * 0.75, 0], radial: 18, tube: 5, m: M, v: RUSTY });
   flange(f, [0, -fore + 0.03, 0], rF * 1.05);
+  // hubcap bolted over the outer forearm as a buckler
+  if (lod() >= 1) f.cyl(rF * 1.55, rF * 1.55, 0.016, 16, 0.004, { p: [rF * 1.25, -fore * 0.5, 0], r: [0, 0, Math.PI / 2], m: M, v: Var.C });
+  if (lod() >= 1) f.sphere(rF * 0.55, { p: [rF * 1.32, -fore * 0.5, 0], s: [0.35, 1, 1], radial: 8, rings: 5, m: S });
   label(f, Decal.HOT, [0, -fore * 0.58, rF * 1.12], rF * 1.1, rF * 0.55, [0, 0, 1], 0, S);
   return { segments: { upper: u.toGeometry(), fore: f.toGeometry() }, sockets: { elbow: [0, -upper, 0], wrist: [0, -fore, 0] } };
 }
@@ -210,6 +236,8 @@ export function legs(part: PartDef<'legs'>): BuiltPart {
   t.cyl(rT * 1.25, rT * 1.25, thigh * 0.2, 14, 0.006, { p: [0, -thigh * 0.5, 0], m: S, v: Var.C });
   patch(t, [rT * 0.9, -thigh * 0.38, rT * 0.8], rT * 1.3, thigh * 0.3, S, 23, [0, 0.8, 0.1]);
   cable(t, [[-rT * 1.0, -0.08, -rT * 0.6], [-rT * 1.7, -thigh * 0.4, -rT * 0.2], [-rT * 1.0, -thigh + 0.08, -rT * 0.5]], 0.016, D, { v: 0 });
+  // tyre knee pad + licence plate
+  if (lod() >= 1) tyre(t, [0, -thigh + 0.03, rT * 1.15], 0.065, 0.05, { rot: [0, 0, 0] });
   servo(t, [0, -thigh, 0], 0.07, 0.17, { axis: 'x', m: S, cap: M, ribs: 2 });
   label(t, Decal.N13, [rT * 1.2, -thigh * 0.5, 0], rT * 1.4, rT * 0.7, [1, 0, 0], 0, S, { roll: -Math.PI / 2 });
   const s = new Geo();

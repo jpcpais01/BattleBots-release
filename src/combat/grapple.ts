@@ -1,6 +1,6 @@
 import { Vector3 } from 'three';
 import { angleDiff, clamp, hyp2 } from '../anim/curves';
-import { newSegHit, segSegDistSq } from './geometry';
+import { newSegHit, segSegDistSq, visR } from './geometry';
 import { MOVES } from '../anim/library';
 import { _add as addMove } from '../anim/moveLib';
 import type { CueDef, MoveDef, SegDef } from '../anim/moves';
@@ -165,8 +165,6 @@ function sampleRows(rows: number[][], t: number, out: number[], p0?: number[]): 
 
 const _pl = [0, 0, 0];
 const _gseg = newSegHit();
-/** capsule radius that matches the visible shell (hurt capsules are drawn a little fat for hit detection) */
-const G_VIS = 0.8;
 const SEP_SLACK = 0.06;
 const BODY_PART: Record<string, boolean> = { head: true, chest: true, core: true, legL: true, legR: true };
 const _rt = [0, 0, 0];
@@ -181,7 +179,7 @@ export class GrappleSystem {
   /** grapples started per attacker index */
   readonly byAtk = [0, 0];
   /** largest correction (m) the placement may draw the victim toward the attacker so that held hands can reach (tools set 0 to see the raw reach error) */
-  pullMax = 0.2;
+  pullMax = 0.35;
   /** last finished grapple (telemetry for tools / commentary) */
   last: { id: string; atk: number; t: number } | null = null;
 
@@ -545,7 +543,7 @@ export class GrappleSystem {
       if (!h.alive || !BODY_PART[h.part]) continue;
       for (const o of atk.hurt) {
         if (!o.alive || !BODY_PART[o.part]) continue;
-        const reach = (h.r + o.r) * G_VIS;
+        const reach = visR(h.part, h.r) + visR(o.part, o.r);
         const dsq = segSegDistSq(h.ax, h.ay, h.az, h.bx, h.by, h.bz, o.ax, o.ay, o.az, o.bx, o.by, o.bz, _gseg);
         if (dsq >= reach * reach) continue;
         const d = Math.sqrt(dsq);

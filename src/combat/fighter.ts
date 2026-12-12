@@ -1,5 +1,5 @@
 import { Box3, Quaternion, Vector3 } from 'three';
-import { newSegHit, segSegDistSq } from './geometry';
+import { newSegHit, segSegDistSq, visR } from './geometry';
 import { Animator } from '../anim/animator';
 import { angleDiff, clamp, damp, hyp2, hyp3 } from '../anim/curves';
 import { MOVES } from '../anim/library';
@@ -810,7 +810,33 @@ export class Fighter {
       side = inp.side;
       // nobody stands flat-footed in range: with no footwork asked for, the bot rocks in and out and drifts on its feet (a slow
       // rhythm a few cm each way; heavy bots less), so the feet keep re-setting between exchanges
-      if (this.state === 'idle' && hyp2(fwd, side) < 0.12) {
+      // the other bot is down and being counted: back off to a neutral spot and pace there (shake out the arms, keep the feet moving)
+      // instead of standing over the body like a statue
+      if (this.state === 'idle' && opp.state === 'down') {
+        let ax = this.x - opp.x;
+        let az = this.z - opp.z;
+        const al = hyp2(ax, az) || 1;
+        ax /= al;
+        az /= al;
+        const pace = Math.sin(this.t * 0.85 + this.idx * 1.7) * 0.9;
+        let tx = opp.x + ax * 2.5 - az * pace;
+        let tz = opp.z + az * 2.5 + ax * pace;
+        const tr = hyp2(tx, tz);
+        if (tr > 3.1) {
+          tx *= 3.1 / tr;
+          tz *= 3.1 / tr;
+        }
+        const dx = tx - this.x;
+        const dz = tz - this.z;
+        const d = hyp2(dx, dz);
+        if (d > 0.15) {
+          const c = Math.cos(this.yaw);
+          const sn = Math.sin(this.yaw);
+          const k = 0.55 * clamp(d / 0.8, 0.3, 1);
+          side = ((dx * c - dz * sn) / d) * k;
+          fwd = ((dx * sn + dz * c) / d) * k;
+        }
+      } else if (this.state === 'idle' && hyp2(fwd, side) < 0.12) {
         const w = 1 - 0.45 * this.massN;
         const ph = this.idx * 2.1;
         fwd += 0.2 * w * Math.sin(this.t * 3.7 + ph) + 0.08 * w * Math.sin(this.t * 1.3 + ph * 1.7);
@@ -1055,7 +1081,7 @@ export class Fighter {
         const oArm = o.part === 'armL' || o.part === 'armR' || o.part === 'fistL' || o.part === 'fistR';
         // locked in a clinch the arms tangle by design; the hands still rest on the partner's plating, never inside it
         if (clinch && oArm) continue;
-        const reach = (h.r + o.r) * VIS_R;
+        const reach = h.r * VIS_R + visR(o.part, o.r);
         const dsq = segSegDistSq(h.ax, h.ay, h.az, h.bx, h.by, h.bz, o.ax, o.ay, o.az, o.bx, o.by, o.bz, _cseg);
         if (dsq >= reach * reach) continue;
         const d = Math.sqrt(dsq);
