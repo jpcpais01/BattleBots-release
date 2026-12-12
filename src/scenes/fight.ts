@@ -356,11 +356,22 @@ export class FightScene implements GameScene {
     return this.director.brains;
   }
 
+  /** the last render wrote an interpolated pose into the scene graph (see simStep) */
+  private graphDirty = false;
+
   private simStep(dt: number): void {
     // an instant replay owns the screen: the sim waits
     if (this.replay.playing) {
       this.replayDebt += dt;
       return;
+    }
+    // a render leaves the scene graph in an interpolated (or replay / jitter) pose: the sim reads the graph (aim points, hit tests), so it goes back
+    // to the sim-step pose before the first step after a render. Without this, how often (and at which alpha) the frames were drawn changed the
+    // outcome of a seed
+    if (this.graphDirty) {
+      this.fighters[0].anim.applySim();
+      this.fighters[1].anim.applySim();
+      this.graphDirty = false;
     }
     this.simT += dt;
     this.phaseT += dt;
@@ -444,6 +455,7 @@ export class FightScene implements GameScene {
     if (this.disposed) return;
     this.arena.fitCamera();
     this.cam.aspect = this.camera.aspect;
+    this.graphDirty = true;
     let rdt = frameDt;
     if (this.replay.playing) {
       // tools step the sim in bursts between two renders: the replay clock follows the steps that were skipped

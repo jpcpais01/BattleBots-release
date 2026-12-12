@@ -28,8 +28,11 @@ export class GameLoop {
   private raf = 0;
   private cb: LoopCallbacks;
   private boundTick = (t: number): void => this.tick(t);
-  /** hit-stop: sim frozen until this real-time timestamp (ms) */
-  private freezeUntil = 0;
+  /**
+   * hit-stop: the sim is frozen for this many more seconds of frame time (counted down by the frames the loop draws, never read from a clock, so
+   * the length of a freeze does not depend on who asks when; stepping by hand ignores it, the sim steps are the same either way)
+   */
+  private freezeLeft = 0;
 
   constructor(cb: LoopCallbacks) {
     this.cb = cb;
@@ -45,7 +48,7 @@ export class GameLoop {
 
   /** true while a hit-stop freeze is in effect */
   get frozen(): boolean {
-    return performance.now() < this.freezeUntil;
+    return this.freezeLeft > 0;
   }
 
   start(): void {
@@ -60,9 +63,9 @@ export class GameLoop {
     cancelAnimationFrame(this.raf);
   }
 
-  /** Freeze simulation for `ms` real milliseconds (render keeps going). */
+  /** Freeze simulation for `ms` milliseconds of frame time (render keeps going). */
   hitStop(ms: number): void {
-    this.freezeUntil = Math.max(this.freezeUntil, performance.now() + ms);
+    this.freezeLeft = Math.max(this.freezeLeft, ms / 1000);
   }
 
   /** Advance exactly n fixed steps then render (deterministic stepping for tests). */
@@ -82,8 +85,9 @@ export class GameLoop {
     if (frameDt > 0.25) frameDt = 0.25;
     if (frameDt < 0) frameDt = 0;
 
-    const frozen = now < this.freezeUntil;
-    if (!frozen) this.acc += frameDt * this.timeScale;
+    const frozen = this.freezeLeft > 0;
+    if (frozen) this.freezeLeft -= frameDt;
+    else this.acc += frameDt * this.timeScale;
 
     let steps = 0;
     while (this.acc >= FIXED_DT && steps < this.maxSteps) {
