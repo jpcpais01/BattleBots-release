@@ -104,8 +104,8 @@ addGrapple({
         // load: hips under the victim, knees bent
         [0.22, { ...HANG, pDrop: 0.42, sPitch: 0.15, pZ: 0.12, pYaw: 0, sYaw: 0, pRoll: 0.06 * k }],
         // throw: legs drive up, the back bows forward and down
-        [0.3, { ...HANG, pDrop: 0.16, sPitch: 1.0, cPitch: 0.3, pPitch: 0.35, pZ: 0.2, nPitch: 0.5 }],
-        [0.28, { ...HANG, pDrop: 0.3, sPitch: 1.05, cPitch: 0.3, pPitch: 0.4, pZ: 0.18, nPitch: 0.5 }],
+        [0.3, { ...HANG, pDrop: 0.22, sPitch: 0.82, cPitch: 0.26, pPitch: 0.26, pZ: 0.18, nPitch: 0.4 }],
+        [0.28, { ...HANG, pDrop: 0.34, sPitch: 0.86, cPitch: 0.26, pPitch: 0.3, pZ: 0.16, nPitch: 0.4 }],
         [0.4, { ...NOARMS, ax0: 0.3, ay0: 0.0, az0: 0.3, aex0: 0.5, aey0: -1, ax1: 0.3, ay1: 0.0, az1: 0.3, aex1: 0.5, aey1: -1, pDrop: 0.15, sPitch: 0.4, pPitch: 0.1, pZ: 0.05 }],
         [0.5, {}],
       ]),
@@ -131,8 +131,8 @@ addGrapple({
       cues: [{ t: 1.1, type: 'stomp', arg: 2 }],
     };
   },
-  place: [[0, NaN, 0, 0], [0.22, 0.9, 0, 0], [0.4, 0.64, 0.08, 0], [0.74, 0.3, 0.26, 0], [1.04, -0.05, 0.38, 0], [1.32, -0.62, 0.32, 0], [2.2, -0.62, 0.32, 0]],
-  root: [[0, 0, 0, 0], [0.3, 0.02, 0, 0], [0.7, 0.14, 0, PI], [1.32, 0.14, 0, PI], [1.8, 0.1, 0, PI * 0.5], [2.2, 0.1, 0, PI * 0.5]],
+  place: [[0, NaN, 0, 0], [0.22, 0.9, 0, 0], [0.4, 0.64, 0.08, 0], [0.74, 0.3, 0.26, 0], [1.04, -0.05, 0.38, 0], [1.32, -0.8, 0.34, 0], [2.2, -0.86, 0.34, 0]],
+  root: [[0, 0, 0, 0], [0.2, 0.02, 0, PI * 0.08], [0.48, 0.08, 0, PI * 0.6], [0.76, 0.14, 0, PI], [1.32, 0.14, 0, PI], [1.8, 0.1, 0, PI * 0.5], [2.2, 0.1, 0, PI * 0.5]],
   atkHolds: [{ hand: 0, a: 'elbow', t0: 0, t1: 0.34 }, { hand: 1, a: 'waist', t0: 0, t1: 0.34 }],
   vicHolds: [{ hand: 0, a: 'shoulder', t0: 0.05, t1: 0.26 }, { hand: 1, a: 'shoulder', t0: 0.05, t1: 0.26 }],
   events: [{ t: 1.3, kind: 'slam', dmg: 34, force: 1.0, part: 'chest' }],
@@ -155,7 +155,7 @@ addGrapple({
       [0.22, { ...TIE, pDrop: 0.12, sPitch: -0.3, cPitch: -0.36, pZ: -0.1, nPitch: -0.26 }],
       // slam: fold forward, drive the arms down
       [0.22, { ...TIE, pDrop: 0.3, sPitch: 0.78, cPitch: 0.3, pZ: 0.16, nPitch: 0.4 }],
-      [0.3, { ...TIE, pDrop: 0.36, sPitch: 0.85, cPitch: 0.3, pZ: 0.16, nPitch: 0.4 }],
+      [0.3, { ...TIE, pDrop: 0.4, sPitch: 0.72, cPitch: 0.26, pZ: 0.14, nPitch: 0.35 }],
       [0.5, { ...NOARMS, ax0: 0.3, ay0: 0.0, az0: 0.3, aex0: 0.5, aey0: -1, ax1: 0.3, ay1: 0.0, az1: 0.3, aex1: 0.5, aey1: -1, pDrop: 0.15, sPitch: 0.3 }],
       [0.4, {}],
     ]),
@@ -166,8 +166,8 @@ addGrapple({
       [0.24, { ...BRACE, pDrop: 0.1, sPitch: 0.2, nPitch: 0.1 }],
       [0.28, { ...BRACE, pDrop: 0.05, sPitch: 0.3, pZ: 0.06, nPitch: 0.2 }],
       // lifted and laid back across the arms
-      [0.4, air(0.95, -0.9, { ...FLAIL, sPitch: -0.1, nPitch: -0.3, pZ: 0 }, 0.55)],
-      [0.22, air(1.5, -1.5, { ...FLAIL, ax0: 0.9, ay0: -0.1, az0: 0.1, ax1: 0.8, ay1: -0.1, az1: 0.1, sPitch: 0, nPitch: -0.4, pZ: -0.3 }, 0.6)],
+      [0.4, air(1.25, -0.9, { ...FLAIL, sPitch: -0.1, nPitch: -0.3, pZ: 0 }, 0.55)],
+      [0.22, air(1.85, -1.5, { ...FLAIL, ax0: 0.9, ay0: -0.1, az0: 0.1, ax1: 0.8, ay1: -0.1, az1: 0.1, sPitch: 0, nPitch: -0.4, pZ: -0.3 }, 0.6)],
       // slammed down on the back
       [0.22, air(0.35, -1.55, { ax0: 0.95, ay0: -0.2, az0: 0, aex0: 0.5, aey0: -0.5, hand0: 1, ax1: 0.6, ay1: -0.2, az1: 0.1, hand1: 1, sPitch: 0.0, nPitch: -0.45, pZ: -0.45, aim0: 0, aim1: 0 }, 0.1)],
       [0.3, air(-0.08, -1.5, { ax0: 0.95, ay0: -0.4, az0: 0, aex0: 0.4, aey0: -0.6, ax1: 0.12, ay1: -0.38, az1: 0.24, aex1: 0.8, aey1: -0.3, hand0: 1, hand1: 5, pZ: -0.45, sYaw: 0.28, sRoll: -0.1, pRoll: 0.16, nPitch: -0.18, nRoll: 0.35, nYaw: 0.4, aim0: 0, aim1: 0 }, 0.1)],

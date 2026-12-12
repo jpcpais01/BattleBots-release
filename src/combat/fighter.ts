@@ -576,6 +576,15 @@ export class Fighter {
       }
     }
     this.stepSpring(dt);
+    // a big blow sends a body back a step or two, not across the ring: knockback speed is capped (about 1.2-1.5 m of travel left)
+    {
+      const kv = hyp2(this.kbx, this.kbz);
+      const cap = this.state === 'down' ? 2.6 : 8.5;
+      if (kv > cap) {
+        this.kbx *= cap / kv;
+        this.kbz *= cap / kv;
+      }
+    }
     // on the floor the body scrapes to a stop (friction), standing it slides on its feet
     // a stumbling bot digs its feet in (a stagger is two or three steps, not a 2.5 m skate)
     const kbk = Math.exp(-dt * (3.2 + 2.2 * this.massN + (this.state === 'down' ? 5 : this.state === 'stagger' || this.state === 'stun' ? 2.4 : 0)));
@@ -790,6 +799,7 @@ export class Fighter {
     let speedMul = 1;
     const r = this.runner;
     const moving = this.state === 'idle' || this.state === 'move';
+    let pacing = false;
     let speedCap = 1;
     if (this.locked && this.walkTo) {
       const dx = this.walkTo.x - this.x;
@@ -805,6 +815,32 @@ export class Fighter {
         fwd = lz;
         speedCap = this.walkTo.speed * clamp(d / 0.8, 0.25, 1);
       } else this.walkTo = null;
+    } else if (this.locked && this.state === 'idle' && opp.state === 'down') {
+      // sent to a neutral corner for the count and arrived: pace there (a slow walk back and forth, turning to watch), never a statue
+      if (!this.paceSet) {
+        this.paceSet = true;
+        this.paceX = this.x;
+        this.paceZ = this.z;
+      }
+      const ph = this.t * 0.9 + this.idx * 1.7;
+      let ax = this.paceX - opp.x;
+      let az = this.paceZ - opp.z;
+      const al = hyp2(ax, az) || 1;
+      ax /= al;
+      az /= al;
+      const tx = this.paceX - az * Math.sin(ph) * 0.7 + ax * 0.15 * Math.sin(ph * 0.5);
+      const tz = this.paceZ + ax * Math.sin(ph) * 0.7 + az * 0.15 * Math.sin(ph * 0.5);
+      const dx = tx - this.x;
+      const dz = tz - this.z;
+      const d = hyp2(dx, dz);
+      if (d > 0.1) {
+        const c = Math.cos(this.yaw);
+        const sn = Math.sin(this.yaw);
+        side = (dx * c - dz * sn) / d;
+        fwd = (dx * sn + dz * c) / d;
+        speedCap = 0.4 * clamp(d / 0.5, 0.3, 1);
+        pacing = true;
+      }
     } else if (moving && this.fightLive && !this.locked) {
       fwd = inp.fwd;
       side = inp.side;
@@ -815,10 +851,29 @@ export class Fighter {
       if (this.state === 'idle' && opp.state === 'down') {
         let ax = this.x - opp.x;
         let az = this.z - opp.z;
-        const al = hyp2(ax, az) || 1;
+        let al = hyp2(ax, az) || 1;
         ax /= al;
         az /= al;
-        const pace = Math.sin(this.t * 0.85 + this.idx * 1.7) * 0.9;
+        // a body down by the ropes: the neutral spot is out toward the middle of the ring, not pinned against the wall behind me
+        const or = hyp2(opp.x, opp.z);
+        if (or > 1.2) {
+          const w = clamp((or - 1.2) / 1.5, 0, 0.75);
+          ax = ax * (1 - w) - (opp.x / or) * w;
+          az = az * (1 - w) - (opp.z / or) * w;
+          al = hyp2(ax, az) || 1;
+          ax /= al;
+          az /= al;
+        }
+        const pace = Math.sin(this.t * 1.25 + this.idx * 1.7) * 1.3;
+        // shake out the arms and roll the shoulders now and then while pacing
+        if (Math.floor(this.t / 0.9) !== Math.floor((this.t - 1 / 60) / 0.9)) {
+          const rs = this.anim.react;
+          const sg = Math.sin(this.t * 7.3) > 0 ? 1 : -1;
+          rs.kick(RS.a0Y, -1.6);
+          rs.kick(RS.a1Y, -1.4);
+          rs.kick(RS.chY, 1.6 * sg);
+          rs.kick(RS.hdP, 1.2);
+        }
         let tx = opp.x + ax * 2.5 - az * pace;
         let tz = opp.z + az * 2.5 + ax * pace;
         const tr = hyp2(tx, tz);
@@ -832,7 +887,7 @@ export class Fighter {
         if (d > 0.15) {
           const c = Math.cos(this.yaw);
           const sn = Math.sin(this.yaw);
-          const k = 0.55 * clamp(d / 0.8, 0.3, 1);
+          const k = 0.75 * clamp(d / 0.8, 0.3, 1);
           side = ((dx * c - dz * sn) / d) * k;
           fwd = ((dx * sn + dz * c) / d) * k;
         }
@@ -845,12 +900,13 @@ export class Fighter {
     }
     if (this.state === 'move' && r.cm) speedMul = r.cm.def.moveMul ?? (r.cm.def.kind === 'strike' || r.cm.def.kind === 'special' ? 0.12 : r.cm.def.kind === 'taunt' || r.cm.def.kind === 'victory' ? 0 : 0.1);
     else if (this.state !== 'idle') speedMul = 0;
-    if (this.state === 'idle' && this.locked && !this.walkTo) speedMul = 0;
+    if (this.state === 'idle' && this.locked && !this.walkTo && !pacing) speedMul = 0;
+    if (opp.state !== 'down') this.paceSet = false;
     // damage state affects mobility
     let maxSpeed = this.stats.speed * speedMul * speedCap;
     if (this.oneLegged) maxSpeed *= 0.52;
     const lcrip = (this.legUsable(0) ? 0 : 1) + (this.legUsable(1) ? 0 : 1);
-    if (lcrip > 0 && !this.oneLegged) maxSpeed *= 1 - 0.22 * lcrip;
+    if (lcrip > 0 && !this.oneLegged) maxSpeed *= 1 - 0.34 * lcrip;
     if (this.opponentDist < this.radius + opp.radius + 0.05 && fwd > 0) fwd *= 0.2;
     const len = hyp2(fwd, side);
     if (len > 1) {
@@ -981,6 +1037,9 @@ export class Fighter {
 
   private downLifeT = 0.4;
   private triedRise = false;
+  private paceSet = false;
+  private paceX = 0;
+  private paceZ = 0;
   private stirKind = 0;
   private stirSg = 1;
   private stirAmp = 0;
@@ -1204,6 +1263,8 @@ export class Fighter {
     const hurtT = clamp((1 - this.hpPct()) * 1.5 - 0.1, 0, 1);
     a.tired = damp(a.tired, tiredT, 1.5, dt);
     a.hurtK = damp(a.hurtK, hurtT, 1.5, dt);
+    a.deadLeg[0] = this.legPresent(0) && !this.legUsable(0);
+    a.deadLeg[1] = this.legPresent(1) && !this.legUsable(1);
     a.limp[0] = this.hp[this.anim.sideOf(0) === 'L' ? 'armL' : 'armR'] <= 0 && !this.detached[this.anim.sideOf(0) === 'L' ? 'armL' : 'armR'];
     a.limp[1] = this.hp[this.anim.sideOf(1) === 'L' ? 'armL' : 'armR'] <= 0 && !this.detached[this.anim.sideOf(1) === 'L' ? 'armL' : 'armR'];
     // damage jitter (servo trouble)
@@ -1238,7 +1299,11 @@ export class Fighter {
     if (this.state === 'down' && lyingStill && dt > 0) {
       const rs = a.react;
       this.downLifeT -= dt;
-      rs.kick(RS.chP, Math.sin(this.t * (5.2 + 2 * this.massN)) * 0.35 * dt * 60 * 0.08);
+      // heavy breathing: the chest plate heaves and the hips shift with it (big enough to read from the broadcast camera)
+      const br = Math.sin(this.t * (4.2 + 1.5 * this.massN));
+      rs.kick(RS.chP, br * 1.0 * dt * 60 * 0.08);
+      rs.kick(RS.spP, br * 0.6 * dt * 60 * 0.08);
+      rs.kick(RS.chR, Math.sin(this.t * 1.7 + this.idx) * 0.5 * dt * 60 * 0.08);
       if (this.downLifeT <= 0) {
         const will = clamp(this.getUpAt < 9 ? 1 - this.downT / Math.max(0.5, this.getUpAt) * 0.3 : 0.35, 0.2, 1);
         this.downLifeT = (0.1 + this.rng.next() * 0.3) / will;
@@ -1267,7 +1332,7 @@ export class Fighter {
         const sg = this.stirSg;
         // dv = K * x * dt holds a spring of stiffness K displaced by x (K: head 130, chest 78, arm 150, pelvis 120)
         switch (this.stirKind) {
-          case 0: rs.kick(RS.hdP, -130 * 0.7 * k); rs.kick(RS.chP, -78 * 0.42 * k); rs.kick(RS.spP, -62 * 0.2 * k); break;
+          case 0: rs.kick(RS.hdP, -130 * 0.7 * k); rs.kick(RS.chP, -78 * 0.5 * k); rs.kick(RS.spP, -62 * 0.35 * k); break;
           case 1: rs.kick(sg > 0 ? RS.a0Y : RS.a1Y, 150 * 0.6 * k); rs.kick(sg > 0 ? RS.a0Z : RS.a1Z, 150 * 0.3 * k); rs.kick(RS.hdY, 130 * sg * 0.25 * k); break;
           case 2: rs.kick(RS.chR, 78 * sg * 0.45 * k); rs.kick(RS.pvX, 120 * sg * 0.16 * k); rs.kick(RS.hdR, -130 * sg * 0.2 * k); break;
           default: rs.kick(RS.hdY, 130 * sg * 0.6 * k); rs.kick(RS.hdP, -130 * 0.3 * k); break;
@@ -1394,11 +1459,17 @@ export class Fighter {
     for (let i = 0; i < 2; i++) {
       if (!this.armPresent(i)) continue;
       const kind = this.clinchGrip === 1 ? 0 : this.clinchGrip === 2 ? 2 : a.sideOf(i) === headKey ? 1 : 0;
+      // hand fighting: each hand works its grip on its own rhythm (slides up and down, digs in and eases), so the tie-up never freezes
+      const ph = this.t * (5.2 + 0.9 * i) + i * 2.1 + this.idx * 1.3;
+      const wy = 0.07 * Ap * Math.sin(ph);
+      const wz = 0.05 * Ap * Math.sin(ph * 0.7 + 1.1);
       for (let k = 0; k < 2; k++) {
         const sx = k === 0 ? -1 : 1;
-        if (kind === 0) pts[k].set(sx * pr.shoulderX * 0.24, pr.neckY - 0.03 * Ap, -0.14 * Ap);
-        else if (kind === 1) pts[k].set(sx * pr.shoulderX * 1.0, pr.shoulderY - 0.24 * Ap, -0.2 * Ap);
-        else pts[k].set(sx * pr.shoulderX * 0.6, pr.shoulderY - 0.62 * Ap, -0.18 * Ap);
+        // anchors sit on the partner's surface (back of the neck, the armpit, the flank of the waist), not deep behind its back, so a
+        // forearm wraps the body instead of passing through it
+        if (kind === 0) pts[k].set(sx * pr.shoulderX * 0.3, pr.neckY - 0.03 * Ap + wy * 0.5, -0.08 * Ap + wz);
+        else if (kind === 1) pts[k].set(sx * pr.shoulderX * 1.1, pr.shoulderY - 0.26 * Ap + wy, -0.02 * Ap + wz);
+        else pts[k].set(sx * pr.shoulderX * 0.85, pr.shoulderY - 0.6 * Ap + wy, 0.0 * Ap + wz);
         pts[k].applyMatrix4(PM);
       }
       _v2.set(a.signOf(i) * this.bot.rig.shoulderX, this.bot.rig.shoulderY, 0).applyMatrix4(J.chest.matrixWorld);
