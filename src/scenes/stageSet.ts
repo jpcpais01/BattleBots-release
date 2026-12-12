@@ -46,8 +46,8 @@ void main(){
   // panelled steel: B holds seams and shading
   vec3 base = uBase * (0.25 + 0.95 * m.b);
   // pools of stage light on the wall behind the subject (accent on the right, cool white on the left)
-  float poolA = exp(-(pow((x - 2.6) * 0.24, 2.0) + pow((y - 2.4) * 0.34, 2.0)));
-  float poolB = exp(-(pow((x + 3.2) * 0.2, 2.0) + pow((y - 3.0) * 0.3, 2.0)));
+  float poolA = exp(-((((x - 2.6) * 0.24)*((x - 2.6) * 0.24)) + (((y - 2.4) * 0.34)*((y - 2.4) * 0.34))));
+  float poolB = exp(-((((x + 3.2) * 0.2)*((x + 3.2) * 0.2)) + (((y - 3.0) * 0.3)*((y - 3.0) * 0.3))));
   base += uAccent * 0.05 * poolA * (0.4 + m.b) + vec3(0.10, 0.14, 0.2) * 0.09 * poolB * (0.4 + m.b);
   // light strips (hot: they bloom) and the logo (flat, below the bloom threshold)
   float pulse = 0.92 + 0.08 * sin(uTime * 1.3 + x * 0.35);

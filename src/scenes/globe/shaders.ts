@@ -244,12 +244,12 @@ void main(){
     float gl = smoothstep(px * 0.75, 0.0, dLat);
     float gn = smoothstep(px * 0.75, 0.0, dLon) * (1.0 - smoothstep(72.0, 84.0, abs(latD)));
     float grid = clamp(gl + gn + eq, 0.0, 1.0) * (1.0 - smoothstep(0.7, 1.6, px));
-    float limb = pow(1.0 - max(dot(Ng, V), 0.0), 2.0);
+    float limb = ((1.0 - max(dot(Ng, V), 0.0))*(1.0 - max(dot(Ng, V), 0.0)));
     // on the lit ocean the lines almost vanish (they read as cheap wireframe there); the holo look survives at the limb, on the night side and over land
     float dayWater = water * smoothstep(-0.05, 0.35, ndlG);
     float vis = 0.012 + 0.12 * limb + 0.1 * nightK;
     col += vec3(0.28, 0.72, 1.0) * grid * vis * (0.55 + 0.2 * water + 0.3 * eq) * (1.0 - 0.8 * dayWater * (1.0 - limb));
-    float scan = exp(-pow((fract(uTime * 0.045) * 2.2 - 1.1 - n.y) / 0.035, 2.0));
+    float scan = exp(-(((fract(uTime * 0.045) * 2.2 - 1.1 - n.y) / 0.035)*((fract(uTime * 0.045) * 2.2 - 1.1 - n.y) / 0.035)));
     col += vec3(0.2, 0.6, 1.0) * scan * (0.035 + 0.05 * limb);
   }
 
@@ -280,7 +280,7 @@ void main(){
   vec3 V = normalize(-vVP);
   float ndl = dot(Ng, uSunV);
   float lit = smoothstep(-0.2, 0.3, ndl);
-  float fres = pow(1.0 - max(dot(Ng, V), 0.0), 2.0);
+  float fres = ((1.0 - max(dot(Ng, V), 0.0))*(1.0 - max(dot(Ng, V), 0.0)));
   vec3 dayC = vec3(1.0, 0.98, 0.95) * (0.26 + 1.55 * max(ndl, 0.0)) * (1.0 - 0.42 * self);
   vec3 nightC = vec3(0.012, 0.018, 0.035);
   vec3 col = mix(nightC, dayC, lit);
@@ -304,7 +304,7 @@ void main(){
   float t = clamp((b - 1.0) / (uOuter - 1.0), 0.0, 1.0);
   float g = pow(1.0 - t, 2.8);
   float sf = dot(normalize(pc), uSunW);
-  vec3 col = mix(vec3(0.1, 0.3, 0.95), vec3(0.4, 0.68, 1.0), pow(1.0 - t, 2.0));
+  vec3 col = mix(vec3(0.1, 0.3, 0.95), vec3(0.4, 0.68, 1.0), ((1.0 - t)*(1.0 - t)));
   col = mix(col, vec3(1.0, 0.45, 0.18), smoothstep(0.45, 0.0, abs(sf)) * 0.6);
   float lit = smoothstep(-0.4, 0.55, sf);
   gl_FragColor = vec4(col * g * (0.1 + 1.5 * lit), 1.0);
@@ -322,7 +322,7 @@ void main(){
   vec3 d = normalize(vD);
   vec3 col = vec3(0.003, 0.006, 0.014);
   vec3 pl = normalize(vec3(0.35, 0.8, 0.5));
-  float mw = exp(-pow(dot(d, pl) * 3.0, 2.0));
+  float mw = exp(-((dot(d, pl) * 3.0)*(dot(d, pl) * 3.0)));
   float dust = vnoise(d * 4.0) * 0.55 + vnoise(d * 9.0) * 0.3 + vnoise(d * 21.0) * 0.15;
   col += vec3(0.045, 0.055, 0.1) * mw * (0.25 + 1.3 * dust);
   col += vec3(0.012, 0.008, 0.02) * smoothstep(0.5, 0.9, vnoise(d * 2.5 + 4.0));

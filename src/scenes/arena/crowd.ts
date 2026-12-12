@@ -455,7 +455,7 @@ varying vec3 vN; varying vec4 vS; varying vec4 vL; varying float vPart; varying 
 float hairlineY(float x, vec4 L){
   float ax = abs(x);
   float m = fract(L.x * 23.1 + L.w * 5.7);
-  float q = pow(min(ax / 0.09, 1.4), 2.0);
+  float q = ((min(ax / 0.09, 1.4))*(min(ax / 0.09, 1.4)));
   if (m < 0.34) return 1.69 - 0.03 * q;
   if (m < 0.58) return 1.678 + 0.014 * (1.0 - smoothstep(0.0, 0.035, ax)) - 0.024 * q;
   if (m < 0.8) return 1.666 + 0.006 * sin(x * 210.0 + L.z * 40.0) - 0.008 * smoothstep(0.05, 0.09, ax);
@@ -511,8 +511,8 @@ void main(){
     base *= 1.0 - 0.2 * fd * (1.0 - smoothstep(0.0, 0.014, hl - fy)) * step(fy, hl) * smoothstep(0.0, 0.02, vP0.z + 0.02);
     base = mix(base, hb, smoothstep(hl - 0.002, hl + 0.003, fy) * (1.0 - bald * fd));
     // ears + flushed cheeks that deepen when the person cheers
-    base *= 1.0 - 0.16 * fd * smoothstep(0.076, 0.088, ax) * exp(-pow((fy - 1.6) / 0.02, 2.0));
-    base = mix(base, base * vec3(1.12, 0.88, 0.86), F * (0.2 + 0.5 * open) * exp(-(pow((ax - 0.052) / 0.026, 2.0) + pow((fy - 1.592) / 0.02, 2.0))));
+    base *= 1.0 - 0.16 * fd * smoothstep(0.076, 0.088, ax) * exp(-(((fy - 1.6) / 0.02)*((fy - 1.6) / 0.02)));
+    base = mix(base, base * vec3(1.12, 0.88, 0.86), F * (0.2 + 0.5 * open) * exp(-((((ax - 0.052) / 0.026)*((ax - 0.052) / 0.026)) + (((fy - 1.592) / 0.02)*((fy - 1.592) / 0.02)))));
     // beard (full / goatee / moustache) on ~22%
     float beardF = step(0.78, fract(vL.z * 17.3 + vL.y * 3.9));
     float bst = fract(vL.x * 29.0 + vL.z * 7.0);
@@ -549,7 +549,7 @@ void main(){
     float mxn = ax / mw;
     float cl = 1.558 + 0.0045 * (0.3 + 0.7 * open) * mxn * mxn * (1.0 - gaspM);
     float oh = (0.0012 + 0.0125 * open + 0.012 * gaspM) * sqrt(max(0.0, 1.0 - mxn * mxn));
-    float lipA = exp(-(mxn * mxn * 0.8 + pow((fy - 1.5585) / 0.0058, 2.0)));
+    float lipA = exp(-(mxn * mxn * 0.8 + (((fy - 1.5585) / 0.0058)*((fy - 1.5585) / 0.0058))));
     base = mix(base, base * vec3(1.28, 0.78, 0.78), 0.4 * lipA * F);
     float ln = soft(abs(fy - cl), 0.0022) * smoothstep(1.0, 0.7, mxn);
     float dm = abs(fy - cl + oh * 0.5) - oh * 0.5;
@@ -609,7 +609,7 @@ void main(){
   col += base * irr * (0.3 + 0.7 * wrap) * (1.2 + 0.4 * isFace);
   // soft rim from the ring lights: shoulders / hair / head-tops facing the ring catch a thin theme-coloured edge
   float ringL = exp(-max(length(vW.xz) - 8.8, 0.0) * 0.22);
-  col += uRim * (pow(1.0 - abs(N.y), 2.0) * front * 0.05 + pow(max(N.y, 0.0), 2.0) * 0.045) * ringL * (0.4 + irr.r);
+  col += uRim * (((1.0 - abs(N.y))*(1.0 - abs(N.y))) * front * 0.05 + ((max(N.y, 0.0))*(max(N.y, 0.0))) * 0.045) * ringL * (0.4 + irr.r);
   col *= 0.5 + 0.5 * smoothstep(0.0, 1.5, vHeight + 0.3);
   col *= 0.8 + 0.4 * vS.w;
   col += vec3(1.0, 0.97, 0.92) * faceSpec * (0.04 + 0.7 * dot(irr, vec3(0.33)));
@@ -619,7 +619,7 @@ void main(){
     bool lighter = fract(vS.y * 17.3) < 0.34;
     col = lighter ? vec3(1.0, 0.55, 0.16) * (2.4 + 1.2 * sin(uTime * 17.0 + vS.x * 60.0) + 4.0 * vFlash * 0.5) : uPhone * (1.6 * blink + 7.0 * vFlash);
   } else col = dofFade(rowFog(nearMute(col, vW), vW), vNy);
-  float fogF = 1.0 - exp(-pow(vDist * uFogD, 2.0));
+  float fogF = 1.0 - exp(-((vDist * uFogD)*(vDist * uFogD)));
   col = mix(col, uFog, clamp(fogF, 0.0, 1.0));
   gl_FragColor = vec4(col, 1.0);
 }`;
@@ -839,7 +839,7 @@ void main(){
     bool lighter = fract(vS.y * 17.3) < 0.34;
     lit = lighter ? vec3(1.0, 0.55, 0.16) * (2.4 + 1.2 * sin(uTime * 17.0 + vS.x * 60.0) + 2.0 * vSt.y) : uPhone * (1.6 * blink + 7.0 * vSt.y);
   } else lit = dofFade(rowFog(nearMute(lit, vW), vW), vNy);
-  float fogF = 1.0 - exp(-pow(vDist * uFogD, 2.0));
+  float fogF = 1.0 - exp(-((vDist * uFogD)*(vDist * uFogD)));
   lit = mix(lit, uFog, clamp(fogF, 0.0, 1.0));
   gl_FragColor = vec4(lit, 1.0);
 }`;

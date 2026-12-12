@@ -49,7 +49,7 @@ void main(){
   c += cGlowA * pow(max(dot(vDir, d1), 0.0), 7.0) * 1.5;
   c += cGlowB * pow(max(dot(vDir, d2), 0.0), 9.0) * 1.1;
   // horizon haze band (matches the far floor colour)
-  c += cHaze * exp(-pow(y * 5.5, 2.0));
+  c += cHaze * exp(-((y * 5.5)*(y * 5.5)));
   c += (h21(gl_FragCoord.xy) - 0.5) * 0.0015;
   gl_FragColor = vec4(c, 1.0);
 }`;

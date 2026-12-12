@@ -114,7 +114,7 @@ export function createSandDrifts(theme: ArenaTheme, u: ArenaUniforms): Drifts {
         vec3 col = sand * (uKey * (0.12 + 0.85 * dif) * (0.5 + 0.7 * spill) + uRim * 0.05 + 0.05);
         // crest: slopes facing up pick up a brighter, paler rim
         col += vec3(0.5, 0.4, 0.25) * pow(N.y, 6.0) * 0.07 * spill;
-        float fogF = 1.0 - exp(-pow(vDist * uFogD, 2.0));
+        float fogF = 1.0 - exp(-((vDist * uFogD)*(vDist * uFogD)));
         col = mix(col, uFog, clamp(fogF, 0.0, 1.0));
         gl_FragColor = vec4(col, 1.0);
       }`,

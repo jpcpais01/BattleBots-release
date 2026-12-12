@@ -264,7 +264,7 @@ export function createBackdropMaterial(theme: ArenaTheme, u: ArenaUniforms): Sha
       void main(){
         float y = vDir.y;
         vec3 c = mix(cHor, cTop, smoothstep(0.0, 0.7, y));
-        c += cHor * 0.6 * exp(-pow(y * 4.0, 2.0));
+        c += cHor * 0.6 * exp(-((y * 4.0)*(y * 4.0)));
         if (y < 0.0) c = mix(cHor * 0.5, vec3(0.01), smoothstep(0.0, -0.4, y));
         // distant stadium lights (bokeh)
         float ang = atan(vDir.z, vDir.x);

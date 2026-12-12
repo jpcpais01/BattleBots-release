@@ -74,8 +74,8 @@ vec3 floorReflection(vec3 V, vec3 P, float rough){
   float ph = fract(ang * 12.0 - uTime * 0.55);
   vec3 railC = mix(uRA, uRB, smoothstep(0.55, 1.0, ph)) * (0.25 + 0.75 * pow(1.0 - ph, 3.0));
   vec3 c = vec3(0.0);
-  c += railC * 5.0 * exp(-pow((hy - 1.093) / soft, 2.0));
-  c += mix(uRA, uRB, 0.5) * 1.6 * exp(-pow((hy - 0.54) / soft, 2.0));
+  c += railC * 5.0 * exp(-(((hy - 1.093) / soft)*((hy - 1.093) / soft)));
+  c += mix(uRA, uRB, 0.5) * 1.6 * exp(-(((hy - 0.54) / soft)*((hy - 0.54) / soft)));
   c += mix(uRA, vec3(1.0), 0.55) * 0.75 * smoothstep(0.52 - soft, 0.52 + soft, hy) * smoothstep(0.9 + soft, 0.9 - soft, hy);
   c += uRWall * 0.08 * smoothstep(0.16, 0.2, hy) * smoothstep(0.52, 0.45, hy);
   c += mix(uRA, uRB, 0.5) * 0.22 * smoothstep(1.1, 1.2, hy) * smoothstep(2.4, 2.1, hy);

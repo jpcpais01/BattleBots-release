@@ -79,7 +79,7 @@ export function buildWallCard(theme: ArenaTheme, u: ArenaUniforms): { mesh: Mesh
           c *= 1.0 + 0.5 * hot;
         } else if (d < 0.14) c = vec3(0.26, 0.2, 0.18) * (0.6 + 0.4 * h21(floor(p * 6.0)));
         float pipe = step(abs(wx - uPitch * 0.5 * sign(wx)), 0.17) * step(1.2, abs(wx));
-        float shade = 1.0 - pow(abs(wx - uPitch * 0.5 * sign(wx)) / 0.17, 2.0);
+        float shade = 1.0 - ((abs(wx - uPitch * 0.5 * sign(wx)) / 0.17)*(abs(wx - uPitch * 0.5 * sign(wx)) / 0.17));
         c = mix(c, vec3(0.3, 0.14, 0.07) * (0.4 + 0.8 * shade) * (0.8 + 0.2 * step(0.5, fract(p.y / 1.2))), pipe);
 #elif THEME == 1
         // neon skyline: building slabs with lit windows, neon roof lines, a magenta / cyan base line
