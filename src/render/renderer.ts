@@ -11,8 +11,43 @@ import { param, paramBool, paramNum } from '../core/params';
 import { setShadowCasters } from '../bots/assemble';
 import { setGeoDetail } from '../bots/geo/kit';
 import { setBotLite } from './materials/botMaterial';
+import { runGpuBenchmark } from './benchmark';
 import { createPostStack, type GradeConfig, type PostStack } from './post';
-import { detectTier, PerfGovernor, QUALITY, readGpuString, type QualitySettings, type QualityTier } from './quality';
+import {
+  detectTier,
+  isResolutionMode,
+  PerfGovernor,
+  QUALITY,
+  readGpuString,
+  resolutionSpec,
+  type QualitySettings,
+  type QualityTier,
+  type ResolutionMode,
+  type TierDetection,
+} from './quality';
+
+const RES_KEY = 'bb.resolution';
+
+/** What the render target actually is right now (Settings screen / debug overlay). */
+export interface ResolutionInfo {
+  mode: ResolutionMode;
+  tier: QualityTier;
+  /** pixel ratio the canvas is rendered at, after the governor */
+  effectiveDpr: number;
+  /** the mode's highest pixel ratio (clamped to the device) */
+  targetDpr: number;
+  deviceDpr: number;
+  renderWidth: number;
+  renderHeight: number;
+  nativeWidth: number;
+  nativeHeight: number;
+  /** governor render scale 0..1 and effect-cut level 0..2 */
+  scale: number;
+  fxLevel: number;
+  aa: string;
+  /** e.g. "1688x780 (2.0x)" */
+  label: string;
+}
 
 export interface FrameStats {
   fps: number;
@@ -42,8 +77,10 @@ export class GameRenderer {
   readonly renderer: WebGLRenderer;
   readonly canvas: HTMLCanvasElement;
   readonly gpu: string;
-  readonly detection: { tier: QualityTier; reason: string };
+  readonly detection: TierDetection;
   quality: QualitySettings;
+  /** render-resolution mode (Auto / Performance / Balanced / Sharp); change with setResolutionMode() */
+  resolutionMode: ResolutionMode = 'auto';
   governor: PerfGovernor;
   post: PostStack;
   stats: FrameStats = {
@@ -92,7 +129,10 @@ export class GameRenderer {
     renderer.setClearColor(0x05060a, 1);
 
     this.gpu = readGpuString(renderer.getContext());
-    const det = detectTier(renderer.getContext() as WebGL2RenderingContext);
+    // tier = renderer string + a quick synthetic GPU benchmark (skipped on software renderers and when a tier is forced)
+    const software = /swiftshader|llvmpipe|software|basic render|softpipe/i.test(this.gpu);
+    const bench = param('quality') || software ? 0 : runGpuBenchmark(renderer);
+    const det = detectTier(this.gpu, bench);
     this.detection = det;
     this.quality = { ...QUALITY[det.tier] };
     this.governor = new PerfGovernor(this.quality);
@@ -100,11 +140,11 @@ export class GameRenderer {
     if (dyn === '0' || dyn === 'off') this.governor.enabled = false;
     const fixedScale = paramNum('scale', 0);
     if (fixedScale > 0) this.governor.force(fixedScale);
-    const dprOverride = paramNum('dpr', 0);
-    if (dprOverride > 0) this.quality.dprCap = dprOverride;
+    this.resolutionMode = this.loadResolutionMode();
+    this.applyResolution();
 
     this.applyShadowQuality();
-    this.post = createPostStack(renderer, scene, camera, this.quality);
+    this.post = createPostStack(renderer, scene, camera, this.quality, this.aaSamplesFor());
 
     // wrap the shadow pass so we can report its draw calls separately
     const sm = renderer.shadowMap;
@@ -117,7 +157,17 @@ export class GameRenderer {
       this.shadowTrisAcc = renderer.info.render.triangles - t0;
     };
 
-    // scene-pass counters (shadow + scene inside RenderPass)
+    this.rewrapRenderPass();
+
+    if (paramBool('debug', false)) this.createOverlay(parent);
+    window.addEventListener('resize', () => this.resize());
+    window.addEventListener('orientationchange', () => setTimeout(() => this.resize(), 120));
+    this.resize(true);
+  }
+
+  /** scene-pass counters (shadow + scene inside RenderPass); redone whenever the post stack is rebuilt */
+  private rewrapRenderPass(): void {
+    const renderer = this.renderer;
     const rp = this.post.renderPass;
     const origRP = rp.render.bind(rp);
     rp.render = (r, inB, outB, dt, mask): void => {
@@ -127,11 +177,6 @@ export class GameRenderer {
       this.stats.sceneTriangles = renderer.info.render.triangles - this.shadowTrisAcc;
       this.stats.shadowTriangles = this.shadowTrisAcc;
     };
-
-    if (paramBool('debug', false)) this.createOverlay(parent);
-    window.addEventListener('resize', () => this.resize());
-    window.addEventListener('orientationchange', () => setTimeout(() => this.resize(), 120));
-    this.resize(true);
   }
 
   private applyShadowQuality(): void {
@@ -143,15 +188,100 @@ export class GameRenderer {
 
   /** Switch tier at runtime (settings screen / governor fallback). */
   setTier(tier: QualityTier): void {
-    const keepDpr = param('dpr') ? this.quality.dprCap : undefined;
     this.quality = { ...QUALITY[tier] };
-    if (keepDpr) this.quality.dprCap = keepDpr;
     this.governor.setQuality(this.quality);
+    this.applyResolution();
     this.applyShadowQuality();
-    this.post.composer.dispose();
-    this.post = createPostStack(this.renderer, this.scene, this.camera, this.quality);
+    this.rebuildPost();
     this.resize(true);
     bus.emit('qualityChange', { tier, scale: this.governor.scale });
+  }
+
+  private rebuildPost(): void {
+    this.post.composer.dispose();
+    this.post = createPostStack(this.renderer, this.scene, this.camera, this.quality, this.aaSamplesFor());
+    this.rewrapRenderPass();
+  }
+
+  /** MSAA is only worth its bandwidth on tile GPUs at moderate pixel ratios; at near-native DPR the pixel density hides aliasing */
+  private aaSamplesFor(): number {
+    return this.quality.aa === 'msaa' ? this.quality.msaaSamples : 0;
+  }
+
+  // ---- resolution --------------------------------------------------------------------------------------
+
+  private loadResolutionMode(): ResolutionMode {
+    const q = param('res');
+    if (isResolutionMode(q)) return q;
+    try {
+      const v = localStorage.getItem(RES_KEY);
+      if (isResolutionMode(v)) return v;
+    } catch {
+      /* storage unavailable */
+    }
+    return 'auto';
+  }
+
+  /**
+   * Public API for the Settings screen: choose Auto / Performance / Balanced / Sharp. Applies at once (one render-target
+   * resize, no shader work) and is remembered (localStorage key `bb.resolution`).
+   */
+  setResolutionMode(mode: ResolutionMode): void {
+    if (!isResolutionMode(mode)) return;
+    this.resolutionMode = mode;
+    try {
+      localStorage.setItem(RES_KEY, mode);
+    } catch {
+      /* storage unavailable */
+    }
+    this.applyResolution();
+    this.resize(true);
+    bus.emit('qualityChange', { tier: this.quality.tier, scale: this.governor.scale });
+  }
+
+  /** the highest pixel ratio for the current mode + tier, clamped to the device */
+  private targetDpr(): number {
+    const dev = window.devicePixelRatio || 1;
+    const spec = resolutionSpec(this.resolutionMode, this.quality.tier);
+    const o = paramNum('dpr', 0);
+    return Math.max(0.5, Math.min(dev, o > 0 ? o : spec.dpr));
+  }
+
+  private applyResolution(): void {
+    const spec = resolutionSpec(this.resolutionMode, this.quality.tier);
+    const base = this.targetDpr();
+    this.quality.dprCap = base;
+    const o = paramNum('dpr', 0);
+    const floor = o > 0 ? Math.min(o, spec.floor) : spec.floor;
+    // the governor may lower the render scale only down to the mode's floor (never below 50 % of the target either)
+    this.governor.setFloor(Math.min(1, Math.max(0.5, Math.min(floor, base) / base)));
+  }
+
+  /** current effective render resolution (for Settings readouts and the debug overlay) */
+  getResolutionInfo(): ResolutionInfo {
+    const dev = window.devicePixelRatio || 1;
+    const pr = this.appliedPR || this.pixelRatio;
+    const rw = Math.round(this.cssW * pr), rh = Math.round(this.cssH * pr);
+    return {
+      mode: this.resolutionMode,
+      tier: this.quality.tier,
+      effectiveDpr: +pr.toFixed(2),
+      targetDpr: +this.targetDpr().toFixed(2),
+      deviceDpr: +dev.toFixed(2),
+      renderWidth: rw,
+      renderHeight: rh,
+      nativeWidth: Math.round(this.cssW * dev),
+      nativeHeight: Math.round(this.cssH * dev),
+      scale: +this.governor.scale.toFixed(2),
+      fxLevel: this.governor.fxLevel,
+      aa: this.quality.aa,
+      label: `${rw}x${rh} (${pr.toFixed(2)}x)`,
+    };
+  }
+
+  /** effect-cut level from the governor: scenes shrink crowd / particle / beam cost with it (0 = full) */
+  get fxLevel(): number {
+    return this.governor.fxLevel;
   }
 
   setView(scene: Scene, camera: Camera): void {
@@ -166,8 +296,7 @@ export class GameRenderer {
   }
 
   get pixelRatio(): number {
-    const dpr = Math.min(window.devicePixelRatio || 1, this.quality.dprCap);
-    return dpr * this.governor.scale;
+    return this.targetDpr() * this.governor.scale;
   }
 
   get size(): { width: number; height: number } {
@@ -278,12 +407,15 @@ export class GameRenderer {
     if (now - this.overlayT < 250) return;
     this.overlayT = now;
     const s = this.stats;
+    const r = this.getResolutionInfo();
     this.overlay!.textContent =
       `FPS ${s.fps.toFixed(0).padStart(3)}   ${s.frameMs.toFixed(1)} ms\n` +
       `calls ${s.sceneCalls} scene + ${s.shadowCalls} shadow  (${s.calls} total)\n` +
       `tris  ${(s.sceneTriangles / 1000).toFixed(1)}k scene + ${(s.shadowTriangles / 1000).toFixed(1)}k shadow\n` +
       `geo ${s.geometries}  tex ${s.textures}  prog ${s.programs}\n` +
-      `tier ${this.quality.tier}  scale ${this.governor.scale.toFixed(2)}  dpr ${this.pixelRatio.toFixed(2)}\n` +
-      `${this.cssW}x${this.cssH}  ${this.gpu.slice(0, 38)}`;
+      `tier ${this.quality.tier} (${this.detection.reason})  aa ${this.quality.aa}  fx ${this.governor.fxLevel}\n` +
+      `res ${r.renderWidth}x${r.renderHeight}  eff.dpr ${r.effectiveDpr} / native ${r.deviceDpr}  scale ${r.scale}\n` +
+      `mode ${r.mode}  target ${r.targetDpr}  bench ${this.detection.benchMs ? this.detection.benchMs.toFixed(1) + 'ms' : 'n/a'}\n` +
+      `css ${this.cssW}x${this.cssH}  ${this.gpu.slice(0, 40)}`;
   }
 }
