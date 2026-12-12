@@ -50,7 +50,7 @@ void main(){
   c += cGlowB * pow(max(dot(vDir, d2), 0.0), 9.0) * 1.1;
   // horizon haze band (matches the far floor colour)
   c += cHaze * exp(-pow(y * 5.5, 2.0));
-  c += (h21(gl_FragCoord.xy) - 0.5) * 0.010;
+  c += (h21(gl_FragCoord.xy) - 0.5) * 0.0015;
   gl_FragColor = vec4(c, 1.0);
 }`;
 
@@ -93,7 +93,7 @@ void main(){
   base += uAccent * 0.085 * back * (0.55 + 0.45 * sin(vP.x * 0.55)) + vec3(0.03, 0.045, 0.07) * back;
   vec3 col = base + rc * (0.8 * fade * fres);
   col = mix(col, uFar, smoothstep(4.5, 15.0, r));
-  col += (h21(gl_FragCoord.xy) - 0.5) * 0.01;
+  col += (h21(gl_FragCoord.xy) - 0.5) * 0.0015;
   gl_FragColor = vec4(col, 1.0);
 }`;
 
@@ -103,7 +103,7 @@ export class GarageScene implements GameScene {
   readonly scene = new Scene();
   readonly camera = new PerspectiveCamera(30, 16 / 9, 0.1, 80);
   readonly grade: GradeConfig = {
-    shadowTint: [0.92, 0.97, 1.12], highTint: [1.06, 1.0, 0.95], saturation: 1.14, contrast: 1.1, exposure: 1.0, lift: 0.5,
+    shadowTint: [0.92, 0.97, 1.12], highTint: [1.06, 1.0, 0.95], saturation: 1.14, contrast: 1.1, exposure: 1.0, lift: 0.5, grain: 0.05,
   };
   readonly tone = 'aces' as const;
   readonly rig: TurntableRig;
@@ -483,11 +483,12 @@ export class GarageScene implements GameScene {
       fists: r.pelvisY + r.coreH + r.shoulderY - r.upper * 0.2,
       legs: r.legLen * 0.5,
     };
-    if (!slot) this.rig.focusOn(0, H * 0.5 + 0.07, 0, H * 2.2 + 0.7);
+    if (!slot) this.rig.focusOn(0, H * 0.5 + 0.07, 0, H * 2.6 + 0.4);
     else {
-      const d: Record<Slot, number> = { head: 2.2, chest: 2.35, core: 2.3, arms: 2.3, fists: 2.05, legs: 2.45 };
-      const fy = y[slot] * 0.55 + H * 0.5 * 0.45 + 0.07;
-      this.rig.focusOn(0, fy, 0, H * d[slot] + 0.3);
+      // a slot tab only leans the camera towards the part: the whole bot (antenna to feet) always stays in frame
+      const k: Record<Slot, number> = { head: 0.96, chest: 0.97, core: 0.97, arms: 0.97, fists: 0.93, legs: 0.96 };
+      const fy = H * 0.5 + 0.07 + (y[slot] - H * 0.5) * 0.22;
+      this.rig.focusOn(0, fy, 0, (H * 2.6 + 0.4) * k[slot]);
     }
   }
 

@@ -261,5 +261,7 @@ export class ResultsScreen extends BaseScreen {
 
   override dispose(): void {
     this.alive = false;
+    // the confetti belongs to this screen: it must not carry over into the next one on the shared garage stage
+    this.g?.particles.clear();
   }
 }
