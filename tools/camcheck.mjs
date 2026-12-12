@@ -1,11 +1,16 @@
 #!/usr/bin/env node
-// Broadcast camera check: plays a whole match frame by frame and measures what the camera director promises.
+// Broadcast camera check (v2): plays a match frame by frame and measures what the camera director promises.
 //   node tools/camcheck.mjs <tag> <seed> [--a talon --b aegis --styleA aggressor --styleB counter --theme rustbelt]
-//        [--secs 62] [--stride 3] [--w 320 --h 144 --dpr 1 --quality low] [--sheet 6 --out /tmp/g2/cc]
-// Serves are expected on GFX_PORT (default 5741, a production build). Per sampled frame it ray-casts from the camera to head, chest and
-// hip of both bots (centre + 0.3 m left / right) against the REAL arena triangles (arena.debugRayBlocked) and against the other bot's
-// body, projects the bots to check they are framed inside the HUD-safe window, and records the shot, cut lengths, FOV and camera path.
-// With --sheet N a screenshot is saved every N samples (contact sheets: tools/sheet.py style montage is built by the caller).
+//        [--secs 62] [--stride 3] [--w 844 --h 390 --scale 0.4 --dpr 1 --quality low] [--sheet 10 --win 30,42 --out /tmp/g2/cc] [--skipTo fight]
+// Serves are expected on GFX_PORT (default 5741, a production build). The layout runs at the real viewport (so the HUD band is the real one:
+// it is measured from the DOM) while --scale shrinks only the render resolution, which keeps the run fast.
+// Per sampled frame:
+//   * occlusion: rays from the camera to head, chest and hip of both bots (head and chest also +-0.3 m sideways) against the REAL arena triangles
+//     (arena.debugRayBlocked) and against the OTHER bot's body (three capsules along feet -> pelvis -> chest -> head). A bot is HIDDEN when
+//     head AND chest centre rays are blocked, FULLY HIDDEN when head, chest and hip are; HEAD HIDDEN counts the head alone.
+//   * framing: both heads (top) must be below the top HUD band, feet above the bottom bar, and everyone inside the width: HEAD-IN-HUD, FEET-LOW, X-OUT.
+//   * rhythm: shot, cut lengths (impact punch-ins are not cuts), cuts per minute, camera speed / acceleration, elevation angle per shot.
+// With --sheet N a screenshot is saved every N samples together with a log of the shot on air (tools/camsheet.py builds a labelled contact sheet).
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
@@ -16,32 +21,88 @@ const A = flag('a', 'talon'), B = flag('b', 'aegis'), SA = flag('styleA', 'aggre
 const theme = flag('theme', 'rustbelt');
 const secs = Number(flag('secs', '62'));
 const stride = Number(flag('stride', '3'));
-const W = Number(flag('w', '320')), H = Number(flag('h', '144')), DPR = Number(flag('dpr', '1'));
+const W = Number(flag('w', '844')), H = Number(flag('h', '390')), DPR = Number(flag('dpr', '1'));
+const SCALE = Number(flag('scale', '0.4'));
 const quality = flag('quality', 'low');
 const sheet = Number(flag('sheet', '0'));
 const out = flag('out', '/tmp/g2/cc');
+const pin = flag('pin', '');
+const win = flag('win', '').split(',').map(Number);
+const difficulty = flag('difficulty', '3');
 const [tag = 'cc', seed = '1'] = args;
 const PORT = Number(process.env.GFX_PORT ?? 5741);
 mkdirSync(out, { recursive: true });
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: DPR });
+const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: DPR, hasTouch: true, isMobile: true });
 const page = await ctx.newPage();
 const logs = [];
 page.on('console', (m) => { const t = m.text(); if ((m.type() === 'error' || m.type() === 'warning') && !/GPU stall|ReadPixels|GL Driver|swiftshader|SwiftShader/i.test(t)) logs.push(m.type() + ': ' + t); });
 page.on('pageerror', (e) => logs.push('pageerror: ' + e.message));
-await page.goto(`http://127.0.0.1:${PORT}/?scene=fight&a=${A}&b=${B}&styleA=${SA}&styleB=${SB}&seed=${seed}&difficulty=3&dynres=0&quality=${quality}&theme=${theme}`);
+await page.goto(`http://127.0.0.1:${PORT}/?scene=fight&a=${A}&b=${B}&styleA=${SA}&styleB=${SB}&seed=${seed}&difficulty=${difficulty}&dynres=0&scale=${SCALE}&quality=${quality}&theme=${theme}${sheet ? '&preserve=1' : ''}`);
 await page.waitForFunction(() => window.__bb && window.__bb.ready, null, { timeout: 240000 });
 await page.evaluate(() => { __bb.freeze(true); __bb.setTimeScale(0); __bb.skipTo('fight'); });
-// the measurement runs inside the page: one call samples the camera after the render
-await page.evaluate(() => {
+if (pin) await page.evaluate((p) => { __bb.scene().cam.bc.pin = p; }, pin);
+await page.evaluate(() => { __bb.scene().cam.bc.dbg = {}; });
+for (let i = 0; i < 40 && !(await page.evaluate(() => !!document.querySelector('.bb-top:not(.hide)'))); i++) await page.evaluate(() => __bb.step(15));
+await page.evaluate(() => __bb.step(20));
+// the real HUD band: bottom edge of the scorebug, top edge of the lowest controls (ticker / coach), as NDC y
+const hud = await page.evaluate(() => {
+  // layout boxes (offsetTop / offsetHeight), not the transformed rects: the HUD slides in
+  const H = innerHeight;
+  const edge = (e) => { let y = 0, x = e; while (x && x.id !== 'app') { y += x.offsetTop; x = x.offsetParent; } return [y, y + e.offsetHeight]; };
+  let top = 0, bot = H;
+  for (const e of document.querySelectorAll('.bb-top')) top = Math.max(top, edge(e)[1]);
+  for (const e of document.querySelectorAll('.bb-ticker, .bb-coach')) if (e.offsetHeight > 2) bot = Math.min(bot, edge(e)[0]);
+  return { topPx: top, botPx: bot, H, topNdc: 1 - (2 * top) / H, botNdc: 1 - (2 * bot) / H };
+});
+await page.evaluate((hud) => {
   const s = __bb.scene();
   const cam = s.camera;
   const V = cam.position.constructor;
   const mk = () => new V();
   const tmp = mk(), tmp2 = mk(), right = mk(), P = mk();
-  window.__cc = {
-    n: 0, blocked: 0, blockedBot: 0, outFrame: 0, bad: [], shots: {}, shotFrames: {}, minD: 99, maxR: 0, minY: 99, fovMin: 99, fovMax: 0,
-    byShot: {}, outByShot: {}, path: [], lastShot: '', cutLens: [], curStart: 0, t: 0, jerkMax: 0, prevPos: null, prevVel: null, rollMax: 0, accMax: 0,
+  const mkBot = () => ({ head: mk(), chest: mk(), hip: mk(), root: mk() });
+  const bots = [mkBot(), mkBot()];
+  const C = window.__cc = {
+    hud, n: 0, t: 0, lastShot: '', curStart: 0, cutLens: [], cutKinds: [], prevPos: null, prevVel: null, accMax: 0, velMax: 0, accSum: 0, accN: 0,
+    shots: {}, // per shot: samples
+    occ: { arena: 0, bot: 0, anyRay: 0, headHidden: 0, bodyHidden: 0, fullHidden: 0, headHiddenByBot: 0, headHiddenByArena: 0 },
+    occByShot: {}, // shot -> { n, headHidden, bodyHidden, fullHidden, anyRay }
+    fr: { headInHud: 0, feetLow: 0, xOut: 0, behind: 0, any: 0, headTop: -9 },
+    frByShot: {}, elev: {}, minY: 99, maxY: 0, maxR: 0, fovMin: 99, fovMax: 0, minDist: 99, rows: [], bad: [],
+    kick: { maxRoll: 0 }, shotSeq: [], minRoll: 0, badHud: [],
+  };
+  const bump = (o, k, key = 1) => { o[k] = (o[k] || 0) + key; };
+  // distance between 3D segments (a: P1 Q1, b: P2 Q2) and point to segment
+  function segDist(p1x, p1y, p1z, q1x, q1y, q1z, p2x, p2y, p2z, q2x, q2y, q2z) {
+    const d1x = q1x - p1x, d1y = q1y - p1y, d1z = q1z - p1z, d2x = q2x - p2x, d2y = q2y - p2y, d2z = q2z - p2z;
+    const rx = p1x - p2x, ry = p1y - p2y, rz = p1z - p2z;
+    const a = d1x * d1x + d1y * d1y + d1z * d1z, e = d2x * d2x + d2y * d2y + d2z * d2z, f = d2x * rx + d2y * ry + d2z * rz;
+    let sS, tT;
+    const cc = d1x * rx + d1y * ry + d1z * rz, b = d1x * d2x + d1y * d2y + d1z * d2z, den = a * e - b * b;
+    sS = den > 1e-9 ? Math.max(0, Math.min(1, (b * f - cc * e) / den)) : 0;
+    tT = (b * sS + f) / (e || 1e-9);
+    if (tT < 0) { tT = 0; sS = Math.max(0, Math.min(1, -cc / (a || 1e-9))); } else if (tT > 1) { tT = 1; sS = Math.max(0, Math.min(1, (b - cc) / (a || 1e-9))); }
+    return Math.hypot(p1x + d1x * sS - (p2x + d2x * tT), p1y + d1y * sS - (p2y + d2y * tT), p1z + d1z * sS - (p2z + d2z * tT));
+  }
+  const ptSeg = (px, py, pz, x1, y1, z1, x2, y2, z2) => segDist(px, py, pz, px, py, pz, x1, y1, z1, x2, y2, z2);
+  // the other bot as three capsules feet -> pelvis -> chest -> head
+  const capsules = (q) => [
+    [q.root.x, 0, q.root.z, q.hip.x, q.hip.y, q.hip.z, 0.3],
+    [q.hip.x, q.hip.y, q.hip.z, q.chest.x, q.chest.y, q.chest.z, 0.42],
+    [q.chest.x, q.chest.y, q.chest.z, q.head.x, q.head.y, q.head.z, 0.3],
+  ];
+  // a target that is itself inside the padded wall (a bot hugging the pad) cannot be blamed on the camera
+  const insideWall = (t) => { if (t.y > 1.3) return false; for (let k = 0; k < 8; k++) { const th = k * Math.PI / 4; const o = Math.cos(th) * t.x + Math.sin(th) * t.z; const al = -Math.sin(th) * t.x + Math.cos(th) * t.z; if (o > 4.89 && o < 5.4 && Math.abs(al) < 2.4) return true; } return false; };
+  // 1 arena, 2 other bot, 0 clear
+  const rayBlock = (T, other) => {
+    if (insideWall(T)) return 0;
+    if (s.arena.debugRayBlocked(P.x, P.y, P.z, T.x, T.y, T.z)) return 1;
+    for (const c of capsules(other)) {
+      const d = segDist(P.x, P.y, P.z, T.x, T.y, T.z, c[0], c[1], c[2], c[3], c[4], c[5]);
+      if (d < c[6] && ptSeg(T.x, T.y, T.z, c[0], c[1], c[2], c[3], c[4], c[5]) > c[6] + 0.12) return 2;
+    }
+    return 0;
   };
   window.__ccSample = (dt) => {
     const c = window.__cc;
@@ -49,114 +110,127 @@ await page.evaluate(() => {
     cam.updateMatrixWorld(true);
     P.copy(cam.position);
     const fs = s.fighters;
-    const pts = [];
-    for (const f of fs) {
-      const J = f.bot.joints;
-      const root = mk(); f.bot.root.getWorldPosition(root);
-      const head = mk(); J.head.getWorldPosition(head);
-      const chest = mk(); J.chest.getWorldPosition(chest);
-      const hip = mk(); J.pelvis.getWorldPosition(hip);
-      pts.push({ root, head, chest, hip });
+    for (let i = 0; i < 2; i++) {
+      const J = fs[i].bot.joints, q = bots[i];
+      fs[i].bot.root.getWorldPosition(q.root); J.head.getWorldPosition(q.head); J.chest.getWorldPosition(q.chest); J.pelvis.getWorldPosition(q.hip);
     }
-    // right vector of the camera
     right.set(1, 0, 0).applyQuaternion(cam.quaternion);
-    let blocked = 0, blockedBot = 0;
-    // a target that is itself inside the padded wall (a bot hugging the pad) cannot be blamed on the camera
-    const insideWall = (t) => { if (t.y > 1.3) return false; for (let k = 0; k < 8; k++) { const th = k * Math.PI / 4; const o = Math.cos(th) * t.x + Math.sin(th) * t.z; const al = -Math.sin(th) * t.x + Math.cos(th) * t.z; if (o > 4.89 && o < 5.4 && Math.abs(al) < 2.4) return true; } return false; };
-    const lat = [-0.3, 0, 0.3];
+    const shot = s.cam.shot;
+    const kindKey = shot;
+    const ob = (c.occByShot[kindKey] = c.occByShot[kindKey] || { n: 0, headHidden: 0, bodyHidden: 0, fullHidden: 0, anyRay: 0, arena: 0, bot: 0 });
+    ob.n++;
+    let anyRay = false, arenaHit = false, botHit = false;
     for (let fi = 0; fi < 2; fi++) {
-      const p = pts[fi], q = pts[1 - fi];
-      for (const [name, pt] of [['head', p.head], ['chest', p.chest], ['hip', p.hip]]) {
-        for (const l of lat) {
+      const q = bots[fi], o = bots[1 - fi];
+      const cen = {};
+      for (const [name, pt] of [['head', q.head], ['chest', q.chest], ['hip', q.hip]]) {
+        for (const l of [-0.3, 0, 0.3]) {
           if (name === 'hip' && l !== 0) continue;
           tmp.copy(pt).addScaledVector(right, l);
-          if (insideWall(tmp)) continue;
-          if (s.arena.debugRayBlocked(P.x, P.y, P.z, tmp.x, tmp.y, tmp.z)) { blocked++; c.bad.push({ t: +c.t.toFixed(2), who: fi, name, kind: 'arena', shot: s.cam.shot, P: [P.x, P.y, P.z].map((v) => +v.toFixed(2)) }); }
-          // the other bot's body: distance from the ray to the segment root -> head (radius 0.42)
-          const ax = P.x, ay = P.y, az = P.z, bx = tmp.x, by = tmp.y, bz = tmp.z;
-          const o1 = q.root, o2 = q.head;
-          const d = segDist(ax, ay, az, bx, by, bz, o1.x, 0, o1.z, o2.x, o2.y + 0.1, o2.z);
-          const dEnd = ptSeg(bx, by, bz, o1.x, 0, o1.z, o2.x, o2.y + 0.1, o2.z);
-          if (d < 0.36 && dEnd > 0.5) { blockedBot++; if (c.bad.length < 40) c.bad.push({ t: +c.t.toFixed(2), who: fi, name, kind: 'bot', shot: s.cam.shot, dir: s.director.phase, st: fs.map((f) => f.state + (f.attacking ? '*' : '')), P: [P.x, P.y, P.z].map((v) => +v.toFixed(2)), B: pts.map((p) => [p.root.x, p.root.y, p.root.z, p.head.x, p.head.y, p.head.z].map((v) => +v.toFixed(2))), T: [bx, by, bz].map((v) => +v.toFixed(2)), d: +d.toFixed(2), dEnd: +dEnd.toFixed(2) }); }
+          const r = rayBlock(tmp, o);
+          if (l === 0) cen[name] = r;
+          if (r) { anyRay = true; if (r === 1) arenaHit = true; else botHit = true; }
         }
       }
+      if (cen.head) { c.occ.headHidden++; ob.headHidden++; if (cen.head === 1) c.occ.headHiddenByArena++; else c.occ.headHiddenByBot++; if (c.bad.length < 60) c.bad.push({ t: +c.t.toFixed(2), who: fi, shot, by: cen.head === 1 ? 'arena' : 'bot', dir: s.director.phase, P: [P.x, P.y, P.z].map((v) => +v.toFixed(2)) }); }
+      if (cen.head && cen.chest) { c.occ.bodyHidden++; ob.bodyHidden++; }
+      if (cen.head && cen.chest && cen.hip) { c.occ.fullHidden++; ob.fullHidden++; }
     }
-    function ptSeg(px, py, pz, x1, y1, z1, x2, y2, z2) {
-      const dx = x2 - x1, dy = y2 - y1, dz = z2 - z1;
-      const l = dx * dx + dy * dy + dz * dz || 1e-9;
-      let t = ((px - x1) * dx + (py - y1) * dy + (pz - z1) * dz) / l; t = Math.max(0, Math.min(1, t));
-      return Math.hypot(px - (x1 + dx * t), py - (y1 + dy * t), pz - (z1 + dz * t));
+    if (anyRay) { c.occ.anyRay++; ob.anyRay++; }
+    if (arenaHit) { c.occ.arena++; ob.arena++; }
+    if (botHit) { c.occ.bot++; ob.bot++; }
+    // framing: head tops under the HUD band, feet above the bottom bar, everybody inside the width
+    const fb = (c.frByShot[kindKey] = c.frByShot[kindKey] || { n: 0, headInHud: 0, feetLow: 0, xOut: 0, any: 0 });
+    fb.n++;
+    let inHud = false, feetLow = false, xOut = false;
+    for (const q of bots) {
+      tmp2.copy(q.head); tmp2.y += 0.28; tmp2.project(cam);
+      c.fr.headTop = Math.max(c.fr.headTop, tmp2.y);
+      if (tmp2.z > 1 || tmp2.y > c.hud.topNdc - 0.02) inHud = true;
+      if (Math.abs(tmp2.x) > 0.97) xOut = true;
+      tmp2.copy(q.chest); tmp2.project(cam); if (Math.abs(tmp2.x) > 0.97 || tmp2.z > 1) xOut = true;
+      tmp2.copy(q.root); tmp2.y = 0.0; tmp2.project(cam);
+      if (tmp2.y < -0.93) feetLow = true;
+      if (Math.abs(tmp2.x) > 0.97) xOut = true;
     }
-    function segDist(p1x, p1y, p1z, q1x, q1y, q1z, p2x, p2y, p2z, q2x, q2y, q2z) {
-      const d1x = q1x - p1x, d1y = q1y - p1y, d1z = q1z - p1z, d2x = q2x - p2x, d2y = q2y - p2y, d2z = q2z - p2z;
-      const rx = p1x - p2x, ry = p1y - p2y, rz = p1z - p2z;
-      const a = d1x * d1x + d1y * d1y + d1z * d1z, e = d2x * d2x + d2y * d2y + d2z * d2z, f = d2x * rx + d2y * ry + d2z * rz;
-      let sS, tT;
-      const cc = d1x * rx + d1y * ry + d1z * rz, b = d1x * d2x + d1y * d2y + d1z * d2z, den = a * e - b * b;
-      sS = den > 1e-9 ? Math.max(0, Math.min(1, (b * f - cc * e) / den)) : 0;
-      tT = (b * sS + f) / (e || 1e-9);
-      if (tT < 0) { tT = 0; sS = Math.max(0, Math.min(1, -cc / (a || 1e-9))); } else if (tT > 1) { tT = 1; sS = Math.max(0, Math.min(1, (b - cc) / (a || 1e-9))); }
-      return Math.hypot(p1x + d1x * sS - (p2x + d2x * tT), p1y + d1y * sS - (p2y + d2y * tT), p1z + d1z * sS - (p2z + d2z * tT));
-    }
-    // framing: both bots' head tops and feet inside the HUD-safe window
-    let out = 0;
-    const g = cam.projectionMatrix;
-    for (const p of pts) {
-      for (const [pt, dy] of [[p.head, 0.2], [p.root, 0.0]]) {
-        tmp2.copy(pt); tmp2.y += dy; tmp2.project(cam);
-        if (tmp2.z > 1 || Math.abs(tmp2.x) > 0.97 || tmp2.y > 0.78 || tmp2.y < -0.95) out++;
-      }
-    }
-    void g;
-    // distance to bots, radius, height, fov
+    if (inHud) { c.fr.headInHud++; fb.headInHud++; if (c.badHud.length < 40) c.badHud.push({ t: +c.t.toFixed(2), shot, dir: s.director.phase, ndc: bots.map((q) => { tmp2.copy(q.head); tmp2.y += 0.28; tmp2.project(cam); return [+tmp2.x.toFixed(2), +tmp2.y.toFixed(2)]; }), fov: +cam.fov.toFixed(1) }); }
+    if (feetLow) { c.fr.feetLow++; fb.feetLow++; }
+    if (xOut) { c.fr.xOut++; fb.xOut++; }
+    if (inHud || feetLow || xOut) { c.fr.any++; fb.any++; }
+    // camera path
     const r = Math.hypot(P.x, P.z);
-    for (const p of pts) c.minD = Math.min(c.minD, Math.hypot(P.x - p.root.x, P.z - p.root.z));
-    c.maxR = Math.max(c.maxR, r); c.minY = Math.min(c.minY, P.y);
+    c.maxR = Math.max(c.maxR, r); c.minY = Math.min(c.minY, P.y); c.maxY = Math.max(c.maxY, P.y);
     c.fovMin = Math.min(c.fovMin, cam.fov); c.fovMax = Math.max(c.fovMax, cam.fov);
-    // camera motion smoothness: acceleration spikes inside a shot (cuts excluded)
-    const shot = s.cam.shot;
-    const base = shot === 'impact' ? '' : shot;
-    c.shots[shot] = (c.shots[shot] || 0) + 1;
+    for (const q of bots) c.minDist = Math.min(c.minDist, Math.hypot(P.x - q.root.x, P.z - q.root.z));
+    // elevation angle of the shot (camera above the fighters' mid chest)
+    const mx = (bots[0].chest.x + bots[1].chest.x) / 2, mz = (bots[0].chest.z + bots[1].chest.z) / 2, my = (bots[0].chest.y + bots[1].chest.y) / 2;
+    const el = (Math.atan2(P.y - my, Math.hypot(P.x - mx, P.z - mz)) * 180) / Math.PI;
+    const ev = (c.elev[shot] = c.elev[shot] || { n: 0, sum: 0, min: 99, max: -99 });
+    ev.n++; ev.sum += el; ev.min = Math.min(ev.min, el); ev.max = Math.max(ev.max, el);
+    // smoothness inside a shot (cuts excluded)
+    const cutNow = s.cam.bc.tele.cuts !== c.lastCuts; c.lastCuts = s.cam.bc.tele.cuts;
     const vel = c.prevPos ? [(P.x - c.prevPos[0]) / dt, (P.y - c.prevPos[1]) / dt, (P.z - c.prevPos[2]) / dt] : null;
-    if (vel && c.prevVel && shot === c.lastShot) {
+    const base = shot === 'impact' ? c.lastBase : shot; const baseSame = base === c.lastBase; c.lastBase = base;
+    if (vel && c.prevVel && !cutNow && !c.prevCut && baseSame) {
       const ac = Math.hypot(vel[0] - c.prevVel[0], vel[1] - c.prevVel[1], vel[2] - c.prevVel[2]) / dt;
-      c.accMax = Math.max(c.accMax, ac);
+      if (ac < 1500) { c.accMax = Math.max(c.accMax, ac); c.accSum += ac; c.accN++; }
+      c.velMax = Math.max(c.velMax, Math.hypot(vel[0], vel[1], vel[2]));
     }
-    c.prevPos = [P.x, P.y, P.z]; c.prevVel = vel;
-    // roll: angle of the camera's right vector against the horizon
-    const rollV = Math.abs(right.y);
-    c.rollMax = Math.max(c.rollMax, rollV);
-    if (blocked || blockedBot) { c.blocked += blocked ? 1 : 0; c.blockedBot += blockedBot ? 1 : 0; const k = shot + '/' + (s.director ? s.director.phase : '?'); c.byShot[k] = (c.byShot[k] || 0) + 1; }
-    if (out && shot !== 'impact') { c.outFrame++; c.outByShot[shot] = (c.outByShot[shot] || 0) + 1; }
+    c.prevPos = [P.x, P.y, P.z]; c.prevVel = vel; c.prevCut = cutNow;
+    c.minRoll = Math.max(c.minRoll, Math.abs(right.y));
+    c.shots[shot] = (c.shots[shot] || 0) + 1;
     c.n++;
     if (shot !== c.lastShot) {
-      if (c.lastShot && c.lastShot !== 'impact') c.cutLens.push({ shot: c.lastShot, len: +(c.t - c.curStart).toFixed(2) });
+      if (c.lastShot && c.lastShot !== 'impact') c.cutLens.push({ shot: c.lastShot, len: +(c.t - c.curStart).toFixed(2), next: shot });
       if (shot !== 'impact') c.curStart = c.t;
       c.lastShot = shot;
+      c.shotSeq.push(shot);
     }
-    void base;
-    return { shot, blocked, blockedBot, out, r: +r.toFixed(2), y: +P.y.toFixed(2), fov: +cam.fov.toFixed(1) };
+    const row = { t: +c.t.toFixed(2), shot, hid: (anyRay ? 1 : 0), hud: inHud ? 1 : 0 };
+    c.rows.push(row);
+    return row;
   };
-});
+}, hud);
 const iters = Math.round((secs * 60) / stride);
 const dt = stride / 60;
-let lastInfo = null;
 const t0 = Date.now();
+const rows = [];
 for (let i = 0; i < iters; i++) {
   await page.evaluate((n) => __bb.step(n), stride);
-  lastInfo = await page.evaluate((dt) => window.__ccSample(dt), dt);
-  if (sheet && i % sheet === 0) await page.screenshot({ path: `${out}/${tag}_f${String(Math.floor(i / sheet)).padStart(4, '0')}.png` });
-  if (i % 100 === 0) process.stderr.write(`${tag} ${i}/${iters} ${lastInfo.shot}\n`);
+  const row = await page.evaluate((dt) => window.__ccSample(dt), dt);
+  if (sheet && i % sheet === 0 && (win.length < 2 || (i * dt >= win[0] && i * dt <= win[1]))) { const fn = `${out}/${tag}_f${String(Math.floor(i / sheet)).padStart(4, '0')}.png`; await page.screenshot({ path: fn }); rows.push({ ...row, file: fn }); }
+  if (i % 200 === 0) process.stderr.write(`${tag} ${i}/${iters} ${row.shot}\n`);
 }
 const res = await page.evaluate(() => {
   const s = __bb.scene();
   const c = window.__cc;
   const d = __bb.getState().details ?? {};
-  return { byShot: c.byShot, outByShot: c.outByShot, n: c.n, blockedFrames: c.blocked, blockedByBotFrames: c.blockedBot, outOfFrameSamples: c.outFrame, bad: c.bad.slice(0, 40), shots: c.shots, minDistToBot: +c.minD.toFixed(2), maxCamRadius: +c.maxR.toFixed(2), minCamY: +c.minY.toFixed(2), fovRange: [+c.fovMin.toFixed(1), +c.fovMax.toFixed(1)], accMax: +c.accMax.toFixed(1), cutLens: c.cutLens, tele: { ...s.cam.bc.tele, lengths: undefined, history: s.cam.bc.tele.history.slice(-40) }, phase: d.phase, round: d.round, time: d.time, dir: d.director?.phase };
+  const elev = {};
+  for (const k in c.elev) elev[k] = { n: c.elev[k].n, avg: +(c.elev[k].sum / c.elev[k].n).toFixed(1), min: +c.elev[k].min.toFixed(1), max: +c.elev[k].max.toFixed(1) };
+  return {
+    hud: c.hud, n: c.n, occ: c.occ, occByShot: c.occByShot, fr: c.fr, frByShot: c.frByShot, shots: c.shots, elev,
+    minDistToBot: +c.minDist.toFixed(2), maxCamRadius: +c.maxR.toFixed(2), camY: [+c.minY.toFixed(2), +c.maxY.toFixed(2)], fov: [+c.fovMin.toFixed(1), +c.fovMax.toFixed(1)],
+    accMax: +c.accMax.toFixed(1), accAvg: +(c.accSum / Math.max(1, c.accN)).toFixed(2), velMax: +c.velMax.toFixed(2), rollMax: +c.minRoll.toFixed(3),
+    cutLens: c.cutLens, bad: c.bad, badHud: c.badHud,
+    tele: { ...s.cam.bc.tele, lengths: undefined, history: s.cam.bc.tele.history.slice(-60) }, rej: s.cam.bc.dbg, phase: d.phase, round: d.round, time: d.time, dir: d.director?.phase,
+  };
 });
 res.tag = tag; res.seed = seed; res.wallSec = Math.round((Date.now() - t0) / 1000);
 if (logs.length) res.logs = logs.slice(0, 6);
 writeFileSync(`${out}/${tag}.json`, JSON.stringify(res, null, 1));
-const lens = res.cutLens.map((c) => c.len);
-console.log(JSON.stringify({ tag, seed, byShot: res.byShot, outByShot: res.outByShot, samples: res.n, blocked: res.blockedFrames, blockedBot: res.blockedByBotFrames, outOfFrame: res.outOfFrameSamples, shots: res.shots, cuts: lens.length, lenMin: Math.min(...lens), lenAvg: +(lens.reduce((a, b) => a + b, 0) / Math.max(1, lens.length)).toFixed(2), minD: res.minDistToBot, maxR: res.maxCamRadius, minY: res.minCamY, fov: res.fovRange, accMax: res.accMax, tele: { frames: res.tele.frames, blocked: res.tele.blocked, why: res.tele.why, fixes: res.tele.fixes, noPlace: res.tele.noPlace, impacts: res.tele.impacts, cuts: res.tele.cuts }, phase: res.phase, round: res.round, time: res.time, logs: res.logs }));
+if (sheet) writeFileSync(`${out}/${tag}_rows.json`, JSON.stringify(rows));
+// shots ended by a replay or a knockdown are event cuts; the rhythm numbers are the director's own
+const lens = res.cutLens.filter((c) => !['replay', 'knock'].includes(c.next) && !['replay', 'knock'].includes(c.shot)).map((c) => c.len);
+const shortCuts = lens.filter((l) => l < 1.5).length;
+const pct = (v) => +((100 * v) / Math.max(1, res.n)).toFixed(2);
+const sumBy = (o, k) => Object.fromEntries(Object.entries(o).filter(([, v]) => v[k]).map(([s, v]) => [s, v[k]]));
+console.log(JSON.stringify({
+  tag, seed, vp: `${W}x${H}`, hudBand: { top: +res.hud.topNdc.toFixed(3), bot: +res.hud.botNdc.toFixed(3) }, samples: res.n,
+  occ: { anyRay: res.occ.anyRay, arena: res.occ.arena, bot: res.occ.bot, headHidden: res.occ.headHidden, bodyHidden: res.occ.bodyHidden, fullHidden: res.occ.fullHidden, anyRayPct: pct(res.occ.anyRay), byShot: sumBy(res.occByShot, 'headHidden'), fullByShot: sumBy(res.occByShot, 'fullHidden') },
+  frame: { headInHud: res.fr.headInHud, feetLow: res.fr.feetLow, xOut: res.fr.xOut, any: res.fr.any, maxHeadNdc: +res.fr.headTop.toFixed(3), hudByShot: sumBy(res.frByShot, 'headInHud') },
+  shots: res.shots, elev: res.elev, cuts: lens.length, shortCuts, lenMin: Math.min(...lens), lenAvg: +(lens.reduce((a, b) => a + b, 0) / Math.max(1, lens.length)).toFixed(2), cutsPerMin: +((lens.length * 60) / secs).toFixed(1),
+  minD: res.minDistToBot, maxR: res.maxCamRadius, camY: res.camY, fov: res.fov, accMax: res.accMax, accAvg: res.accAvg, velMax: res.velMax,
+  tele: { frames: res.tele.frames, msAvg: +(res.tele.ms / Math.max(1, res.tele.frames)).toFixed(3), msMax: +res.tele.msMax.toFixed(2), blocked: res.tele.blocked, why: res.tele.why, fixes: res.tele.fixes, noPlace: res.tele.noPlace, impacts: res.tele.impacts, cuts: res.tele.cuts },
+  phase: res.phase, round: res.round, time: res.time, logs: res.logs,
+}));
 await browser.close();

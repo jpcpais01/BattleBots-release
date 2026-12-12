@@ -6,9 +6,12 @@ import { ARENA, C8, T8 } from '../scenes/arena/structure';
 /**
  * The broadcast camera director (DESIGN 7.1c), round 2: a real TV fight broadcast, never behind anything.
  *
- *  - Shots (few, classic): MASTER (high main camera outside the ring, wide), SIDE (medium, just outside and above the wall), CORNER (high
- *    three-quarter from a corner), LOW (a low floor-level camera inside the ring, side-on), plus the punch-in on big impacts (a telephoto
- *    push on the same camera, no new position), the knockdown shot and the replay cameras.
+ *  - Shots (few, classic): MASTER (the stable side-on main camera outside the ring, wide), SIDE (closer medium, just outside and above the
+ *    wall), CLOSE (a telephoto upper-body two-shot), HIGH (the overhead / high-wide boom: 45-65 degrees down from above the ring edge),
+ *    CORNER (high three-quarter from a corner), LOW (a low floor-level camera inside the ring, side-on), plus the punch-in on big impacts
+ *    (a telephoto push on the same camera, no new position, heads kept under the HUD), the knockdown shot and the replay cameras.
+ *  - Framing: both heads stay under the HUD band (read from the DOM by the scene: `BcContext.hudTop`) and the feet above the bottom bar.
+ *    The lens is fitted to that window and the aim is pitched so the fighters sit centred in it (headroom), not in the screen centre.
  *  - Occlusion: every candidate camera is ray-checked (analytically, against the ring wall, the energy barrier, the eight corner posts and
  *    masts, the other fighter's body, and the camera's own clearance) from the lens to head / chest / hip of both fighters with lateral
  *    offsets (so a post at the edge of a body counts too). A shot is only entered when a valid placement exists, the placement slides
@@ -18,8 +21,8 @@ import { ARENA, C8, T8 } from '../scenes/arena/structure';
  *    smoothed pose: the lens widens quickly when a bot would leave the frame and narrows slowly.
  *  - Cuts: a shot lives 3+ s (the master up to 8 s); the camera stays on one side of the fighters' line (the player's bot on the left).
  */
-export type ShotId = 'master' | 'side' | 'corner' | 'low' | 'impact' | 'knock' | 'replay';
-type Kind = 'master' | 'side' | 'corner' | 'low' | 'knock';
+export type ShotId = 'master' | 'side' | 'close' | 'high' | 'corner' | 'low' | 'impact' | 'knock' | 'replay';
+type Kind = 'master' | 'side' | 'close' | 'high' | 'corner' | 'low' | 'knock';
 
 export interface BcFighter {
   x: number;
@@ -45,6 +48,9 @@ export interface BcContext {
   /** fighter index currently throwing a strike, -1 none */
   attacker: number;
   aspect: number;
+  /** NDC y of the lower edge of the top HUD band (the scorebug) and of the upper edge of the bottom controls (negative) */
+  hudTop: number;
+  hudBot: number;
 }
 
 export interface BcOut {
@@ -75,6 +81,13 @@ const R_MAX = 7.4;
 const R_IN_MAX = 4.35;
 const IN_MIN_Y = 0.5;
 const IN_MAX_Y = 2.1;
+/** the overhead / high-wide boom: above the barrier, below the lighting truss (y 8.3 and up), outside the hanging jumbotron */
+const HIGH_MIN_Y = 5.5;
+const HIGH_MAX_Y = 7.3;
+const JUMBO_HALF = 1.95;
+const JUMBO_CLEAR = 2.9;
+const JUMBO_Y0 = 5.7;
+const JUMBO_Y1 = 8.5;
 
 const COS8 = new Float64Array(8);
 const SIN8 = new Float64Array(8);
@@ -217,6 +230,15 @@ function segSegDist(A: Float64Array, B: Float64Array): number {
 
 /** scratch for fitFov: lens position, forward / right / up axes, aspect, running tan(half fov) need */
 const FIT = new Float64Array(14);
+/** the HUD-safe window (NDC): the head tops stay below WIN_TOP, the feet above -WIN_BOT, everything inside +-WIN_X (set per frame from the HUD) */
+let WIN_TOP = 0.62;
+let WIN_BOT = 0.78;
+const WIN_X = 0.86;
+/** what is fitted: 0 whole bodies, 1 upper bodies (feet cropped), 2 an impact (victim, maybe the attacker, and the contact point) */
+let FIT_MODE = 0;
+/** impact fit: which fighters count (1 = a, 2 = b) and the contact point */
+let FIT_MASK = 3;
+const IMP = new Float64Array(3);
 
 /** grow FIT[13] so the point (x, y, z) sits inside the HUD-safe window */
 function fitPoint(x: number, y: number, z: number): void {
@@ -225,23 +247,28 @@ function fitPoint(x: number, y: number, z: number): void {
   if (zz < 0.3) return;
   const xx = dx * FIT[6] + dy * FIT[7] + dz * FIT[8];
   const yy = dx * FIT[9] + dy * FIT[10] + dz * FIT[11];
-  const tx = Math.abs(xx) / zz / (MAR_X * FIT[12]);
-  const ty = yy >= 0 ? yy / zz / MAR_TOP : -yy / zz / MAR_BOT;
+  const tx = Math.abs(xx) / zz / (WIN_X * FIT[12]);
+  const ty = yy >= 0 ? yy / zz / WIN_TOP : -yy / zz / WIN_BOT;
   if (tx > FIT[13]) FIT[13] = tx;
   if (ty > FIT[13]) FIT[13] = ty;
 }
 
 function fitBody(f: BcFighter): void {
-  fitPoint(f.x, 0.05, f.z);
   fitPoint(f.hx, f.hy + 0.28, f.hz);
-  fitPoint(f.x + FIT[6] * 0.62, f.h * 0.6, f.z + FIT[8] * 0.62);
-  fitPoint(f.x - FIT[6] * 0.62, f.h * 0.6, f.z - FIT[8] * 0.62);
+  if (FIT_MODE === 0) fitPoint(f.x, 0.05, f.z);
+  else fitPoint(f.x + (f.hx - f.x) * 0.38, Math.max(0.3, f.hy) * 0.4, f.z + (f.hz - f.z) * 0.38);
+  const hw = FIT_MODE === 0 ? 0.62 : 0.55;
+  fitPoint(f.x + FIT[6] * hw, f.h * 0.6, f.z + FIT[8] * hw);
+  fitPoint(f.x - FIT[6] * hw, f.h * 0.6, f.z - FIT[8] * hw);
 }
 
 // ---- shots --------------------------------------------------------------------------------------------------------------------
+/** where the lens lives: 0 outside the ring above the barrier, 1 inside the ring, 2 on the high boom above the ring edge */
+type Region = 0 | 1 | 2;
 interface ShotParam {
-  /** the camera lives outside the ring (above the barrier) or inside it */
-  out: boolean;
+  reg: Region;
+  /** upper bodies only (the feet may fall out of the bottom of the frame): the tight shots */
+  crop: boolean;
   /** horizontal distance from the fighters' midpoint (m) */
   D: number;
   /** camera height (m) */
@@ -258,27 +285,32 @@ interface ShotParam {
   rate: number;
   /** aim height as a fraction of the bots' height span, plus an absolute lift */
   aim: number;
+  /** alternative distances / heights the solver may slide to (added to D / y) */
+  dAdd: number[];
+  yAdd: number[];
 }
 
+const D_OUT = [0, 0.7, -0.6, 1.4];
+const Y_OUT = [0, 0.5, 1.1, 1.7];
 const SHOTS: Record<Kind, ShotParam> = {
-  master: { out: true, D: 6.5, y: 3.55, azOff: 0.1, fovMin: 20, fovMax: 46, minLen: 4.5, maxLen: 8, drift: 0.03, rate: 2.2, aim: 0.5 },
-  side: { out: true, D: 5.0, y: 2.95, azOff: 0.18, fovMin: 17, fovMax: 38, minLen: 3.4, maxLen: 6, drift: 0.04, rate: 2.5, aim: 0.54 },
-  corner: { out: true, D: 5.8, y: 4.1, azOff: 0.62, fovMin: 19, fovMax: 42, minLen: 3.4, maxLen: 5.6, drift: -0.035, rate: 2.2, aim: 0.46 },
-  low: { out: false, D: 4.4, y: 0.85, azOff: 0.2, fovMin: 34, fovMax: 52, minLen: 2.8, maxLen: 4.4, drift: 0.03, rate: 2.8, aim: 0.58 },
-  knock: { out: true, D: 5.2, y: 3.1, azOff: 0.3, fovMin: 19, fovMax: 40, minLen: 1, maxLen: 99, drift: 0.02, rate: 2.6, aim: 0.3 },
+  master: { reg: 0, crop: false, D: 6.6, y: 3.5, azOff: 0.08, fovMin: 21, fovMax: 46, minLen: 5, maxLen: 9, drift: 0.022, rate: 2.0, aim: 0.5, dAdd: D_OUT, yAdd: Y_OUT },
+  side: { reg: 0, crop: false, D: 5.2, y: 2.85, azOff: 0.17, fovMin: 15, fovMax: 36, minLen: 3.2, maxLen: 5.5, drift: 0.04, rate: 2.5, aim: 0.54, dAdd: D_OUT, yAdd: Y_OUT },
+  close: { reg: 0, crop: true, D: 6.2, y: 3.0, azOff: 0.2, fovMin: 11, fovMax: 30, minLen: 2.4, maxLen: 4.2, drift: -0.03, rate: 2.8, aim: 0.6, dAdd: D_OUT, yAdd: Y_OUT },
+  high: { reg: 2, crop: false, D: 5.0, y: 6.7, azOff: 0.22, fovMin: 19, fovMax: 46, minLen: 3.2, maxLen: 5.2, drift: 0.045, rate: 2.2, aim: 0.3, dAdd: [0, 0.8, -0.8, -1.6, 1.4], yAdd: [0, -0.6, 0.5, -1.0] },
+  corner: { reg: 0, crop: false, D: 5.8, y: 4.1, azOff: 0.62, fovMin: 19, fovMax: 42, minLen: 3.2, maxLen: 5.2, drift: -0.035, rate: 2.2, aim: 0.46, dAdd: D_OUT, yAdd: Y_OUT },
+  low: { reg: 1, crop: false, D: 4.4, y: 0.85, azOff: 0.2, fovMin: 34, fovMax: 52, minLen: 2.6, maxLen: 4.0, drift: 0.03, rate: 2.8, aim: 0.58, dAdd: D_OUT, yAdd: [0] },
+  knock: { reg: 0, crop: false, D: 5.2, y: 3.1, azOff: 0.3, fovMin: 19, fovMax: 40, minLen: 1, maxLen: 99, drift: 0.02, rate: 2.6, aim: 0.3, dAdd: D_OUT, yAdd: Y_OUT },
 };
 
-/** half-width / top / bottom of the HUD-safe window (NDC) the fighters are kept inside */
-const MAR_X = 0.84;
-const MAR_TOP = 0.6;
-const MAR_BOT = 0.78;
 /** lateral half width (m) of the body used for the occlusion rays */
 const BODY_W = 0.5;
 const MIN_FOLLOW_DIST = 2.6;
+/** lateral sight-line half width per strictness level (0 strict, 2 loosest) */
+const RELAX_W = [BODY_W, 0.28, 0.1];
 
 const DPSI = [0, 0.1, -0.1, 0.2, -0.2, 0.33, -0.33, 0.48, -0.48, 0.66, -0.66, 0.9, -0.9, 1.2, -1.2];
-const D_ADD = [0, 0.7, -0.6, 1.4];
-const Y_ADD = [0, 0.5, 1.1];
+/** last-resort sweep for a placement that has to exist (a pinned shot, a rescue): the whole line side, nearest azimuth first */
+const DPSI_WIDE = [0, 0.1, -0.1, 0.2, -0.2, 0.33, -0.33, 0.48, -0.48, 0.66, -0.66, 0.9, -0.9, 1.2, -1.2, 1.5, -1.5, 1.8, -1.8, 2.2, -2.2];
 
 const _fw = new Vector3();
 const _right = new Vector3();
@@ -305,6 +337,9 @@ export interface BcTelemetry {
   noPlace: number;
   /** why the frames counted in `blocked` were blocked: wall, barrier, post, bot */
   why: Record<string, number>;
+  /** cost of `compute` (ms): total, worst frame */
+  ms: number;
+  msMax: number;
 }
 
 interface Place {
@@ -338,6 +373,14 @@ export class Broadcast {
   private lastDI = 0;
   private lastYI = 0;
   private prevShots: Kind[] = [];
+  /** consecutive cuts that were not the wide master (the director goes back to the master after two) */
+  private nonMasterRun = 0;
+  /** the azimuth side pick() validated the next shot on (0: none) */
+  private pickSign = 0;
+  /** the wide sweep (any azimuth on the line side, any region slide) is allowed: pinned shots and rescues */
+  private wide = false;
+  /** the punch-in: which fighters it frames (1 = a, 2 = b) */
+  private impactMask = 3;
   private lastImpactT = -99;
   private time = 0;
   private impactAt = new Vector3();
@@ -354,9 +397,13 @@ export class Broadcast {
   /** +1: the camera sees the player's bot on the left; -1 after a forced flip across the line (only when no clear spot exists on the preferred side) */
   private lineSide = 1;
   private blockedT = 0;
+  /** how long (s) a head of the camera on air has been completely hidden (all sight lines to it blocked) */
+  private headHidT = 0;
+  /** how long (s) the fighters have needed a wider lens than the camera on air can give (they are too close to this camera) */
+  private overT = 0;
   readonly tele: BcTelemetry = {
     cuts: 0, impacts: 0, lineCrosses: 0, lengths: [], lenMin: 99, lenSum: 0, lenN: 0, shortCuts: 0, history: [], closeCuts: 0,
-    frames: 0, blocked: 0, fixes: 0, noPlace: 0, why: { wall: 0, barrier: 0, post: 0, bot: 0 },
+    frames: 0, blocked: 0, fixes: 0, noPlace: 0, why: { wall: 0, barrier: 0, post: 0, bot: 0 }, ms: 0, msMax: 0,
   };
   private why = '';
   // smoothed camera
@@ -441,7 +488,7 @@ export class Broadcast {
   startReplay(fx: number, fy: number, fz: number, dx: number, dz: number, style: number, dur: number): void {
     this.replay.on = true;
     this.replay.t = 0;
-    this.replay.style = style % 3;
+    this.replay.style = style % 5;
     this.replay.focus.set(fx, fy, fz);
     this.replay.dx = dx;
     this.replay.dz = dz;
@@ -473,6 +520,7 @@ export class Broadcast {
       this.prevShots.push(this.kind);
       if (this.prevShots.length > 4) this.prevShots.shift();
     }
+    this.nonMasterRun = k === 'master' || k === 'knock' ? 0 : this.nonMasterRun + 1;
     this.kind = k;
     this.shotT = 0;
     this.cutPending = true;
@@ -481,32 +529,38 @@ export class Broadcast {
     if (this.tele.history.length > 400) this.tele.history.shift();
     const sp = SHOTS[k];
     this.shotLen = this.rng.range(sp.minLen, sp.maxLen);
-    this.azOff = sp.azOff * (this.rng.chance(0.5) ? 1 : -1);
+    // the side the placement was validated on (pick), else a coin toss
+    this.azOff = sp.azOff * (this.pickSign !== 0 ? this.pickSign : this.rng.chance(0.5) ? 1 : -1);
+    this.pickSign = 0;
     this.driftDir = this.rng.chance(0.5) ? 1 : -1;
     this.lastPsiI = 0;
     this.lastDI = 0;
     this.lastYI = 0;
     this.noPlaceT = 0;
     this.blockedT = 0;
+    this.headHidT = 0;
+    this.overT = 0;
   }
 
   /** weighted draw among the shots that have a clear placement right now */
-  private pick(ctx: BcContext, allowCurrent = false): Kind | null {
+  private pick(ctx: BcContext, allowCurrent = false, noJump = true, relaxed = false): Kind | null {
     const w: Partial<Record<Kind, number>> = {};
     const d = ctx.dir;
-    if (d === 'feel') Object.assign(w, { master: 3, side: 1.8, corner: 1.2, low: 0.8 });
-    else if (d === 'exchange') Object.assign(w, { side: 2.6, low: 1.6, corner: 1.5, master: 1.2 });
-    else if (d === 'finish' || d === 'pressure') Object.assign(w, { side: 2.4, low: 1.6, corner: 1.6, master: 0.8 });
-    else if (d === 'clinch') Object.assign(w, { side: 2.2, corner: 1.6, master: 1 });
-    else if (d === 'recover') Object.assign(w, { master: 2.5, side: 1 });
-    else Object.assign(w, { master: 2.4, side: 1.6, corner: 1.2, low: 0.6 });
+    if (d === 'feel') Object.assign(w, { master: 3, side: 1.7, corner: 1.1, high: 0.8, close: 0.7, low: 0.5 });
+    else if (d === 'exchange') Object.assign(w, { side: 2.2, close: 2.0, low: 1.3, corner: 1.3, high: 0.9, master: 1.2 });
+    else if (d === 'finish' || d === 'pressure') Object.assign(w, { close: 2.3, side: 2.0, low: 1.3, corner: 1.4, high: 0.7, master: 0.6 });
+    else if (d === 'clinch') Object.assign(w, { side: 2.0, corner: 1.4, high: 1.2, master: 1.2, close: 0.8 });
+    else if (d === 'recover') Object.assign(w, { master: 2.5, high: 0.9, side: 1 });
+    else Object.assign(w, { master: 2.4, side: 1.4, corner: 1.1, high: 0.7, close: 0.5, low: 0.4 });
     for (let i = 0; i < this.prevShots.length; i++) {
       const p = this.prevShots[this.prevShots.length - 1 - i];
       if (p in w) w[p] = (w[p] ?? 0) * (i === 0 ? 0.0 : i === 1 ? 0.5 : 0.85);
     }
+    // TV rhythm: two coverage cuts, then back to the wide master so the viewer re-orients
+    if (this.nonMasterRun >= 2 && w.master !== undefined) w.master = (w.master || 0.5) * 3;
     if (!allowCurrent) w[this.kind] = 0;
     // low shots need the bots clear of the camera and not hugging a wall: never two in a row, and only after a wide / medium
-    for (let guard = 0; guard < 5; guard++) {
+    for (let guard = 0; guard < 7; guard++) {
       let total = 0;
       for (const k in w) total += w[k as Kind] ?? 0;
       if (total <= 0) break;
@@ -520,14 +574,39 @@ export class Broadcast {
         }
       }
       if (!chosen) break;
-      if (this.solve(chosen, this.az + this.azOff * (this.rng.chance(0.5) ? 1 : -1), 0, 0, 0, false)) return chosen;
+      const sign = this.rng.chance(0.5) ? 1 : -1;
+      if (this.solve(chosen, this.az + SHOTS[chosen].azOff * sign * this.offScale, 0, 0, 0, false) && (!noJump || this.notJumpCut(chosen))) {
+        this.pickSign = sign;
+        return chosen;
+      }
       w[chosen] = 0;
     }
     // nothing drawn works: any shot with a clear placement at all
-    for (const k of ['master', 'side', 'corner', 'low'] as Kind[]) {
-      if ((allowCurrent || k !== this.kind) && this.solve(k, this.az + SHOTS[k].azOff * this.offScale, 0, 0, 0, false)) return k;
+    for (const k of ['master', 'side', 'high', 'corner', 'close', 'low'] as Kind[]) {
+      if ((allowCurrent || k !== this.kind) && this.solve(k, this.az + SHOTS[k].azOff * this.offScale, 0, 0, relaxed ? 2 : 0, false)) {
+        this.pickSign = 1;
+        return k;
+      }
     }
     return null;
+  }
+
+  /**
+   * A cut has to look like a new camera, not a glitch: the candidate (the last solve) must differ from the camera on air by at least ~24
+   * degrees round the action, or ~15 degrees of elevation, or a clearly different distance / lens.
+   */
+  private notJumpCut(k: Kind): boolean {
+    if (this.cutPending) return true;
+    const P = this.place.P;
+    const c = this.pos;
+    const d0 = hyp2(c.x - this.mx, c.z - this.mz);
+    const d1 = hyp2(P.x - this.mx, P.z - this.mz);
+    const dpsi = Math.abs(angleDiff(Math.atan2(c.x - this.mx, c.z - this.mz), Math.atan2(P.x - this.mx, P.z - this.mz)));
+    const de = Math.abs(Math.atan2(P.y - 1.2, d1) - Math.atan2(c.y - 1.2, d0));
+    FIT_MODE = SHOTS[k].crop ? 1 : 0;
+    const f1 = this.fitFov(P, this.place.L, this.fa, this.fb, this.aspect);
+    const lens = Math.max(f1, SHOTS[k].fovMin) / Math.max(1, this.fovS);
+    return dpsi > 0.42 || de > 0.26 || lens > 1.5 || lens < 0.66 || Math.max(d0, d1) / Math.max(0.1, Math.min(d0, d1)) > 1.5;
   }
 
   /**
@@ -551,12 +630,23 @@ export class Broadcast {
   // ---- per frame ------------------------------------------------------------------------------------------------
 
   compute(dt: number, a: BcFighter, b: BcFighter, ctx: BcContext, out: BcOut): void {
+    const t0 = performance.now();
+    this.computeInner(dt, a, b, ctx, out);
+    const ms = performance.now() - t0;
+    this.tele.ms += ms;
+    if (ms > this.tele.msMax) this.tele.msMax = ms;
+  }
+
+  private computeInner(dt: number, a: BcFighter, b: BcFighter, ctx: BcContext, out: BcOut): void {
     this.fa = a;
     this.fb = b;
     this.aspect = ctx.aspect;
     this.time += dt;
     this.shotT += dt;
     out.cut = false;
+    // the HUD-safe window: head tops stay clear of the scorebug (+ margin), the feet above the bottom bar
+    WIN_TOP = clamp(ctx.hudTop - 0.085, 0.4, 0.84);
+    WIN_BOT = clamp(0.02 - ctx.hudBot, 0.6, 0.92);
     this.mx = (a.x + b.x) * 0.5;
     this.mz = (a.z + b.z) * 0.5;
     this.bodyPoints(a, b, dt);
@@ -606,6 +696,7 @@ export class Broadcast {
       dAdd = r.dAdd;
       yAdd = r.yAdd;
       rate = 2.4;
+      this.wide = true;
     } else {
       this.liveLogic(ctx, a, b);
       kind = this.kind;
@@ -616,11 +707,15 @@ export class Broadcast {
         kind = 'knock';
       } else psi = this.az + this.azOff * this.offScale + this.driftDir * SHOTS[kind].drift * this.shotT;
       rate = SHOTS[kind].rate;
+      this.wide = this.pin !== '';
     }
+    const sp = SHOTS[kind];
 
     // ---- placement: the clearest spot nearest to the nominal one
-    const ok = this.solve(kind, psi, dAdd, yAdd, 0, true, focusDown);
-    const sp = SHOTS[kind];
+    FIT_MODE = sp.crop ? 1 : 0;
+    this.tag = 'T:';
+    const ok = this.solve(kind, psi, dAdd, yAdd, 1, true, focusDown);
+    this.tag = '';
     if (!ok) {
       this.noPlaceT += dt;
       if (this.noPlaceT === dt) this.tele.noPlace++;
@@ -631,6 +726,8 @@ export class Broadcast {
       this.desP.copy(this.place.P);
       this.desL.copy(this.place.L);
     }
+    // the camera on air: is it (or will it be within a moment) behind something? Then it slides round fast, or cuts
+    const hot = !this.visible(this.pos, 0.34, true);
     // the camera chases the clear spot along the arena at a bounded angular speed (a bot stepping into a sight line moves the clear
     // spot, never whips the camera); a spot more than ~80 degrees away is a cut
     if (this.cutPending || dt > 0.5) this.cmdP.copy(this.desP);
@@ -645,59 +742,69 @@ export class Broadcast {
         this.cutPending = true;
         this.tele.fixes++;
       } else {
-        const th = th0 + clamp(dth, -0.75 * dt, 0.75 * dt);
+        const slew = hot || this.blockedT > 0 ? 2.4 : 0.75;
+        const th = th0 + clamp(dth, -slew * dt, slew * dt);
         const rr = r0 + (r1 - r0) * (1 - Math.exp(-4 * dt));
         this.cmdP.set(Math.sin(th) * rr, this.cmdP.y + (this.desP.y - this.cmdP.y) * (1 - Math.exp(-3 * dt)), Math.cos(th) * rr);
       }
     }
 
-    // ---- impact punch-in: the same camera, aim and lens pushed in on the contact
+    // ---- impact punch-in: the same camera, tighter lens, aimed between the contact and the action. It frames the victim (and the
+    // attacker when they are close), head under the HUD, feet cropped: a telephoto close-up, never a cut-off head
     const impacting = this.impactLeft > 0 && !this.replay.on && this.mode === 'live';
     if (impacting) {
       this.impactLeft -= dt;
       this.impactAge += dt;
-      const k = clamp(this.impactAge / 0.22, 0, 1);
-      this.desL.x += (this.impactAt.x - this.desL.x) * 0.85 * k;
-      this.desL.y += (this.impactAt.y - 0.05 - this.desL.y) * 0.85 * k;
-      this.desL.z += (this.impactAt.z - this.desL.z) * 0.85 * k;
+      const k = clamp(this.impactAge / 0.2, 0, 1);
+      const ia = hyp2(this.impactAt.x - a.x, this.impactAt.z - a.z);
+      const ib = hyp2(this.impactAt.x - b.x, this.impactAt.z - b.z);
+      this.impactMask = sepAB < 2.8 ? 3 : ia <= ib ? 1 : 2;
+      FIT_MODE = 2;
+      FIT_MASK = this.impactMask;
+      IMP[0] = this.impactAt.x;
+      IMP[1] = clamp(this.impactAt.y, 0.3, 2.6);
+      IMP[2] = this.impactAt.z;
+      const vx = this.impactMask === 3 ? this.mx : this.impactMask === 1 ? a.x : b.x;
+      const vz = this.impactMask === 3 ? this.mz : this.impactMask === 1 ? a.z : b.z;
+      this.desL.x += (vx + (this.impactAt.x - vx) * 0.45 - this.desL.x) * k;
+      this.desL.z += (vz + (this.impactAt.z - vz) * 0.45 - this.desL.z) * k;
     }
 
     // ---- smoothing: critically damped springs; a cut snaps
-    const snap = this.cutPending || dt > 0.5 || (this.noPlaceT === 0 && this.blockedT > 0.2);
+    const snap = this.cutPending || dt > 0.5 || (this.noPlaceT === 0 && this.headHidT > 0.1);
     if (snap) {
       this.pos.copy(this.cmdP);
-      this.look.copy(this.desL);
       this.posV.set(0, 0, 0);
       this.lookV.set(0, 0, 0);
-      if (this.blockedT > 0.2) {
+      if (this.headHidT > 0.1) {
+        this.headHidT = 0;
         this.blockedT = 0;
         this.tele.fixes++;
       }
-    } else {
-      const lr = impacting ? 9 : 4;
-      this.spring(this.pos, this.posV, this.cmdP, this.blockedT > 0 ? rate * 2.0 : rate, dt);
-      this.spring(this.look, this.lookV, this.desL, lr, dt);
-    }
+    } else this.spring(this.pos, this.posV, this.cmdP, this.blockedT > 0 || hot ? rate * 2.0 : rate, dt);
 
-    // ---- lens: framed from the real (smoothed) pose; widens fast, narrows slowly
+    // ---- lens: framed from the real (smoothed) pose in the HUD-safe window; widens fast, narrows slowly
+    this.frameAim(this.pos, this.desL, Math.tan((this.fovS * Math.PI) / 360));
     let fovT: number;
-    if (impacting) {
-      const dist = Math.hypot(this.pos.x - this.impactAt.x, this.pos.y - this.impactAt.y, this.pos.z - this.impactAt.z);
-      fovT = clamp((2 * Math.atan(1.45 / Math.max(2, dist)) * 180) / Math.PI, 13, 30);
-    } else {
-      const need = this.fitFov(this.pos, this.look, a, b, this.aspect);
-      fovT = clamp(Math.max(need, this.desFovMin), this.desFovMin, 64);
-    }
+    const need0 = this.fitFov(this.pos, this.desL, a, b, this.aspect);
+    if (impacting) fovT = clamp(need0, 9, 40);
+    else fovT = clamp(Math.max(need0, this.desFovMin), this.desFovMin, 64);
     if (snap) this.fovS = fovT;
     else {
       const rateF = fovT > this.fovS ? (impacting ? 10 : 7) : impacting ? 9 : 1.3;
       this.fovS += (fovT - this.fovS) * (1 - Math.exp(-rateF * dt));
     }
+    // aim: centred in the window for the lens in use
+    this.frameAim(this.pos, this.desL, Math.tan((this.fovS * Math.PI) / 360));
+    if (snap) {
+      this.look.copy(this.desL);
+    } else this.spring(this.look, this.lookV, this.desL, impacting ? 9 : 4.5, dt);
     let fov = this.fovS;
-    if (!impacting) {
-      const need = this.fitFov(this.pos, this.look, a, b, this.aspect);
-      if (need > fov) fov = Math.min(64, need);
-    }
+    // hard guarantee on the picture that is actually on air
+    const need = this.fitFov(this.pos, this.look, a, b, this.aspect);
+    if (need > fov) fov = Math.min(impacting ? 44 : 64, need);
+    if (!impacting && need > 60 && this.mode === 'live' && !this.replay.on) this.overT += dt;
+    else this.overT = 0;
 
     out.pos.copy(this.pos);
     out.look.copy(this.look);
@@ -706,6 +813,7 @@ export class Broadcast {
       out.cut = true;
       this.cutPending = false;
     }
+    FIT_MODE = 0;
 
     // ---- self check on the camera that is actually on air
     this.tele.frames++;
@@ -715,6 +823,90 @@ export class Broadcast {
       this.tele.why[this.why] = (this.tele.why[this.why] ?? 0) + 1;
       this.blockedT += dt;
     } else this.blockedT = 0;
+    if (this.headHidden(this.pos)) this.headHidT += dt;
+    else this.headHidT = 0;
+  }
+
+  /** is a head of one of the fighters completely hidden from the lens (the centre and both +-0.2 m sight lines blocked)? */
+  private headHidden(P: Vector3): boolean {
+    for (let f = 0; f < 2; f++) {
+      const other = f === 0 ? this.fb : this.fa;
+      const i = f * 9;
+      let fx = this.mx - P.x;
+      let fz = this.mz - P.z;
+      const fl = Math.sqrt(fx * fx + fz * fz) || 1;
+      fx /= fl;
+      fz /= fl;
+      let clear = false;
+      for (let m = -1; m <= 1 && !clear; m++) {
+        setSeg(SEG, P.x, P.y, P.z, this.bx[i] - fz * 0.2 * m, this.bx[i + 1], this.bx[i + 2] + fx * 0.2 * m);
+        if (!this.blockedSeg(other, false)) clear = true;
+      }
+      if (!clear) return true;
+    }
+    return false;
+  }
+
+  /** set the aim height of L (its x / z stay) so the fighters' vertical extent is centred in the HUD-safe window for half-height tangent tanH */
+  private frameAim(P: Vector3, L: Vector3, tanH: number): void {
+    const wc = (WIN_TOP - WIN_BOT) * 0.5;
+    // first guess from the angles of the highest and lowest points, then two exact corrections from the projected extents
+    let ux = L.x - P.x;
+    let uz = L.z - P.z;
+    const d0 = Math.sqrt(ux * ux + uz * uz) || 1;
+    ux /= d0;
+    uz /= d0;
+    let amax = -9;
+    let amin = 9;
+    for (let i = 0; i < 2; i++) {
+      if (FIT_MODE === 2 && !(FIT_MASK & (1 << i))) continue;
+      const f = i === 0 ? this.fa : this.fb;
+      const at = Math.atan2(f.hy + 0.28 - P.y, Math.max(0.6, (f.hx - P.x) * ux + (f.hz - P.z) * uz));
+      if (at > amax) amax = at;
+      const lowY = FIT_MODE === 0 ? 0.05 : Math.max(0.3, f.hy) * 0.4;
+      const lowX = FIT_MODE === 0 ? f.x : f.x + (f.hx - f.x) * 0.38;
+      const lowZ = FIT_MODE === 0 ? f.z : f.z + (f.hz - f.z) * 0.38;
+      const al = Math.atan2(lowY - P.y, Math.max(0.6, (lowX - P.x) * ux + (lowZ - P.z) * uz));
+      if (al < amin) amin = al;
+    }
+    if (FIT_MODE === 2) {
+      const ai = Math.atan2(IMP[1] - P.y, Math.max(0.6, (IMP[0] - P.x) * ux + (IMP[2] - P.z) * uz));
+      if (ai > amax) amax = ai;
+      if (ai < amin) amin = ai;
+    }
+    if (amax < amin) return;
+    let y = P.y + Math.tan((amax + amin) * 0.5 - Math.atan(wc * tanH)) * d0;
+    for (let it = 0; it < 2; it++) {
+      L.y = y;
+      this.setBasis(P, L, this.aspect);
+      let hi = -9;
+      let lo = 9;
+      for (let i = 0; i < 2; i++) {
+        if (FIT_MODE === 2 && !(FIT_MASK & (1 << i))) continue;
+        const f = i === 0 ? this.fa : this.fb;
+        const top = this.ndcY(f.hx, f.hy + 0.28, f.hz, tanH);
+        const low = FIT_MODE === 0 ? this.ndcY(f.x, 0.05, f.z, tanH) : this.ndcY(f.x + (f.hx - f.x) * 0.38, Math.max(0.3, f.hy) * 0.4, f.z + (f.hz - f.z) * 0.38, tanH);
+        if (top > hi) hi = top;
+        if (low < lo) lo = low;
+      }
+      if (FIT_MODE === 2) {
+        const v = this.ndcY(IMP[0], IMP[1], IMP[2], tanH);
+        if (v > hi) hi = v;
+        if (v < lo) lo = v;
+      }
+      if (hi < lo) break;
+      const err = (hi + lo) * 0.5 - wc;
+      y += err * tanH * Math.hypot(L.x - P.x, y - P.y, L.z - P.z);
+    }
+    L.y = y;
+  }
+
+  /** normalised screen y of a world point for the basis in FIT (large negative when behind the lens) */
+  private ndcY(x: number, y: number, z: number, tanH: number): number {
+    const dx = x - FIT[0], dy = y - FIT[1], dz = z - FIT[2];
+    const zz = dx * FIT[3] + dy * FIT[4] + dz * FIT[5];
+    if (zz < 0.3) return -9;
+    return ((dx * FIT[9] + dy * FIT[10] + dz * FIT[11]) / zz) / tanH;
   }
 
   private spring(x: Vector3, v: Vector3, target: Vector3, w: number, dt: number): void {
@@ -738,20 +930,33 @@ export class Broadcast {
     if (this.mode === 'knock') {
       if (ctx.dir !== 'knockdown' || this.shotT > 12 || this.noPlaceT > 0.25) {
         this.mode = 'live';
-        this.enter(this.noPlaceT > 0.25 ? (this.pick(ctx, true) ?? 'master') : 'master', true);
+        this.enter(this.noPlaceT > 0.25 ? (this.pick(ctx, true, false) ?? 'master') : 'master', true);
         this.shotLen = 2.6;
       }
       return;
     }
     if (this.pin) {
-      const alias: Record<string, Kind> = { hero: 'low', ringside: 'side', overhead: 'corner', ots: 'side', impact: 'master' };
+      // a tool pins one shot type. It is a strong preference, not a licence to film through a post: when the pinned shot has no clear
+      // placement the director covers with another shot until it has one again
+      const alias: Record<string, Kind> = { hero: 'low', ringside: 'side', overhead: 'high', ots: 'close', impact: 'master', highwide: 'high', tele: 'close' };
       const want = (alias[this.pin] ?? this.pin) as Kind;
-      if (SHOTS[want] && this.kind !== want) this.enter(want, true);
+      if (!SHOTS[want]) return;
+      if (this.kind === want) {
+        if (this.headHidT > 0.1 || this.overT > 0.2 || this.blockedT > 0.7 || this.noPlaceT > 0.1) {
+          const k = this.pick(ctx, false, false);
+          if (k) {
+            this.tele.fixes++;
+            this.enter(k, true);
+            this.shotLen = 1.6;
+          }
+        }
+      } else if (this.shotT >= this.shotLen && this.solve(want, this.az + SHOTS[want].azOff * this.offScale, 0, 0, 0, false)) this.enter(want, true);
       return;
     }
     // a bot has stepped into the sight line of the camera on air: cut to another clear shot (a cut reads as TV, a slide does not)
-    if (this.blockedT > 0.2 && this.noPlaceT === 0) {
-      const k = this.pick(ctx, true);
+    // (a head completely hidden cuts at once; a partly blocked view, as in a clinch where the bodies overlap, is given time to clear)
+    if ((this.headHidT > 0.1 || this.overT > 0.2 || (this.blockedT > 0.7 && this.shotT > 1.5)) && this.noPlaceT === 0) {
+      const k = this.pick(ctx, true, false, true);
       if (k) {
         this.tele.fixes++;
         this.enter(k, true);
@@ -762,12 +967,14 @@ export class Broadcast {
     const phaseWant = this.phaseOverride(ctx);
     const blind = this.noPlaceT > 0.25;
     if (blind) {
-      const k = this.pick(ctx, true);
+      const k = this.pick(ctx, true, false, true);
       if (k) this.enter(k, true);
       else if (this.noPlaceT > 0.5) this.flipRescue(ctx);
     } else if (this.shotT >= minLen || (phaseWant && this.shotT >= 1.5 && phaseWant !== this.kind)) {
-      const next = phaseWant && phaseWant !== this.kind ? phaseWant : (this.pick(ctx) ?? this.kind);
-      this.enter(next, false);
+      const next = phaseWant && phaseWant !== this.kind ? phaseWant : (this.pick(ctx) ?? null);
+      // nothing that reads as a different camera is available: stay on this one a little longer rather than jump-cut
+      if (next) this.enter(next, false);
+      else this.shotLen = this.shotT + 1.2;
     }
   }
 
@@ -793,9 +1000,15 @@ export class Broadcast {
       case 1:
         // low inside the ring, pushing in
         return { kind: 'low', psi: perp + 0.15 * R.side, dAdd: -0.7 * u, yAdd: 0.1 * u };
-      default:
+      case 2:
         // side dolly: a slow track along the wall
         return { kind: 'side', psi: perp + (u - 0.5) * 0.45, dAdd: 0, yAdd: 0 };
+      case 3:
+        // telephoto upper-body two-shot square on to the blow, a slow push
+        return { kind: 'close', psi: perp + 0.1 * R.side, dAdd: 0, yAdd: 0 };
+      default:
+        // high boom looking down on the blow, sweeping round
+        return { kind: 'high', psi: perp + (u - 0.5) * 0.7 * R.side, dAdd: 0, yAdd: 0 };
     }
   }
 
@@ -867,7 +1080,9 @@ export class Broadcast {
         const inside = bz > WALL_IN - 0.06 && bz < WALL_OUT + 0.02 && bx > -WALL_HALF && bx < WALL_HALF && ty < WALL_TOP + 0.1;
         if (!inside && segBox(NEG_WALL_HALF, WALL_HALF, -1, WALL_TOP, WALL_Z0, WALL_OUT)) { this.why = 'wall'; return true; }
         // (the hip and below may be seen through the see-through barrier, the head and chest are kept above it)
-        if (!inside && !lowTarget && segBox(NEG_WALL_HALF, WALL_HALF, BAR_Y0, BAR_TOP, BAR_A0, BAR_A1)) { this.why = 'barrier'; return true; }
+        // (a head leaning over the wall, i.e. a target inside the barrier slab itself, is not behind the barrier either)
+        const inSlab = bz > BAR_A0 - 0.22 && bz < BAR_A1 + 0.15 && bx > -WALL_HALF && bx < WALL_HALF;
+        if (!inside && !lowTarget && !inSlab && segBox(NEG_WALL_HALF, WALL_HALF, BAR_Y0, BAR_TOP, BAR_A0, BAR_A1)) { this.why = 'barrier'; return true; }
       }
       for (let k = 0; k < 8; k++) {
         const ex = tx - POST_X[k];
@@ -875,6 +1090,11 @@ export class Broadcast {
         if (Math.sqrt(ex * ex + ez * ez) < POST_SKIP) continue;
         if (segPost(k)) { this.why = 'post'; return true; }
       }
+    }
+    // the hanging jumbotron (only the high boom looks past it)
+    if (py > JUMBO_Y0 - 0.3 || ty > JUMBO_Y0 - 0.3) {
+      setSeg(WSEG, px, py, pz, tx, ty, tz);
+      if (segBox(-JUMBO_HALF, JUMBO_HALF, JUMBO_Y0, JUMBO_Y1, -JUMBO_HALF, JUMBO_HALF)) { this.why = 'rig'; return true; }
     }
     // the other fighter's body
     const o = other;
@@ -920,18 +1140,26 @@ export class Broadcast {
   }
 
   /** the camera position itself: region rules, clearance to the bots and the posts, no post in the near frame */
-  private cameraOk(P: Vector3, L: Vector3, out: boolean): boolean {
+  private cameraOk(P: Vector3, L: Vector3, reg: Region): boolean {
     const r = hyp2(P.x, P.z);
     if (r > R_MAX) return this.no('rmax');
-    if (out) {
+    if (reg === 0) {
       if (r < R_OUT_MIN || P.y < OUT_MIN_Y || P.y > OUT_MAX_Y) return this.no('region');
-    } else if (r > R_IN_MAX || P.y < IN_MIN_Y || P.y > IN_MAX_Y) return this.no('region');
+    } else if (reg === 1) {
+      if (r > R_IN_MAX || P.y < IN_MIN_Y || P.y > IN_MAX_Y) return this.no('region');
+    } else if (P.y < HIGH_MIN_Y || P.y > HIGH_MAX_Y || Math.max(Math.abs(P.x), Math.abs(P.z)) < JUMBO_CLEAR) return this.no('region');
     for (const f of [this.fa, this.fb]) {
+      if (reg === 2) {
+        // up on the boom a bot can be right below the lens: keep a real 3D distance
+        const dy = P.y - Math.max(0.3, f.hy);
+        if (Math.sqrt((P.x - f.x) * (P.x - f.x) + (P.z - f.z) * (P.z - f.z) + dy * dy) < 4.2) return this.no('near');
+        continue;
+      }
       const d = hyp2(P.x - f.x, P.z - f.z);
-      if (d < (out ? MIN_FOLLOW_DIST : 2.4)) return this.no('near');
+      if (d < (reg === 0 ? MIN_FOLLOW_DIST : 2.6)) return this.no('near');
       setSeg(PSEG, P.x, P.y, P.z, P.x, P.y, P.z);
       setSeg(BSEG, f.x, 0, f.z, f.hx, Math.max(0.3, f.hy) + 0.1, f.hz);
-      if (segSegDist(PSEG, BSEG) < 1.0) return this.no('near');
+      if (segSegDist(PSEG, BSEG) < (reg === 0 ? 1.0 : 1.4)) return this.no('near');
     }
     // a post (or its LED mast) close to the lens or planted in the middle of the picture in front of the subject (posts that merely
     // cross the rays to the bodies are caught by the ray test)
@@ -940,44 +1168,66 @@ export class Broadcast {
     const fl = Math.sqrt(fx * fx + fz * fz) || 1;
     fx /= fl;
     fz /= fl;
-    for (let k = 0; k < 8; k++) {
-      const dx = POST_X[k] - P.x;
-      const dz = POST_Z[k] - P.z;
-      const dist = Math.sqrt(dx * dx + dz * dz);
-      if (dist < 1.3) return this.no('post');
-      if (dist < Math.min(3.6, fl - 0.6)) {
-        const cosA = (dx * fx + dz * fz) / dist;
-        if (cosA > 0 && Math.acos(clamp(cosA, -1, 1)) < 0.3) return this.no('postFrame');
+    if (reg !== 2) {
+      for (let k = 0; k < 8; k++) {
+        const dx = POST_X[k] - P.x;
+        const dz = POST_Z[k] - P.z;
+        const dist = Math.sqrt(dx * dx + dz * dz);
+        if (dist < 1.0) return this.no('post');
+        if (dist < Math.min(3.6, fl - 0.8)) {
+          const cosA = (dx * fx + dz * fz) / dist;
+          if (cosA > 0 && Math.acos(clamp(cosA, -1, 1)) < 0.17) return this.no('postFrame');
+        }
       }
     }
-    // end-on views stack one bot behind the other: keep at least ~25 degrees off the fighters' line
+    // end-on views stack one bot behind the other: keep at least ~25 degrees off the fighters' line (from above it matters less)
     const ux = this.fb.x - this.fa.x;
     const uz = this.fb.z - this.fa.z;
     const ul = Math.sqrt(ux * ux + uz * uz);
     if (ul > 0.8) {
       const cross = Math.abs(fx * (uz / ul) - fz * (ux / ul));
-      if (cross < 0.42) return this.no('endOn');
+      if (cross < (reg === 2 ? 0.22 : 0.42)) return this.no('endOn');
     }
     return true;
   }
 
   /** is `P` a clear camera position for aiming at `L`? */
-  private clearAt(P: Vector3, L: Vector3, out: boolean): boolean {
-    if (!this.cameraOk(P, L, out)) return false;
-    return this.visible(P, BODY_W, true) || this.no('ray');
+  private clearAt(P: Vector3, L: Vector3, reg: Region): boolean {
+    if (!this.cameraOk(P, L, reg)) return false;
+    // strict: +-0.5 m sight lines now and where the bodies are heading; looser levels are the fallback for entangled fighters
+    return this.visible(P, RELAX_W[this.relax], this.relax < 2) || this.no('ray:' + this.why);
   }
 
   /** candidate rejected (the reason tag is documentation only: nothing is allocated or counted in the hot loop) */
-  private no(_why: string): false {
+  private no(why: string): false {
+    if (this.dbg) this.dbg[this.solving + ':' + why] = (this.dbg[this.solving + ':' + why] ?? 0) + 1;
     return false;
   }
+  /** tools: when set, counts why candidate placements were rejected, per shot kind (`master:near`, `high:ray` ...) */
+  dbg: Record<string, number> | null = null;
+  private solving = '';
+  private tag = '';
+  /** placement strictness: 0 strict .. 2 loosest (see RELAX_W) */
+  private relax = 0;
 
   /**
    * Find the placement for a shot: start at the nominal azimuth / distance / height, then slide along the arena (and back off / up) to the
    * nearest spot with no occluder. The last solution is tried first so the camera does not flip between neighbours. Returns false when
-   * nothing clear exists (the director cuts to another shot).
+   * nothing clear exists (the director cuts to another shot). `wide` (pinned shots, replays) widens the azimuth sweep to the whole line side.
    */
-  private solve(kind: Kind, psi0: number, dAdd: number, yAdd: number, _unused: number, commit = true, focusDown: BcFighter | null = null): boolean {
+  private solve(kind: Kind, psi0: number, dAdd: number, yAdd: number, maxRelax: number, commit = true, focusDown: BcFighter | null = null): boolean {
+    for (let lv = 0; lv <= maxRelax; lv++) {
+      this.relax = lv;
+      if (this.solveAt(kind, psi0, dAdd, yAdd, commit, focusDown)) {
+        this.relax = 0;
+        return true;
+      }
+    }
+    this.relax = 0;
+    return false;
+  }
+
+  private solveAt(kind: Kind, psi0: number, dAdd: number, yAdd: number, commit: boolean, focusDown: BcFighter | null): boolean {
     const sp = SHOTS[kind];
     const P = this.place.P;
     const L = this.place.L;
@@ -989,11 +1239,14 @@ export class Broadcast {
       az = focusDown.z * 0.6 + this.mz * 0.4;
     }
     const top = Math.max(this.fa.hy, this.fb.hy) + 0.28;
-    const ly = clamp(top * sp.aim + (sp.out ? 0.12 : 0.0), 0.5, 2.0);
+    const ly = clamp(top * sp.aim + (sp.reg === 0 ? 0.12 : 0.0), 0.5, 2.0);
+    const mode = FIT_MODE;
+    FIT_MODE = sp.crop ? 1 : 0;
+    this.solving = this.tag + kind;
     const tryAt = (psi: number, D: number, y: number): boolean => {
       P.set(this.mx + Math.sin(psi) * D, y, this.mz + Math.cos(psi) * D);
       let r = hyp2(P.x, P.z);
-      if (sp.out) {
+      if (sp.reg === 0) {
         if (r < R_OUT_MIN + 0.05) {
           // the wall is in the way: slide the camera out along the radius
           const k = (R_OUT_MIN + 0.05) / Math.max(r, 0.01);
@@ -1006,48 +1259,54 @@ export class Broadcast {
           P.x *= (R_MAX - 0.05) / r;
           P.z *= (R_MAX - 0.05) / r;
         }
+      } else if (sp.reg === 2) {
+        if (r > R_MAX - 0.05) {
+          P.x *= (R_MAX - 0.05) / r;
+          P.z *= (R_MAX - 0.05) / r;
+        }
       } else if (r > R_IN_MAX - 0.05) {
         P.x *= (R_IN_MAX - 0.05) / r;
         P.z *= (R_IN_MAX - 0.05) / r;
       }
       r = hyp2(P.x, P.z);
       L.set(ax, ly, az);
-      if (!this.clearAt(P, L, sp.out)) return false;
+      if (!this.clearAt(P, L, sp.reg)) return false;
       // a shot that would need a much wider lens than its own is not a good shot from here
       if (this.fitFov(P, L, this.fa, this.fb, this.aspect) > sp.fovMax + (kind === 'master' ? 14 : 6)) return this.no('fov');
       return true;
     };
     const D0 = sp.D + dAdd;
     const y0 = sp.y + yAdd;
+    const dA = sp.dAdd;
+    const yA = sp.yAdd;
+    const sweep = this.wide ? DPSI_WIDE : DPSI;
+    let found = false;
     // last solution first
-    const ds = this.lastDI < D_ADD.length ? D_ADD[this.lastDI] : 0;
-    if (commit && tryAt(psi0 + DPSI[this.lastPsiI], D0 + ds, y0 + Y_ADD[this.lastYI])) {
-      this.place.ok = true;
-      return true;
-    }
-    for (let i = 0; i < DPSI.length; i++) {
-      for (let yi = 0; yi < Y_ADD.length; yi++) {
-        // the low camera cannot go up, the high ones can
-        if (!sp.out && yi > 0) continue;
-        for (let di = 0; di < D_ADD.length; di++) {
-          if (tryAt(psi0 + DPSI[i], D0 + D_ADD[di], y0 + Y_ADD[yi])) {
+    const ds = this.lastDI < dA.length ? dA[this.lastDI] : 0;
+    const ys = this.lastYI < yA.length ? yA[this.lastYI] : 0;
+    if (commit && this.lastPsiI < sweep.length && tryAt(psi0 + sweep[this.lastPsiI], D0 + ds, y0 + ys)) found = true;
+    for (let i = 0; i < sweep.length && !found; i++) {
+      for (let yi = 0; yi < yA.length && !found; yi++) {
+        for (let di = 0; di < dA.length; di++) {
+          if (tryAt(psi0 + sweep[i], D0 + dA[di], y0 + yA[yi])) {
             if (commit) {
               this.lastPsiI = i;
               this.lastDI = di;
               this.lastYI = yi;
             }
-            this.place.ok = true;
-            return true;
+            found = true;
+            break;
           }
         }
       }
     }
-    this.place.ok = false;
-    return false;
+    FIT_MODE = mode;
+    this.place.ok = found;
+    return found;
   }
 
-  /** vertical field of view (deg) at which both bots fit inside the HUD-safe window from this camera */
-  private fitFov(P: Vector3, L: Vector3, a: BcFighter, b: BcFighter, aspect: number): number {
+  /** the camera basis for lens P aimed at L (written to FIT) */
+  private setBasis(P: Vector3, L: Vector3, aspect: number): void {
     _fw.subVectors(L, P).normalize();
     _up.set(0, 1, 0);
     _right.crossVectors(_fw, _up).normalize();
@@ -1057,9 +1316,20 @@ export class Broadcast {
     FIT[6] = _right.x; FIT[7] = _right.y; FIT[8] = _right.z;
     FIT[9] = _up.x; FIT[10] = _up.y; FIT[11] = _up.z;
     FIT[12] = aspect;
+  }
+
+  /** vertical field of view (deg) at which the fitted bodies (FIT_MODE) sit inside the HUD-safe window from this camera */
+  private fitFov(P: Vector3, L: Vector3, a: BcFighter, b: BcFighter, aspect: number): number {
+    this.setBasis(P, L, aspect);
     FIT[13] = 0.18;
-    fitBody(a);
-    fitBody(b);
+    if (FIT_MODE === 2) {
+      if (FIT_MASK & 1) fitBody(a);
+      if (FIT_MASK & 2) fitBody(b);
+      fitPoint(IMP[0], IMP[1], IMP[2]);
+    } else {
+      fitBody(a);
+      fitBody(b);
+    }
     return (2 * Math.atan(FIT[13]) * 180) / Math.PI;
   }
 }

@@ -48,9 +48,9 @@ export const TUNE = {
   reactorSeconds: 1.25,
   /** extra "wow" knockback multiplier */
   kbScale: 1.0,
-  /** hit-stop base ms and per-force ms */
+  /** hit-stop: ms at the heavy-hit threshold and the extra ms at full force (heavy hits only: 40..90 ms, see FightScene.impactFeel) */
   hitStopBase: 40,
-  hitStopForce: 70,
+  hitStopForce: 50,
   /** ring wall bounce */
   wallBounce: 0.15,
 };

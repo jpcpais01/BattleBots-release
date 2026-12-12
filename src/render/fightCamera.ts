@@ -56,7 +56,7 @@ export class FightCamera {
   readonly bc: Broadcast;
   readonly bfa: BcFighter = { x: 0, z: 0, h: 2.4, r: 0.5, hx: 0, hy: 2, hz: 0, state: 'idle', attacking: false };
   readonly bfb: BcFighter = { x: 0, z: 0, h: 2.4, r: 0.5, hx: 0, hy: 2, hz: 0, state: 'idle', attacking: false };
-  readonly bctx: BcContext = { phase: 'fight', dir: 'feel', momentum: 0, attacker: -1, aspect: 16 / 9 };
+  readonly bctx: BcContext = { phase: 'fight', dir: 'feel', momentum: 0, attacker: -1, aspect: 16 / 9, hudTop: 0.7, hudBot: -0.76 };
   private readonly bcOut: BcOut = { pos: new Vector3(), look: new Vector3(), fov: 34, cut: false };
 
   constructor(cam: PerspectiveCamera, rng: Rng) {
@@ -113,6 +113,63 @@ export class FightCamera {
   hitPunch(force: number, dirX = 0): void {
     this.punch = Math.min(1, Math.max(this.punch, 0.35 + force * 0.45));
     this.rollKick += (0.012 + 0.018 * force) * (dirX >= 0 ? 1 : -1);
+  }
+
+  /**
+   * Directional camera kick on a heavy hit or a special: the picture jolts along the blow (a pan, a small drop and a zoom punch) and
+   * rings back through an underdamped spring, so it also plays through the hit-stop freeze. `dx, dz` is the blow direction in the world,
+   * `force` 0..1.5. Pure lens rotation / zoom: the camera never moves, so it cannot be pushed behind anything, and the image only ever
+   * drops (never rises into the HUD band).
+   */
+  kick(dx: number, dz: number, force: number, dy = 0): void {
+    const l = Math.hypot(dx, dz);
+    this.cam.updateMatrixWorld();
+    this.cam.getWorldDirection(this.tmpP);
+    const fl = Math.hypot(this.tmpP.x, this.tmpP.z) || 1;
+    const fx = this.tmpP.x / fl;
+    const fz = this.tmpP.z / fl;
+    // camera right on the ground plane = forward rotated -90 degrees about Y
+    const rx = -fz;
+    const rz = fx;
+    const f = clamp(force, 0, 1.6);
+    const amp = Math.min(0.1, 0.02 + 0.055 * f);
+    const sx = l > 1e-4 ? (dx * rx + dz * rz) / l : 0;
+    const sf = l > 1e-4 ? (dx * fx + dz * fz) / l : 0;
+    this.kx += sx * amp * 0.9;
+    // the picture drops a little with the blow; a blow along the lens (towards / away) kicks the zoom harder than the pan
+    this.ky -= amp * (0.3 + 0.25 * Math.abs(sf)) - Math.max(0, dy) * amp * 0.1;
+    this.kz = Math.min(0.08, this.kz + amp * (0.45 + 0.35 * Math.abs(sf)));
+  }
+  /** kick state: image shift (NDC, x / y), zoom (fraction of the lens narrowed) and their velocities */
+  private kx = 0;
+  private ky = 0;
+  private kz = 0;
+  private kvx = 0;
+  private kvy = 0;
+  private kvz = 0;
+
+  private stepKick(dt: number): void {
+    const w = 34;
+    const z = 0.3;
+    const n = Math.max(1, Math.ceil(dt / 0.006));
+    const h = dt / n;
+    for (let i = 0; i < n; i++) {
+      this.kvx += (-w * w * this.kx - 2 * z * w * this.kvx) * h;
+      this.kvy += (-w * w * this.ky - 2 * z * w * this.kvy) * h;
+      this.kvz += (-w * w * this.kz - 2 * z * w * this.kvz) * h;
+      this.kx += this.kvx * h;
+      this.ky += this.kvy * h;
+      this.kz += this.kvz * h;
+    }
+    // the zoom never opens wider than the framing (a negative zoom would break the headroom), and the image never rises into the HUD
+    if (this.kz < 0) {
+      this.kz = 0;
+      this.kvz = Math.max(0, this.kvz);
+    }
+    if (this.ky > 0) {
+      this.ky = 0;
+      this.kvy = Math.min(0, this.kvy);
+    }
   }
 
   /** place the camera immediately at the current mode's framing (no smoothing) */
@@ -210,7 +267,7 @@ export class FightCamera {
         direct = true;
         this.pos.copy(out.pos);
         this.look.copy(out.look);
-        this.fov = out.fov - this.punch * 1.2;
+        this.fov = out.fov * (1 - Math.min(0.09, this.kz + this.punch * 0.03));
         if (this.blendT > 0) {
           const u = smoothstep(0, 1, 1 - this.blendT);
           this.blendT = Math.max(0, this.blendT - dt / 1.1);
@@ -249,6 +306,13 @@ export class FightCamera {
       if (amp > 1e-5) {
         this.cam.rotateY(noise1(t) * amp);
         this.cam.rotateX(noise1(t + 17.3) * amp * 0.8);
+      }
+      // the directional kick: image shift in NDC units turned into lens rotation for the current lens
+      this.stepKick(Math.min(dt, 0.1));
+      if (Math.abs(this.kx) + Math.abs(this.ky) > 1e-5) {
+        const th = Math.tan((this.fov * Math.PI) / 360);
+        this.cam.rotateY(Math.atan(this.kx * th * this.aspect));
+        this.cam.rotateX(-Math.atan(this.ky * th));
       }
     } else {
       this.cam.position.set(
