@@ -22,8 +22,8 @@ for (const dir of [1, -1] as const) {
     id: dir === 1 ? 'slipL' : 'slipR', kind: 'dodge', blendIn: 0.035,
     segs: [
       seg(ANT, 0.05, E.out2, { pDrop: 0.12, sRoll: 0.12 * dir, pX: -0.04 * dir, ...hands }),
-      seg(ACT, 0.13, E.sinIO, { pDrop: 0.27, sRoll: -0.6 * dir, pRoll: 0.17 * dir, pX: 0.21 * dir, sPitch: 0.3, nRoll: 0.4 * dir, sYaw: -0.46, cYaw: -0.12, nPitch: 0.12, pYaw: -0.18, ...hands }),
-      seg(ACT, 0.08, E.lin, { pDrop: 0.27, sRoll: -0.6 * dir, pRoll: 0.17 * dir, pX: 0.21 * dir, sPitch: 0.3, nRoll: 0.4 * dir, sYaw: -0.46, cYaw: -0.12, nPitch: 0.12, pYaw: -0.18, ...hands }),
+      seg(ACT, 0.13, E.sinIO, { pDrop: 0.27, sRoll: -0.72 * dir, pRoll: 0.12 * dir, pX: 0.13 * dir, sPitch: 0.3, nRoll: 0.4 * dir, sYaw: -0.46, cYaw: -0.12, nPitch: 0.12, pYaw: -0.18, ...hands }),
+      seg(ACT, 0.08, E.lin, { pDrop: 0.27, sRoll: -0.72 * dir, pRoll: 0.12 * dir, pX: 0.13 * dir, sPitch: 0.3, nRoll: 0.4 * dir, sYaw: -0.46, cYaw: -0.12, nPitch: 0.12, pYaw: -0.18, ...hands }),
       seg(REC, 0.2, E.sinIO),
     ],
     iframes: [0.03, 0.2], evades: STRAIGHT, moveMul: 0.25,
