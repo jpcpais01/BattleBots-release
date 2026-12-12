@@ -30,7 +30,7 @@ for (const [a, b] of pairs) {
         const px = wx + sc_ * ux - tc * vx, py = wy + sc_ * uy - tc * vy, pz = wz + sc_ * uz - tc * vz;
         return Math.sqrt(px * px + py * py + pz * pz);
       };
-      const st = { frames: 0, stand: 0, pops: 0, popMax: 0, spacing: 0, close: 0, pen: {}, worst: 0, worstAt: '' };
+      const st = { tags: {}, frames: 0, stand: 0, pops: 0, popMax: 0, spacing: 0, close: 0, pen: {}, worst: 0, worstAt: '' };
       const prevV = [[0, 0], [0, 0]], prevP = [null, null];
       const orig = sc.world.update.bind(sc.world);
       let fr = 0;
@@ -44,7 +44,7 @@ for (const [a, b] of pairs) {
           if (prevP[i]) {
             const vx = (p[0] - prevP[i][0]) / dt, vz = (p[1] - prevP[i][1]) / dt;
             const acc = Math.hypot(vx - prevV[i][0], vz - prevV[i][1]) / dt;
-            if (acc > 30 && f.state !== 'ko') { st.pops++; if (acc > st.popMax) st.popMax = acc; }
+            if (acc > 30 && f.state !== "ko") { st.pops++; if (acc > 60) st.pops60 = (st.pops60 || 0) + 1; if (acc > st.popMax) st.popMax = acc; }
             prevV[i] = [vx, vz];
           }
           prevP[i] = p;
@@ -67,6 +67,7 @@ for (const [a, b] of pairs) {
               if (key === 'AT' && ca === 'A' && striking) key = 'hitAT';
               const pen = (ha.r + hb.r) * VIS - segDist(ha.ax, ha.ay, ha.az, ha.bx, ha.by, ha.bz, hb.ax, hb.ay, hb.az, hb.bx, hb.by, hb.bz);
               if (pen > (frameWorst[key] ?? 0)) frameWorst[key] = pen;
+              if (pen > 0.1 && (key === 'AT' || key === 'AA')) { const tg = key + ' ' + ha.id + '/' + hb.id + ' ' + A.state + ':' + (A.moveId || '') + ' vs ' + B.state + ':' + (B.moveId || ''); st.tags[tg] = (st.tags[tg] || 0) + 1; }
               if (pen > st.worst && key !== 'hitAT') { st.worst = pen; st.worstAt = fr + ' ' + key + ' ' + ha.id + '/' + hb.id + ' ' + A.state + ':' + A.moveId + ' vs ' + B.state + ':' + B.moveId; }
             }
           }
@@ -83,10 +84,11 @@ for (const [a, b] of pairs) {
     }, [a, b, s, STEPS, VIS]);
     const pen = Object.entries(st.pen).map(([k, e]) => `${k}: >5cm ${(100 * e.f5 / st.stand).toFixed(1)}% >10cm ${(100 * e.f10 / st.stand).toFixed(1)}%`).join(' | ');
     console.log(`${a} v ${b} s${s}: stand ${st.stand}/${st.frames} spacing ${(st.spacing / st.stand).toFixed(2)}m close ${(100 * st.close / st.stand).toFixed(0)}% pops ${st.pops} (max ${st.popMax.toFixed(0)}) worst ${st.worst.toFixed(2)} @ ${st.worstAt}\n   ${pen}`);
+    if (process.env.TAGS) console.log(Object.entries(st.tags).sort((a, b) => b[1] - a[1]).slice(0, 12).map((x) => '     ' + x[1] + ' ' + x[0]).join('\n'));
     for (const [k, e] of Object.entries(st.pen)) { const t = (tot[k] ??= { f5: 0, f10: 0, n: 0 }); t.f5 += e.f5; t.f10 += e.f10; }
-    (tot._ ??= { stand: 0, pops: 0 }); tot._.stand += st.stand; tot._.pops += st.pops;
+    (tot._ ??= { stand: 0, pops: 0, p60: 0 }); tot._.stand += st.stand; tot._.pops += st.pops; tot._.p60 += st.pops60 || 0;
   }
 }
-console.log('TOTAL', Object.entries(tot).filter(([k]) => k !== '_').map(([k, e]) => `${k} >5cm ${(100 * e.f5 / tot._.stand).toFixed(1)}% >10cm ${(100 * e.f10 / tot._.stand).toFixed(1)}%`).join(' | '), '| pops/min', (tot._.pops / (tot._.stand / 3600)).toFixed(1));
+console.log('TOTAL', Object.entries(tot).filter(([k]) => k !== '_').map(([k, e]) => `${k} >5cm ${(100 * e.f5 / tot._.stand).toFixed(1)}% >10cm ${(100 * e.f10 / tot._.stand).toFixed(1)}%`).join(' | '), '| pops/min', (tot._.pops / (tot._.stand / 3600)).toFixed(1), 'pops60/min', (tot._.p60 / (tot._.stand / 3600)).toFixed(1));
 if (logs.length) console.log('LOGS', logs.slice(0, 5).join('\n'));
 await browser.close();

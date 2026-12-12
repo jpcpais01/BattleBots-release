@@ -241,6 +241,9 @@ export class Fighter {
     this.lastPosX = x;
     this.lastPosZ = z;
     this.velX = this.velZ = 0;
+    this.tgtX = this.postX = x;
+    this.tgtZ = this.postZ = z;
+    this.svx = this.svz = 0;
     this.cmd = null;
     this.refreshSources(true);
     this.updateHurt();
@@ -553,24 +556,55 @@ export class Fighter {
     let wz = -this.vlx * s + this.vlz * c;
     wx += this.kbx;
     wz += this.kbz;
-    this.x += wx * dt + rootDx * c + rootDz * s;
-    this.z += wz * dt - rootDx * s + rootDz * c;
+    // every displacement source (footwork, a move's root motion, knockback) drives a target; the body follows it through a critically damped
+    // spring, so its velocity never jumps: a lunge accelerates, a stop decelerates, a heavy bot carries its momentum (collision pushes in
+    // World move body and target together, see `stepSpring`)
+    this.tgtX += this.x - this.postX;
+    this.tgtZ += this.z - this.postZ;
+    this.tgtX += wx * dt + rootDx * c + rootDz * s;
+    this.tgtZ += wz * dt - rootDx * s + rootDz * c;
     // a lunge stops at the opponent's body instead of running through it (the torso push in World handles the lean on top of this)
     if (rootDz > 0.0004 && this.state === 'move' && opp.lyingAmt() < 0.3) {
-      const ox = opp.x - this.x;
-      const oz = opp.z - this.z;
+      const ox = opp.x - this.tgtX;
+      const oz = opp.z - this.tgtZ;
       const od = hyp2(ox, oz) || 1e-4;
       const min = this.radius + opp.radius + 0.03;
       if (od < min) {
-        this.x -= (ox / od) * (min - od);
-        this.z -= (oz / od) * (min - od);
+        this.tgtX -= (ox / od) * (min - od);
+        this.tgtZ -= (oz / od) * (min - od);
       }
     }
+    this.stepSpring(dt);
     const kbk = Math.exp(-dt * (3.2 + 2.2 * this.massN));
     this.kbx *= kbk;
     this.kbz *= kbk;
     if (Math.abs(this.kbx) < 0.01) this.kbx = 0;
     if (Math.abs(this.kbz) < 0.01) this.kbz = 0;
+  }
+
+  /** body position target (see step) and the spring that follows it */
+  private tgtX = 0;
+  private tgtZ = 0;
+  private svx = 0;
+  private svz = 0;
+  /** position at the end of the last step: anything that moved the body since (collisions, clinch, ring) moves the target too */
+  private postX = 0;
+  private postZ = 0;
+
+  private stepSpring(dt: number): void {
+    // stiffer for light bots; a knocked-back or falling body follows the hit almost rigidly (the impulse itself is the event)
+    const w = (this.state === 'move' || this.state === 'idle' ? 30 - 8 * this.massN : 42);
+    const e = Math.exp(-w * dt);
+    let y = this.x - this.tgtX;
+    let j = this.svx + w * y;
+    this.x = this.tgtX + (y + j * dt) * e;
+    this.svx = (this.svx - w * j * dt) * e;
+    y = this.z - this.tgtZ;
+    j = this.svz + w * y;
+    this.z = this.tgtZ + (y + j * dt) * e;
+    this.svz = (this.svz - w * j * dt) * e;
+    this.postX = this.x;
+    this.postZ = this.z;
   }
 
   private toIdle(): void {
@@ -903,6 +937,8 @@ export class Fighter {
   /** world-space push that takes arm `i` (hand + forearm) out of the opponent's capsules; false when there is no overlap */
   private contactNeed(i: number, armShare: number, out: Vector3): boolean {
     const opp = this.opp;
+    const cm = this.runner.cm;
+    const clinch = this.state === 'clinch' || (this.state === 'move' && !!cm && !!(cm.def.hit?.grab || cm.def.hit?.push));
     let px = 0, py = 0, pz = 0;
     for (let c = 0; c < 2; c++) {
       const hi = this.armHurt![i][c];
@@ -912,6 +948,9 @@ export class Fighter {
       for (let j = 0; j < opp.hurt.length; j++) {
         const o = opp.hurt[j];
         if (!o.alive) continue;
+        const oArm = o.part === 'armL' || o.part === 'armR' || o.part === 'fistL' || o.part === 'fistR';
+        // locked in a clinch the arms tangle by design; the hands still rest on the partner's plating, never inside it
+        if (clinch && oArm) continue;
         const reach = (h.r + o.r) * VIS_R;
         const dsq = segSegDistSq(h.ax, h.ay, h.az, h.bx, h.by, h.bz, o.ax, o.ay, o.az, o.bx, o.by, o.bz, _cseg);
         if (dsq >= reach * reach) continue;
@@ -921,7 +960,6 @@ export class Fighter {
         let ny = h.ay + (h.by - h.ay) * s - (o.ay + (o.by - o.ay) * t);
         let nz = h.az + (h.bz - h.az) * s - (o.az + (o.bz - o.az) * t);
         if (d > 1e-4) { nx /= d; ny /= d; nz /= d; } else { nx = this.x - opp.x; ny = 0; nz = this.z - opp.z; const l = hyp2(nx, nz) || 1; nx /= l; nz /= l; }
-        const oArm = o.part === 'armL' || o.part === 'armR' || o.part === 'fistL' || o.part === 'fistR';
         // the hand moves its own capsule fully; the forearm only near the wrist; arm-on-arm is shared with the other bot
         const w = (c === 1 ? 1 : 0.25 + 0.75 * s) * (oArm ? armShare : 1);
         const pen = (reach - d) * w;
@@ -941,8 +979,7 @@ export class Fighter {
   contactPass(armShare = 0.5): void {
     this.contactPush = 0;
     const opp = this.opp;
-    const cm = this.runner.cm;
-    if (this.state === 'clinch' || this.state === 'ko' || this.lyingAmt() > 0.05 || opp.lyingAmt() > 0.3 || (this.state === 'move' && cm && (cm.def.hit?.grab || cm.def.hit?.push))) {
+    if (this.state === 'ko' || this.lyingAmt() > 0.05 || opp.lyingAmt() > 0.3) {
       this.cOff[0].set(0, 0, 0);
       this.cOff[1].set(0, 0, 0);
       return;
