@@ -71,12 +71,12 @@ vec3 floorReflection(vec3 V, vec3 P, float rough){
   float hy = R.y * hit;
   float soft = 0.035 + rough * 0.22;
   float ang = atan(P.z + R.z * hit, P.x + R.x * hit) * 0.15915494;
-  float ph = fract(ang * 12.0 - uTime * 0.55);
+  float ph = 0.5 + 0.5 * cos(6.2831853 * (ang * 12.0 - uTime * 0.55));
   vec3 railC = mix(uRA, uRB, smoothstep(0.55, 1.0, ph)) * (0.25 + 0.75 * pow(1.0 - ph, 3.0));
   vec3 c = vec3(0.0);
-  c += railC * 5.0 * exp(-(((hy - 1.093) / soft)*((hy - 1.093) / soft)));
+  c += railC * 1.6 * exp(-(((hy - 1.093) / soft)*((hy - 1.093) / soft)));
   c += mix(uRA, uRB, 0.5) * 1.6 * exp(-(((hy - 0.54) / soft)*((hy - 0.54) / soft)));
-  c += mix(uRA, vec3(1.0), 0.55) * 0.75 * smoothstep(0.52 - soft, 0.52 + soft, hy) * smoothstep(0.9 + soft, 0.9 - soft, hy);
+  c += mix(uRA, vec3(1.0), 0.55) * 0.3 * smoothstep(0.52 - soft, 0.52 + soft, hy) * smoothstep(0.9 + soft, 0.9 - soft, hy);
   c += uRWall * 0.08 * smoothstep(0.16, 0.2, hy) * smoothstep(0.52, 0.45, hy);
   c += mix(uRA, uRB, 0.5) * 0.22 * smoothstep(1.1, 1.2, hy) * smoothstep(2.4, 2.1, hy);
   c += uRScr * 0.05 * smoothstep(2.3, 3.0, hy);
@@ -88,9 +88,9 @@ vec3 floorReflection(vec3 V, vec3 P, float rough){
 
 /** luminous intensity (cd) of the key spot (about 12.6 m above the ring) and of the rim spots */
 const KEY_CD = 650;
-const RIM_CD = 360;
+const RIM_CD = 250;
 /** themes colour the rim only a little: the bots must keep reading as themselves under neon / ice grading */
-const softRim = (c: number): number => new Color(c).lerp(new Color(0xffffff), 0.15).getHex();
+const softRim = (c: number): number => new Color(c).lerp(new Color(0xffffff), 0.5).getHex();
 
 /** Distance of each fighter from the ring centre at the start of a bout. */
 const START_X = 1.55;
@@ -155,7 +155,7 @@ export class ArenaScene implements GameScene {
     this.envTex = buildEnvironment(ctx.gl.renderer, arenaEnvConfig(softRim(theme.rimA), softRim(theme.rimB)), quality.envSize);
     this.scene.environment = this.envTex;
     // bots get the full environment (clean reflections of the overhead rig); the venue architecture only a trace of it (set below)
-    this.scene.environmentIntensity = low ? 0.9 : theme.id === 'neon' || theme.id === 'canal' ? 0.95 : 0.75;
+    this.scene.environmentIntensity = low ? 0.9 : theme.id === 'neon' || theme.id === 'canal' ? 0.6 : 0.65;
     // the TV key rig: one hard shadow-casting spot over the ring + two coloured rim spots behind the fighters.
     // The cones are fit to the ring and die out (distance + penumbra) before the stands: the venue stays dark.
     const centre = new Vector3(0, 0.5, 0);
@@ -165,7 +165,7 @@ export class ArenaScene implements GameScene {
       createRimSpot(softRim(theme.rimA), RIM_CD, new Vector3(6.0, 6.4, -6.0), new Vector3(-0.5, 1.3, 0.5), 0.36, 13),
       createRimSpot(softRim(theme.rimB), RIM_CD * 0.8, new Vector3(-6.4, 5.6, -4.6), new Vector3(0.5, 1.3, 0.3), 0.34, 13),
     );
-    setBotRim(washOf(theme), 0.55);
+    setBotRim(new Color(washOf(theme)).lerp(new Color(0xffffff), 0.6).getHex(), 0.18);
 
     // ---- architecture --------------------------------------------------------------------------
     const geo = buildArenaGeometry(theme);

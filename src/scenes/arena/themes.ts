@@ -75,7 +75,7 @@ export const THEMES: Record<string, ArenaTheme> = {
     floorA: 0x101118, floorB: 0x1b1d2a, backTop: 0x03030a, backHorizon: 0x12061f, fog: 0x0a0516, fogDensity: 0.013,
     key: 0xe9e6ff, keyIntensity: 1.0, rimA: 0xff2d9a, rimB: 0x20e6ff, spot: 0xe0dcff,
     screenA: 0xff2d9a, screenB: 0x20e6ff, logo: 'ring', crowdTint: 0x1b1030, rust: 0.0,
-    grade: grade({ shadowTint: [0.99, 0.92, 1.14], highTint: [1.03, 0.98, 1.02], saturation: 1.1, bloom: 1.3, vignette: 1.3 }),
+    grade: grade({ shadowTint: [0.97, 0.98, 1.05], highTint: [1.01, 1.0, 0.99], saturation: 1.06, bloom: 1.3, vignette: 1.3 }),
   },
   /** Dubai: warm gold light through dusty air, sand-stone floor, bronze steel, a thick sand haze that lifts the blacks to warm brown */
   sandstorm: {
@@ -86,7 +86,7 @@ export const THEMES: Record<string, ArenaTheme> = {
     key: 0xffe2b0, keyIntensity: 1.06, rimA: 0xffa23a, rimB: 0x4fb4c9, spot: 0xffe2b4,
     screenA: 0xffc24a, screenB: 0xfff1d6, logo: 'star', crowdTint: 0x241a10, rust: 0.0,
     pad: { tint: 0xb48a52, mix: 0.55, rough: 0.32, metal: 0.0 }, glass: { haze: 0.6, tint: 0xffd9a0 },
-    grade: grade({ shadowTint: [1.04, 1.0, 0.92], highTint: [1.1, 1.0, 0.86], saturation: 1.12, contrast: 1.22, bloom: 1.14, vignette: 1.15, lift: 0.15 }),
+    grade: grade({ shadowTint: [1.04, 1.0, 0.92], highTint: [1.05, 1.0, 0.94], saturation: 1.12, contrast: 1.22, bloom: 1.14, vignette: 1.15, lift: 0.15 }),
   },
   /** Reykjavik: cold steel-blue light, frosty haze, deep blue shadows */
   ice: {
@@ -128,7 +128,7 @@ export const THEMES: Record<string, ArenaTheme> = {
     key: 0xe8ecff, keyIntensity: 0.9, rimA: 0xb77bff, rimB: 0x7ad8ff, spot: 0xe0e4ff,
     screenA: 0xb77bff, screenB: 0x7ad8ff, logo: 'ring', crowdTint: 0x14102a, rust: 0.0,
     pad: { tint: 0x2a2c40, mix: 0.6, rough: -0.1, metal: 0.4 }, glass: { haze: 0.35, tint: 0x9ec4ff },
-    grade: grade({ shadowTint: [0.96, 0.93, 1.16], highTint: [1.0, 0.98, 1.04], saturation: 1.18, contrast: 1.2, bloom: 1.32, vignette: 1.36 }),
+    grade: grade({ shadowTint: [0.97, 0.97, 1.06], highTint: [1.0, 0.98, 1.04], saturation: 1.08, contrast: 1.2, bloom: 1.32, vignette: 1.36 }),
   },
 };
 
