@@ -894,6 +894,20 @@ export class Fighter {
         const ph = this.idx * 2.1;
         fwd += 0.28 * w * Math.sin(this.t * 3.7 + ph) + 0.12 * w * Math.sin(this.t * 1.3 + ph * 1.7);
         side += 0.22 * w * Math.sin(this.t * 2.1 + ph * 0.6);
+        // shuffle: every 0.45-0.8 s a quick step-and-drag (in, out or to the side) that actually moves the feet, as a boxer resets range
+        this.shufT -= 1 / 60;
+        if (this.shufT <= 0) {
+          this.shufT = 0.45 + 0.35 * this.rng.next();
+          const r = this.rng.next();
+          this.shufF = r < 0.35 ? 0.85 : r < 0.6 ? -0.8 : 0;
+          this.shufS = r >= 0.6 ? (this.rng.chance(0.5) ? 0.85 : -0.85) : 0.25 * this.rng.sign();
+          this.shufOn = 0.17;
+        }
+        if (this.shufOn > 0) {
+          this.shufOn -= 1 / 60;
+          fwd += this.shufF * w;
+          side += this.shufS * w;
+        }
       }
     }
     if (this.state === 'move' && r.cm) speedMul = r.cm.def.moveMul ?? (r.cm.def.kind === 'strike' || r.cm.def.kind === 'special' ? 0.12 : r.cm.def.kind === 'taunt' || r.cm.def.kind === 'victory' ? 0 : 0.1);
@@ -1035,6 +1049,10 @@ export class Fighter {
 
   private downLifeT = 0.4;
   private triedRise = false;
+  private shufT = 0.5;
+  private shufOn = 0;
+  private shufF = 0;
+  private shufS = 0;
   private paceSet = false;
   private paceX = 0;
   private paceZ = 0;
