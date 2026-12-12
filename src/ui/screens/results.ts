@@ -244,7 +244,7 @@ export class ResultsScreen extends BaseScreen {
     const p = this.g.particles;
     const H = this.g.bot.height;
     for (let i = 0; i < 3; i++) {
-      p.confetti(-0.3 + i * 0.3, H * 0.9, 0, 40, 0.8, 4.5);
+      p.confetti(-0.3 + i * 0.3, H * 0.9, 0, 20, 0.8, 4.5);
     }
     p.sparks(0, H + 0.1, 0, 0, 1, 0, 30, 3.5, 1.4, 1.1, 0.4);
   }
@@ -255,7 +255,7 @@ export class ResultsScreen extends BaseScreen {
     if (this.confettiT > 1.1 && this.confettiT < 4.5) {
       this.confettiT = 1.1 + (this.confettiT - 1.1) % 1.1 + 1.1;
       const H = this.g.bot.height;
-      this.g.particles.confetti((Math.random() - 0.5) * 1.6, H * 1.1, (Math.random() - 0.5) * 0.8, 18, 0.9, 3.2);
+      this.g.particles.confetti((Math.random() - 0.5) * 1.6, H * 1.1, (Math.random() - 0.5) * 0.8, 9, 0.9, 3.2);
     }
   }
 

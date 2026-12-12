@@ -5,7 +5,7 @@
  * Palette: graphite surfaces + ONE strong accent (`--brand`, signal amber). Maker / cup colours (`--ac`) are small identity marks only.
  * Shape language (sports broadcast): chamfered panels (--clip-cut), slanted buttons / chips / bars (--clip-slant), a short accent tab on every
  * panel's top edge, faint diagonal hatching on surfaces, one slow sheen on the primary call to action. clip-path is static: no filters, no blur.
- * Type: Barlow Condensed italic (display), Barlow (UI text), Oxanium (tabular numerals).
+ * Type: Barlow Condensed 800 italic only for display (.disp, sizes >= --t-xl; upright below that), Barlow (UI text), Oxanium (tabular numerals).
  * Motion: transform + opacity only; no backdrop-filter, no large blurred shadows (phones).
  */
 export const BASE_CSS = /* css */ `
@@ -77,7 +77,7 @@ export const BASE_CSS = /* css */ `
 .panel.flat{background:var(--hatch),linear-gradient(165deg,rgba(255,255,255,.06),rgba(255,255,255,.025));box-shadow:inset 0 0 0 1px var(--line)}
 .panel.flat::before{background:linear-gradient(90deg,rgba(255,255,255,.4),transparent)}
 html.fx .panel.glass{background:var(--hatch),linear-gradient(165deg,rgba(30,38,54,.78),rgba(12,15,23,.8))}
-.sec-h{display:flex;align-items:center;gap:calc(var(--u)*2);font:700 var(--t-xs)/1 var(--f-ui);letter-spacing:.16em;text-transform:uppercase;color:var(--tx3);margin:0 0 calc(var(--u)*2.2)}
+.sec-h{display:flex;align-items:center;gap:calc(var(--u)*2);font:700 var(--t-xs)/1 var(--f-ui);letter-spacing:.12em;text-transform:uppercase;color:var(--tx3);margin:0 0 calc(var(--u)*2.2)}
 .sec-h::before{content:"";width:calc(var(--u)*1.1);height:1.05em;background:var(--ac);transform:skewX(-18deg);flex:0 0 auto}
 .sec-h b{color:var(--tx);font-weight:700}
 .sec-h .sp{flex:1}
@@ -85,7 +85,7 @@ html.fx .panel.glass{background:var(--hatch),linear-gradient(165deg,rgba(30,38,5
 
 /* ---------- buttons: slanted ends, bevelled fill, one sheen on the primary ---------- */
 .btn{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:calc(var(--u)*2);min-height:var(--tap);min-width:var(--tap);padding:0 calc(var(--u)*6);
-  font:800 var(--t-l)/1 var(--f-disp);font-style:italic;letter-spacing:.06em;text-transform:uppercase;color:var(--tx);white-space:nowrap;
+  font:700 var(--t-l)/1 var(--f-disp);letter-spacing:.06em;text-transform:uppercase;color:var(--tx);white-space:nowrap;
   background:linear-gradient(180deg,rgba(255,255,255,.14),rgba(255,255,255,.05) 55%,rgba(255,255,255,.08));border:0;border-radius:0;clip-path:var(--clip-slant);box-shadow:inset 0 1px 0 rgba(255,255,255,.2),inset 0 -2px 0 rgba(0,0,0,.25);
   cursor:pointer;transition:transform .12s var(--ease),filter .12s,background .18s;-webkit-appearance:none;appearance:none;outline:none;overflow:hidden}
 .btn .ic{font-size:1.1em}
@@ -97,7 +97,7 @@ html.fx .panel.glass{background:var(--hatch),linear-gradient(165deg,rgba(30,38,5
 .btn.primary{color:var(--ink);background:linear-gradient(180deg,#ffd46a 0,#ffb82a 48%,#f59a14 52%,#ff8f10 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.65),inset 0 -2px 0 rgba(120,50,0,.35)}
 .btn.primary::after{content:"";position:absolute;top:0;bottom:0;left:0;width:34%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.55),transparent);transform:translateX(-140%) skewX(-20deg);animation:sheen 4.2s ease-in-out 1.2s infinite;pointer-events:none}
 @keyframes sheen{0%,62%{transform:translateX(-140%) skewX(-20deg)}100%{transform:translateX(420%) skewX(-20deg)}}
-.btn.lg{min-height:max(48px,calc(var(--u)*13));font-size:var(--t-xl);padding:0 calc(var(--u)*8);--k:calc(var(--u)*3.4)}
+.btn.lg{font-weight:800;font-style:italic;min-height:max(48px,calc(var(--u)*13));font-size:var(--t-xl);padding:0 calc(var(--u)*8);--k:calc(var(--u)*3.4)}
 .btn.quiet{background:linear-gradient(180deg,rgba(255,176,32,.2),rgba(255,176,32,.08));box-shadow:inset 0 1px 0 rgba(255,211,106,.5),inset 0 0 0 1px rgba(255,176,32,.35);color:var(--brand-hi)}
 .btn.quiet:hover{filter:brightness(1.15)}
 .btn.ghost{background:linear-gradient(180deg,rgba(255,255,255,.1),rgba(255,255,255,.03));box-shadow:inset 0 1px 0 rgba(255,255,255,.18),inset 0 0 0 1px rgba(255,255,255,.2);color:var(--tx)}
