@@ -1,204 +1,211 @@
 /**
- * ZEPHYR Motion: slim, aerodynamic, swept fins, thin limbs, carbon fiber, cyan light strips.
- * Silhouette: narrow V torso, tall long limbs, backswept head fins and shoulder fins, blade feet.
+ * ZEPHYR Motion: slim, aerodynamic, swept fins, thin limbs, carbon fibre.
+ * Silhouette: tall and narrow, lofted gloss-white shells over carbon, swept blade fins, wasp waist, long springy legs.
+ * Identity: white clearcoat + carbon weave + cyan light lines; wrist thrusters (Jet Fist) and rear knee boosters.
  */
 import type { BuiltPart, HandStyle } from './common';
-import { buildHand, turned } from './common';
-import { Geo, Mat, Var, type V2 } from '../kit';
+import { buildHand } from './common';
+import { Geo, Mat, Var, type Section } from '../kit';
+import { Decal, bellows, cable, coil, label, lod, louvre, nozzle, plate, ram, servo, shellFront, shellSide, visor, ledRow, boltRing, screws } from '../detail';
 import type { PartDef } from '../../data/types';
 
 const P = Mat.PRIMARY, S = Mat.SECONDARY, M = Mat.METAL, D = Mat.DARK, E = Mat.EMISSIVE, GL = Mat.GLASS;
-const HP = Math.PI / 2;
+const CF = Var.B; // carbon weave
 
-/** swept fin outline (x = sweep distance backwards, y = height) */
-const fin = (len: number, h: number, tip = 0.4): V2[] => [[0, 0], [len * 0.55, h * 0.1], [len, h * tip], [len * 0.7, h], [len * 0.1, h * 0.7]];
+/** round limb fairing along Y from y0 (bottom) to y1 (top): radii (rx, rz) per station */
+function fairing(g: Geo, st: Array<[number, number, number]>, m: number, o: { v?: number; p?: [number, number, number]; cx?: number; k?: number } = {}): void {
+  const secs: Section[] = st.map(([y, rx, rz]) => ({ y, w: rx * 2, d: rz * 2, r: Math.min(rx, rz) * 0.9, cx: o.cx ?? 0 }));
+  g.loft(secs, { m, v: o.v, p: o.p, k: o.k ?? (lod() >= 1 ? 3 : 2) });
+}
 
 export function head(part: PartDef<'head'>): BuiltPart {
   const { height: h, width: w, depth: d, neck } = part.dims;
   const g = new Geo();
-  g.cyl(0.034, 0.04, neck + 0.08, 8, 0, { p: [0, -neck / 2 + 0.01, 0], m: S, v: Var.B });
-  g.cyl(0.05, 0.05, 0.02, 10, 0, { p: [0, -neck * 0.25, 0], m: E });
-  // aero helmet shell
-  g.loft([
-    { y: 0.01, w: w * 0.5, d: d * 0.55, r: 0.025 },
-    { y: h * 0.22, w: w * 0.88, d: d * 0.92, r: 0.045 },
-    { y: h * 0.58, w: w, d: d, r: 0.06 },
-    { y: h * 0.86, w: w * 0.76, d: d * 0.84, r: 0.055 },
-    { y: h * 0.99, w: w * 0.36, d: d * 0.5, r: 0.03, e: 0.4 },
-  ], { m: P, k: 3 });
-  // carbon crown stripe
-  g.loft([
-    { y: h * 0.72, w: w * 0.16, d: d * 0.86, r: 0.02, cz: -d * 0.04 },
-    { y: h * 0.93, w: w * 0.14, d: d * 0.7, r: 0.02, cz: -d * 0.04 },
-    { y: h * 1.0, w: w * 0.1, d: d * 0.4, r: 0.02, cz: -d * 0.06, e: 0.5 },
-  ], { m: S, v: Var.B, k: 2 });
-  // visor
-  g.plate([[-w * 0.43, -h * 0.07], [w * 0.43, -h * 0.07], [w * 0.38, h * 0.08], [0, h * 0.12], [-w * 0.38, h * 0.08]], 0.03, 0.008, { p: [0, h * 0.54, d * 0.435], r: [-0.12, 0, 0], m: GL });
-  g.box([w * 0.72, 0.011, 0.014], { p: [0, h * 0.4, d * 0.5], m: E }, 0.1);
+  g.cyl(0.05, 0.06, neck + 0.12, 10, 0, { p: [0, -neck * 0.5 - 0.02, 0], m: D });
+  bellows(g, [0, -neck * 0.5, 0], 0.062, neck + 0.04, 3, { m: S });
+  // lofted gloss skull
+  fairing(g, [[h * 0.02, w * 0.3, d * 0.3], [h * 0.3, w * 0.46, d * 0.46], [h * 0.62, w * 0.5, d * 0.48], [h * 0.9, w * 0.4, d * 0.36], [h * 1.0, w * 0.22, d * 0.2]], P, { cx: 0 });
+  // carbon face mask + wrap visor
+  shellSide(g, [[d * 0.1, h * 0.14], [d * 0.5, h * 0.18], [d * 0.58, h * 0.46], [d * 0.46, h * 0.64], [d * 0.1, h * 0.7]], w * 0.66, { m: S, v: CF, bevel: 0.01 });
+  visor(g, [0, h * 0.5, d * 0.5], w * 0.76, h * 0.14, { depth: 0.04, r: [0.14, 0, 0] });
   g.both((gg, s) => {
-    // backswept head fins
-    gg.plate(fin(0.2, 0.1, 0.35), 0.012, 0.004, { p: [s * (w * 0.5), h * 0.52, -d * 0.12], r: [0, HP, 0], m: P });
-    gg.box([0.006, 0.014, 0.17], { p: [s * (w * 0.51 + 0.002), h * 0.58, -d * 0.2], m: E }, 0.1);
-    // cheek vent
-    gg.cyl(0.026, 0.026, 0.02, 8, 0, { p: [s * (w * 0.49), h * 0.3, d * 0.1], r: [0, 0, HP], m: S, v: Var.B });
+    visor(gg, [s * w * 0.4, h * 0.5, d * 0.36], d * 0.4, h * 0.12, { depth: 0.03, r: [0, s * (Math.PI / 2 - 0.5), 0] });
+    // swept crest blade (side) and back fin
+    shellSide(gg, [[-d * 0.2, h * 0.9], [-d * 1.1, h * 1.18], [-d * 0.5, h * 0.74]], 0.012, { p: [s * w * 0.18, 0, 0], m: P, bevel: 0.004 });
+    shellSide(gg, [[-d * 0.3, h * 0.84], [-d * 0.95, h * 1.0], [-d * 0.5, h * 0.72]], 0.008, { p: [s * w * 0.24, 0, 0], m: S, v: CF, bevel: 0.003 });
+    // cheek intakes + ear caps
+    servo(gg, [s * (w * 0.5 + 0.015), h * 0.34, -d * 0.08], 0.05, 0.05, { axis: 'x', m: S, cap: E, ribs: 2 });
+    gg.box([0.012, h * 0.2, d * 0.22], { p: [s * (w * 0.44), h * 0.22, d * 0.2], r: [0, 0, s * 0.2], m: E }, 0.1);
   });
-  // antenna blades
-  g.plate([[0, 0], [0.012, 0.01], [0.03, 0.17], [0, 0.02]], 0.006, 0.002, { p: [w * 0.2, h * 0.96, -d * 0.22], r: [-0.5, 0, 0], m: S });
-  g.plate([[0, 0], [-0.012, 0.01], [-0.03, 0.17], [0, 0.02]], 0.006, 0.002, { p: [-w * 0.2, h * 0.96, -d * 0.22], r: [-0.5, 0, 0], m: S });
-  return { segments: { head: g.toGeometry() }, sockets: { visor: [0, h * 0.54, d * 0.48], top: [0, h, 0] } };
+  shellSide(g, [[-d * 0.1, h * 0.96], [-d * 0.62, h * 1.04], [-d * 0.5, h * 0.96], [-d * 0.1, h * 0.86]], 0.026, { m: S, v: CF, bevel: 0.006 });
+  g.cyl(0.006, 0.01, 0.22, 5, 0, { p: [w * 0.26, h + 0.1, -d * 0.3], r: [-0.5, 0, -0.1], m: M });
+  g.cyl(0.006, 0.01, 0.2, 5, 0, { p: [-w * 0.26, h + 0.09, -d * 0.3], r: [-0.5, 0, 0.1], m: M });
+  label(g, Decal.WING, [0, h * 0.86, d * 0.4], w * 0.3, w * 0.15, [0, 0.5, 1], 0, P);
+  label(g, Decal.ZEPHYR, [w * 0.5 - 0.02, h * 0.74, d * 0.04], d * 0.4, d * 0.2, [1, 0, 0.05], 0, P, { curve: 0 });
+  return { segments: { head: g.toGeometry() }, sockets: { visor: [0, h * 0.5, d * 0.5], top: [0, h, 0] } };
 }
 
 export function chest(part: PartDef<'chest'>): BuiltPart {
   const { width: w, height: h, depth: d, shoulderX, shoulderY, neckY } = part.dims;
   const g = new Geo();
-  // V-shaped torso shell
-  g.loft([
-    { y: 0.0, w: w * 0.5, d: d * 0.6, r: 0.05 },
-    { y: h * 0.06, w: w * 0.56, d: d * 0.66, r: 0.06, e: 0.2 },
-    { y: h * 0.38, w: w * 0.8, d: d * 0.88, r: 0.1 },
-    { y: h * 0.7, w: w * 0.98, d: d * 1.0, r: 0.11 },
-    { y: h * 0.9, w: w * 0.86, d: d * 0.86, r: 0.09 },
-    { y: h * 0.98, w: w * 0.5, d: d * 0.6, r: 0.06, e: 0.3 },
-  ], { m: P, k: 3 });
-  // carbon back plate and sternum plate
-  g.loft([
-    { y: h * 0.12, w: w * 0.36, d: 0.05, r: 0.02, cz: -d * 0.46 },
-    { y: h * 0.7, w: w * 0.6, d: 0.05, r: 0.02, cz: -d * 0.5 },
-  ], { m: S, v: Var.B, k: 2 });
-  g.plate([[-w * 0.2, -h * 0.2], [w * 0.2, -h * 0.2], [w * 0.28, h * 0.12], [0, h * 0.2], [-w * 0.28, h * 0.12]], 0.035, 0.01, { p: [0, h * 0.58, d * 0.46], r: [-0.12, 0, 0], m: S, v: Var.B });
-  // cyan accent strips
+  // inner frame + waist
+  plate(g, [w * 0.4, h * 0.2, d * 0.5], 0.02, { p: [0, h * 0.1, 0], m: D });
+  g.cyl(0.11, 0.13, 0.04, 14, 0.006, { p: [0, 0.015, 0], m: M, v: Var.A });
+  // lofted V-torso, gloss white
+  fairing(g, [[h * 0.06, w * 0.2, d * 0.3], [h * 0.3, w * 0.3, d * 0.4], [h * 0.62, w * 0.4, d * 0.44], [h * 0.9, w * 0.46, d * 0.4], [h * 1.0, w * 0.3, d * 0.3]], P);
+  // carbon chest plate with cyan underline, keel ridge
+  shellFront(g, [[-w * 0.22, h * 0.52], [w * 0.22, h * 0.52], [w * 0.27, h * 0.86], [-w * 0.27, h * 0.86]], 0.04, { p: [0, 0, d * 0.45], m: S, v: CF, bevel: 0.01 });
+  g.box([w * 0.46, 0.012, 0.012], { p: [0, h * 0.5, d * 0.49], m: E }, 0.1);
+  g.box([0.02, h * 0.36, 0.03], { p: [0, h * 0.7, d * 0.485], m: P }, 0.4);
+  shellFront(g, [[-w * 0.17, h * 0.18], [w * 0.17, h * 0.18], [w * 0.22, h * 0.44], [-w * 0.22, h * 0.44]], 0.035, { p: [0, 0, d * 0.43], m: P, bevel: 0.008 });
+  ledRow(g, [-w * 0.12, h * 0.3, d * 0.47], [w * 0.12, h * 0.3, d * 0.47], 5, 0.012);
+  // reactor
+  g.cyl(0.04, 0.04, 0.012, 14, 0, { p: [0, h * 0.62, d * 0.5], r: [Math.PI / 2, 0, 0], m: E, v: 1 });
+  g.torus(0.045, 0.006, { p: [0, h * 0.62, d * 0.5], radial: 16, tube: 5, m: M });
+  label(g, Decal.ZEPHYR, [-w * 0.1, h * 0.8, d * 0.5], w * 0.26, w * 0.13, [0, 0.1, 1], 1, S);
+  label(g, Decal.WING, [w * 0.14, h * 0.8, d * 0.5], w * 0.16, w * 0.08, [0, 0.1, 1], 1, S);
   g.both((gg, s) => {
-    gg.box([0.012, h * 0.46, 0.014], { p: [s * w * 0.19, h * 0.54, d * 0.495], r: [-0.12, 0, s * -0.18], m: E }, 0.1);
-    // shoulder mount sphere + swept shoulder fin
-    gg.sphere(0.085, { p: [s * (shoulderX - 0.03), shoulderY, 0], m: D, radial: 10, rings: 5 });
-    gg.plate(fin(0.26, 0.09, 0.3), 0.012, 0.004, { p: [s * (shoulderX + 0.0), shoulderY + 0.09, d * 0.14], r: [HP, -HP * s, 0], m: P });
-    // rear fins
-    gg.plate(fin(0.34, 0.2, 0.25), 0.012, 0.004, { p: [s * w * 0.18, h * 0.88, -d * 0.4], r: [0, HP, 0], m: P });
-    gg.box([0.012, 0.012, 0.3], { p: [s * w * 0.19, h * 0.9, -d * 0.55], m: E }, 0.1);
+    // swept shoulder fins (blade plates) and shoulder cap
+    shellFront(gg, [[w * 0.3, h * 0.92], [shoulderX + 0.12, h * 0.9], [shoulderX + 0.2, h * 0.7], [shoulderX + 0.04, h * 0.84], [w * 0.28, h * 0.78]], 0.018, { p: [0, 0, -d * 0.04], m: P, bevel: 0.006 });
+    shellSide(gg, [[-d * 0.2, shoulderY + 0.12], [-d * 0.9, shoulderY + 0.2], [-d * 0.4, shoulderY - 0.04]], 0.012, { p: [s * (shoulderX + 0.02), 0, 0], m: P, bevel: 0.004 });
+    // shoulder hub
+    gg.cyl(0.08, 0.08, 0.04, 14, 0.004, { p: [s * (shoulderX - 0.02), shoulderY, 0], r: [0, 0, Math.PI / 2], m: S, v: CF });
+    gg.torus(0.075, 0.008, { p: [s * (shoulderX + 0.015), shoulderY, 0], r: [0, Math.PI / 2, 0], radial: 18, tube: 5, m: E });
+    plate(gg, [shoulderX - w * 0.3, 0.12, d * 0.34], 0.025, { p: [s * (w * 0.3 + (shoulderX - w * 0.3) * 0.5), shoulderY - 0.03, 0], m: S, v: CF });
+    // side intake
+    louvre(gg, [s * (w * 0.42), h * 0.42, d * 0.1], d * 0.34, h * 0.2, 4, { r: [0, s * Math.PI / 2, 0] });
   });
-  g.cyl(0.07, 0.085, 0.07, 10, 0, { p: [0, neckY - 0.02, 0], m: D });
-  g.cyl(0.06, 0.06, 0.02, 10, 0, { p: [0, neckY + 0.015, 0], m: E });
-  g.cyl(0.11, 0.13, 0.05, 12, 0, { p: [0, 0.01, 0], m: M });
-  return { segments: { chest: g.toGeometry() }, sockets: { reactor: [0, h * 0.58, d * 0.5], neck: [0, neckY, 0] } };
+  // back pack: carbon shell with twin thrusters
+  shellSide(g, [[-d * 0.3, h * 0.3], [-d * 0.52, h * 0.34], [-d * 0.6, h * 0.8], [-d * 0.3, h * 0.92]], w * 0.5, { m: S, v: CF, bevel: 0.012 });
+  g.both((gg, s) => {
+    nozzle(gg, [s * w * 0.15, h * 0.62, -d * 0.62], [0, 0.35, -1], 0.04, 0.09, { m: D, vanes: true });
+    gg.box([0.01, h * 0.5, 0.03], { p: [s * w * 0.3, h * 0.6, -d * 0.5], m: E }, 0.1);
+  });
+  cable(g, [[-w * 0.2, h * 0.9, -d * 0.4], [0, h * 0.95, -d * 0.52], [w * 0.2, h * 0.9, -d * 0.4]], 0.008, D);
+  g.cyl(0.06, 0.08, 0.08, 12, 0.006, { p: [0, neckY - 0.02, 0], m: D });
+  g.cyl(0.09, 0.09, 0.015, 14, 0, { p: [0, neckY + 0.02, 0], m: M });
+  return { segments: { chest: g.toGeometry() }, sockets: { reactor: [0, h * 0.62, d * 0.42], neck: [0, neckY, 0] } };
 }
 
 export function core(part: PartDef<'core'>): BuiltPart {
   const { height: h, pelvisW: pw, pelvisH: ph, pelvisD: pd, hipX, hipDrop } = part.dims;
   const g = new Geo();
-  g.loft([
-    { y: -ph * 0.5, w: pw * 0.7, d: pd * 0.75, r: 0.04 },
-    { y: -ph * 0.2, w: pw * 1.0, d: pd * 1.0, r: 0.06 },
-    { y: ph * 0.4, w: pw * 0.85, d: pd * 0.9, r: 0.055 },
-    { y: ph * 0.52, w: pw * 0.6, d: pd * 0.7, r: 0.04, e: 0.3 },
-  ], { m: P, k: 3 });
-  // carbon waist column with stacked ribs
-  g.cyl(0.05, 0.055, h + 0.05, 10, 0, { p: [0, ph * 0.4 + h * 0.5, 0], m: D });
-  for (let k = 0; k < 5; k++) g.cyl(0.075, 0.075, 0.016, 12, 0, { p: [0, ph * 0.52 + 0.03 + k * (h - 0.06) / 4.3, 0], m: S, v: Var.B });
-  g.sphere(0.075, { p: [0, h, 0], m: D, radial: 10, rings: 5 });
-  g.cyl(0.1, 0.1, 0.02, 12, 0, { p: [0, h - 0.05, 0], m: E });
+  fairing(g, [[-ph * 0.5, pw * 0.3, pd * 0.32], [-ph * 0.1, pw * 0.5, pd * 0.5], [ph * 0.45, pw * 0.42, pd * 0.42]], P);
+  shellFront(g, [[-pw * 0.2, -ph * 0.4], [pw * 0.2, -ph * 0.4], [pw * 0.08, ph * 0.3], [-pw * 0.08, ph * 0.3]], 0.03, { p: [0, 0, pd * 0.44], m: S, v: CF, bevel: 0.008 });
+  g.cyl(0.026, 0.026, 0.01, 10, 0, { p: [0, ph * 0.05, pd * 0.465], r: [Math.PI / 2, 0, 0], m: E, v: 1 });
+  // slim waist: carbon column + glowing gyro ring + bellows
+  g.cyl(0.075, 0.085, h + 0.02, 12, 0, { p: [0, ph * 0.4 + h * 0.5 - 0.02, 0], m: D });
+  bellows(g, [0, ph * 0.5 + h * 0.48, 0], 0.095, h * 0.8, 6, { m: S });
+  g.torus(0.15, 0.012, { p: [0, ph * 0.5 + h * 0.35, 0], radial: 28, tube: 6, m: E });
+  g.torus(0.15, 0.02, { p: [0, ph * 0.5 + h * 0.35 - 0.045, 0], radial: 28, tube: 6, m: S, v: CF });
+  g.torus(0.15, 0.02, { p: [0, ph * 0.5 + h * 0.35 + 0.045, 0], radial: 28, tube: 6, m: S, v: CF });
+  g.sphere(0.1, { p: [0, h, 0], m: D, radial: 14, rings: 7 });
+  g.cyl(0.13, 0.13, 0.02, 14, 0.004, { p: [0, h - 0.06, 0], m: M, v: Var.A });
   g.both((gg, s) => {
-    gg.sphere(0.07, { p: [s * hipX, -hipDrop, 0], m: D, radial: 10, rings: 5 });
-    gg.cbox([hipX * 0.8, 0.07, pd * 0.7], 0.012, { p: [s * hipX * 0.55, -ph * 0.28, 0], m: S, v: Var.B });
-    gg.plate(fin(0.2, 0.08, 0.3), 0.012, 0.004, { p: [s * pw * 0.5, ph * 0.1, -pd * 0.1], r: [0, HP, 0], m: P });
-    gg.box([0.01, 0.012, pd * 0.7], { p: [s * pw * 0.495, ph * 0.0, 0], m: E }, 0.1);
+    gg.sphere(0.075, { p: [s * hipX, -hipDrop, 0], m: D, radial: 12, rings: 6 });
+    gg.cyl(0.07, 0.07, 0.035, 14, 0.004, { p: [s * (hipX + 0.04), -hipDrop, 0], r: [0, 0, Math.PI / 2], m: S, v: CF });
+    gg.torus(0.066, 0.006, { p: [s * (hipX + 0.06), -hipDrop, 0], r: [0, Math.PI / 2, 0], radial: 16, tube: 5, m: E });
+    shellFront(gg, [[hipX * 0.3, -ph * 0.1], [hipX + 0.05, -ph * 0.2], [hipX + 0.02, -ph * 0.7], [hipX * 0.4, -ph * 0.55]], 0.022, { p: [0, 0, pd * 0.2], m: P, bevel: 0.006 });
   });
-  g.box([pw * 0.4, 0.01, 0.012], { p: [0, ph * 0.1, pd * 0.5], m: E }, 0.1);
+  shellSide(g, [[-pd * 0.5, ph * 0.1], [-pd * 0.9, -ph * 0.1], [-pd * 0.5, -ph * 0.4]], pw * 0.4, { m: S, v: CF, bevel: 0.01 });
+  label(g, Decal.SERIAL, [0, -ph * 0.1, -pd * 0.46], pw * 0.3, pw * 0.15, [0, 0, -1], 1, P);
   return { segments: { core: g.toGeometry() }, sockets: { spine: [0, h, 0] } };
 }
 
 export function arms(part: PartDef<'arms'>): BuiltPart {
   const { upper, fore, rU, rF } = part.dims;
   const u = new Geo();
-  u.sphere(0.07, { p: [0, 0, 0], m: D, radial: 10, rings: 5 });
-  // slim tapered upper arm fairing
-  u.loft([
-    { y: -0.02, w: rU * 2.2, d: rU * 2.2, r: rU * 0.9 },
-    { y: -upper * 0.3, w: rU * 2.5, d: rU * 2.5, r: rU * 1.1 },
-    { y: -upper * 0.85, w: rU * 1.7, d: rU * 1.8, r: rU * 0.8 },
-    { y: -upper + 0.02, w: rU * 1.4, d: rU * 1.4, r: rU * 0.65 },
-  ], { m: P, k: 3 });
-  u.loft([{ y: -upper * 0.2, w: 0.016, d: rU * 2.7, r: 0.006, cx: rU * 1.25 }, { y: -upper * 0.75, w: 0.016, d: rU * 2.0, r: 0.006, cx: rU * 0.95 }], { m: S, v: Var.B, k: 2 });
-  u.box([0.008, upper * 0.5, 0.012], { p: [rU * 1.3, -upper * 0.46, rU * 0.4], m: E }, 0.1);
-  u.sphere(0.052, { p: [0, -upper, 0], m: D, radial: 10, rings: 5 });
+  u.sphere(0.07, { m: D, radial: 12, rings: 6 });
+  // shoulder cap: swept white fin plate
+  shellFront(u, [[-0.04, 0.09], [0.16, 0.08], [0.2, -0.02], [0.02, -0.06]], 0.09, { p: [0, 0, 0], m: P, bevel: 0.014 });
+  // slim biceps fairing with carbon sleeve and cyan line
+  fairing(u, [[-upper + 0.1, rU * 0.8, rU * 0.8], [-upper * 0.7, rU * 1.0, rU * 1.0], [-upper * 0.35, rU * 1.15, rU * 1.1], [-0.08, rU * 1.0, rU * 1.0]], P);
+  u.cyl(rU * 1.08, rU * 1.08, upper * 0.18, 12, 0.004, { p: [0, -upper * 0.62, 0], m: S, v: CF });
+  u.box([0.008, upper * 0.5, 0.008], { p: [rU * 1.08, -upper * 0.38, 0], m: E }, 0.1);
+  u.box([0.008, upper * 0.5, 0.008], { p: [-rU * 1.08, -upper * 0.38, 0], m: E }, 0.1);
+  cable(u, [[rU * 0.9, -0.06, -rU * 0.7], [rU * 1.1, -upper * 0.5, -rU * 0.9], [rU * 0.9, -upper + 0.08, -rU * 0.6]], 0.007, D);
+  // elbow
+  u.sphere(0.065, { p: [0, -upper, 0], m: D, radial: 12, rings: 6 });
+  servo(u, [0, -upper, 0], 0.05, 0.12, { axis: 'x', m: S, cap: E, ribs: 2 });
   const f = new Geo();
-  f.sphere(0.048, { p: [0, 0, 0], m: D, radial: 10, rings: 5 });
-  f.loft([
-    { y: -0.02, w: rF * 2.0, d: rF * 2.0, r: rF * 0.8 },
-    { y: -fore * 0.35, w: rF * 2.5, d: rF * 2.7, r: rF * 1.0 },
-    { y: -fore * 0.9, w: rF * 1.7, d: rF * 1.8, r: rF * 0.8 },
-    { y: -fore + 0.01, w: rF * 1.5, d: rF * 1.5, r: rF * 0.7 },
-  ], { m: P, k: 3 });
-  f.grille(0.034, fore * 0.3, 3, 0.012, { p: [rF * 1.2, -fore * 0.5, 0], r: [0, HP, 0], slatMat: E });
-  f.loft([{ y: -fore * 0.15, w: rF * 1.5, d: 0.02, r: 0.008, cz: -rF * 1.25 }, { y: -fore * 0.85, w: rF * 1.2, d: 0.02, r: 0.008, cz: -rF * 1.05 }], { m: S, v: Var.B, k: 2 });
-  // wrist thruster cuff
-  turned(f, [[rF * 0.6, -fore + 0.03], [rF * 1.0, -fore + 0.01], [rF * 1.05, -fore - 0.01], [rF * 0.8, -fore - 0.03]], 0.01, 12, { m: S });
-  f.cyl(rF * 1.05, rF * 1.05, 0.012, 12, 0, { p: [0, -fore + 0.01, 0], m: E });
-  return { segments: { upper: u.toGeometry(), fore: f.toGeometry() }, sockets: { elbow: [0, -upper, 0], wrist: [0, -fore, 0] } };
+  f.sphere(0.058, { m: D, radial: 12, rings: 6 });
+  // long forearm fairing + wing fin + wrist thruster pods
+  fairing(f, [[-fore + 0.05, rF * 0.9, rF * 0.9], [-fore * 0.6, rF * 1.2, rF * 1.2], [-fore * 0.25, rF * 1.3, rF * 1.25], [-0.05, rF * 1.0, rF * 1.0]], P);
+  plate(f, [rF * 0.5, fore * 0.5, rF * 1.4], 0.012, { p: [-rF * 1.2, -fore * 0.45, 0], m: S, v: CF });
+  shellFront(f, [[rF * 0.9, -0.04], [rF * 2.6, -fore * 0.5], [rF * 1.1, -fore * 0.5]], 0.012, { p: [0, 0, -rF * 0.4], m: P, bevel: 0.004 });
+  f.box([0.008, fore * 0.5, 0.008], { p: [rF * 1.22, -fore * 0.4, rF * 0.4], m: E }, 0.1);
+  // wrist thruster pods (Jet Fist): two nozzles flanking the wrist, pointing back up the arm
+  f.both((gg, s) => {
+    gg.cyl(rF * 0.6, rF * 0.6, 0.1, 12, 0.006, { p: [s * rF * 1.15, -fore + 0.09, 0], m: S, v: CF });
+    nozzle(gg, [s * rF * 1.2, -fore + 0.14, -0.005], [s * 0.18, 1, 0], rF * 0.55, 0.08, { m: D, vanes: true });
+  });
+  f.cyl(rF * 0.95, rF * 1.0, 0.05, 14, 0.006, { p: [0, -fore + 0.03, 0], m: M, v: Var.A });
+  label(f, Decal.CHEVRON, [0, -fore * 0.5, rF * 1.28], rF * 1.1, rF * 0.3, [0, 0, 1], 1, P);
+  return { segments: { upper: u.toGeometry(), fore: f.toGeometry() }, sockets: { elbow: [0, -upper, 0], wrist: [0, -fore, 0], thruster: [0, -fore + 0.2, 0] } };
 }
 
 const zephyrHand: HandStyle = {
   palm(g, d) {
-    g.sphere(d.palmT * 0.5, { p: [0, 0, 0], m: D, radial: 8, rings: 4 });
-    g.loft([
-      { y: -d.palmLen * 0.05, w: d.palmT * 0.9, d: d.palmW * 0.8, r: d.palmT * 0.35 },
-      { y: -d.palmLen * 0.5, w: d.palmT * 1.05, d: d.palmW * 1.05, r: d.palmT * 0.4 },
-      { y: -d.palmLen, w: d.palmT * 0.95, d: d.palmW * 1.05, r: d.palmT * 0.35 },
-    ], { m: P, k: 2, capTop: true, capBot: true });
-    // wrist jet nozzles on the back of the hand
-    for (const z of [-0.025, 0.025]) {
-      turned(g, [[0.01, 0], [0.022, 0.02], [0.03, 0.06], [0.022, 0.07]], 0.005, 8, { p: [d.palmT * 0.55, -d.palmLen * 0.25, z], r: [0, 0, -HP], m: S });
-      g.cyl(0.016, 0.016, 0.008, 8, 0, { p: [d.palmT * 0.55 + 0.062, -d.palmLen * 0.25, z], r: [0, 0, HP], m: E });
-    }
-    g.box([d.palmT * 0.2, 0.012, d.palmW * 0.9], { p: [d.palmT * 0.52, -d.palmLen * 0.9, 0], m: E }, 0.1);
+    g.sphere(d.palmT * 0.5, { m: D, radial: 10, rings: 5 });
+    plate(g, [d.palmT * 0.9, d.palmLen * 0.84, d.palmW * 1.0], 0.022, { p: [0, -d.palmLen * 0.5, 0], m: S, v: CF, taperBot: [1.1, 1.05] });
+    // white back-of-hand shell + jet manifold
+    shellSide(g, [[-d.palmW * 0.5, -d.palmLen * 0.06], [d.palmW * 0.5, -d.palmLen * 0.06], [d.palmW * 0.56, -d.palmLen * 0.84], [-d.palmW * 0.56, -d.palmLen * 0.84]], d.palmT * 0.34, { p: [d.palmT * 0.6, 0, 0], m: P, bevel: 0.01 });
+    g.box([0.01, d.palmLen * 0.6, 0.012], { p: [d.palmT * 0.8, -d.palmLen * 0.5, 0], m: E }, 0.1);
+    plate(g, [d.palmT * 1.0, 0.04, d.palmW * 1.1], 0.014, { p: [0, -d.palmLen, 0], m: M, v: Var.A });
+    // wrist thruster ring
+    g.torus(d.palmW * 0.52, 0.008, { p: [0, -0.01, 0], r: [Math.PI / 2, 0, 0], radial: 18, tube: 5, m: E });
   },
   finger(c) {
     const { g, len, w, t, seg, bone } = c;
-    g.capsule(Math.min(t, w) * 0.42, Math.max(0.001, len - Math.min(t, w) * 0.84), { p: [0, -len / 2, 0], m: seg === 0 ? P : S, v: seg === 0 ? 0 : Var.B, b: bone, radial: 6, rings: 2 });
+    plate(g, [t, len, w * 0.92], 0.01, { p: [0, -len / 2, 0], m: seg === 0 ? S : P, v: seg === 0 ? CF : 0, b: bone });
+    if (seg === 1) g.box([t * 1.02, len * 0.18, w * 0.7], { p: [0, -len * 0.82, 0], m: E, b: bone }, 0.1);
   },
 };
 
 export function fists(part: PartDef<'fists'>): BuiltPart {
   const hand = buildHand(part, zephyrHand);
+  hand.sockets.thruster = [0, 0.02, 0];
+  hand.sockets.device = [0, 0.02, 0];
   return { segments: {}, sockets: hand.sockets, hand };
 }
 
 export function legs(part: PartDef<'legs'>): BuiltPart {
   const { thigh, shin, footH, footLen, footW, rT, rS } = part.dims;
   const t = new Geo();
-  t.sphere(0.085, { p: [0, 0, 0], m: D, radial: 10, rings: 5 });
-  t.loft([
-    { y: -0.02, w: rT * 2.5, d: rT * 2.6, r: rT * 1.0 },
-    { y: -thigh * 0.3, w: rT * 2.7, d: rT * 3.0, r: rT * 1.2 },
-    { y: -thigh * 0.8, w: rT * 1.7, d: rT * 2.0, r: rT * 0.8 },
-    { y: -thigh + 0.02, w: rT * 1.5, d: rT * 1.6, r: rT * 0.7 },
-  ], { m: P, k: 3 });
-  t.loft([{ y: -thigh * 0.15, w: 0.02, d: rT * 2.2, r: 0.008, cx: -rT * 1.2 }, { y: -thigh * 0.8, w: 0.02, d: rT * 1.6, r: 0.008, cx: -rT * 0.85 }], { m: S, v: Var.B, k: 2 });
-  t.box([0.008, thigh * 0.55, 0.012], { p: [rT * 1.28, -thigh * 0.45, rT * 0.8], m: E }, 0.1);
-  t.sphere(0.06, { p: [0, -thigh, 0], m: D, radial: 10, rings: 5 });
+  t.sphere(0.085, { m: D, radial: 12, rings: 6 });
+  fairing(t, [[-thigh + 0.08, rT * 0.8, rT * 0.8], [-thigh * 0.7, rT * 1.0, rT * 1.0], [-thigh * 0.3, rT * 1.25, rT * 1.2], [-0.04, rT * 1.1, rT * 1.1]], P);
+  plate(t, [rT * 1.3, thigh * 0.4, 0.03], 0.012, { p: [0, -thigh * 0.5, rT * 1.18], m: S, v: CF });
+  t.box([0.008, thigh * 0.6, 0.008], { p: [rT * 1.12, -thigh * 0.45, rT * 0.4], m: E }, 0.1);
+  // spring strut along the back of the thigh
+  coil(t, [0, -thigh * 0.45, -rT * 1.1], 0.026, 0.005, 9, thigh * 0.5, { m: M });
+  t.cyl(0.012, 0.012, thigh * 0.6, 6, 0, { p: [0, -thigh * 0.45, -rT * 1.1], m: S });
+  t.sphere(0.07, { p: [0, -thigh, 0], m: D, radial: 12, rings: 6 });
+  servo(t, [0, -thigh, 0], 0.055, 0.14, { axis: 'x', m: S, cap: E, ribs: 2 });
+  plate(t, [rT * 1.6, 0.07, 0.07], 0.02, { p: [0, -thigh + 0.02, rT * 0.9], m: P });
   const s = new Geo();
-  s.sphere(0.055, { p: [0, 0, 0], m: D, radial: 10, rings: 5 });
-  s.loft([
-    { y: -0.02, w: rS * 2.2, d: rS * 2.4, r: rS * 0.9 },
-    { y: -shin * 0.25, w: rS * 2.6, d: rS * 3.0, r: rS * 1.1 },
-    { y: -shin * 0.85, w: rS * 1.6, d: rS * 1.8, r: rS * 0.75 },
-    { y: -shin + 0.02, w: rS * 1.5, d: rS * 1.5, r: rS * 0.7 },
-  ], { m: P, k: 3 });
-  // calf fairing fin sweeping back
-  s.plate([[0, 0], [0.12, 0.05], [0.19, shin * 0.25], [0.1, shin * 0.62], [0.01, shin * 0.5]], 0.012, 0.004, { p: [0, -shin * 0.8, -rS * 0.6], r: [0, HP, Math.PI], m: S, v: Var.B });
-  s.box([0.008, shin * 0.5, 0.012], { p: [rS * 1.3, -shin * 0.45, rS * 0.9], m: E }, 0.1);
-  s.sphere(0.05, { p: [0, -shin, 0], m: D, radial: 8, rings: 4 });
+  s.sphere(0.06, { m: D, radial: 12, rings: 6 });
+  fairing(s, [[-shin + 0.04, rS * 0.9, rS * 0.9], [-shin * 0.7, rS * 1.0, rS * 1.0], [-shin * 0.3, rS * 1.3, rS * 1.25], [-0.04, rS * 1.1, rS * 1.1]], P);
+  plate(s, [rS * 1.1, shin * 0.5, 0.028], 0.01, { p: [0, -shin * 0.42, rS * 1.12], m: S, v: CF });
+  s.box([0.008, shin * 0.5, 0.008], { p: [rS * 1.05, -shin * 0.4, rS * 0.3], m: E }, 0.1);
+  // rear knee boosters: twin pods on the back of the calf pointing down/back (Rocket Knee)
+  s.both((gg, sd) => {
+    gg.cyl(rS * 0.62, rS * 0.62, shin * 0.3, 12, 0.006, { p: [sd * rS * 0.85, -shin * 0.18, -rS * 1.15], m: S, v: CF });
+    nozzle(gg, [sd * rS * 0.85, -shin * 0.36, -rS * 1.2], [0, -0.55, -1], rS * 0.58, 0.1, { m: D, vanes: true });
+  });
+  s.cyl(rS * 1.05, rS * 1.05, 0.04, 12, 0.004, { p: [0, -shin + 0.04, 0], m: M, v: Var.A });
+  s.sphere(0.052, { p: [0, -shin, 0], m: D, radial: 10, rings: 5 });
+  label(s, Decal.ZEPHYR, [0, -shin * 0.5, rS * 1.16], rS * 1.7, rS * 0.85, [0, 0, 1], 1, S, { roll: Math.PI / 2 });
   const f = new Geo();
-  // blade foot: long, low, pointed toe
-  f.loft([
-    { y: -footH + 0.012, w: footW * 0.8, d: footLen * 0.95, r: 0.025, cz: footLen * 0.22 },
-    { y: -footH * 0.45, w: footW * 1.0, d: footLen * 0.82, r: 0.03, cz: footLen * 0.17 },
-    { y: footH * 0.1, w: footW * 0.7, d: footLen * 0.45, r: 0.03, cz: footLen * 0.02 },
-  ], { m: P, k: 2 });
-  f.cbox([footW * 0.7, 0.03, footLen * 0.8], 0.01, { p: [0, -footH + 0.015, footLen * 0.2], m: S, v: Var.B });
-  f.box([footW * 0.6, 0.01, 0.012], { p: [0, -footH * 0.35, footLen * 0.64], m: E }, 0.1);
-  f.plate([[0, 0], [-0.16, 0.0], [-0.02, 0.07]], 0.014, 0.004, { p: [0, -footH + 0.02, -footLen * 0.15], r: [0, -HP, 0], m: S, v: Var.B });
+  f.sphere(0.055, { m: D, radial: 10, rings: 5 });
+  fairing(f, [[-footH + 0.01, footW * 0.45, footLen * 0.3], [-footH * 0.4, footW * 0.5, footLen * 0.42], [0.02, footW * 0.4, footLen * 0.3]], P, { cx: 0 });
+  shellSide(f, [[-footLen * 0.2, -footH + 0.015], [footLen * 0.82, -footH + 0.015], [footLen * 0.78, -footH * 0.4], [footLen * 0.4, 0.0], [-footLen * 0.1, 0.02]], footW * 0.9, { p: [0, 0, 0], m: P, bevel: 0.012 });
+  shellSide(f, [[-footLen * 0.2, -footH + 0.0], [footLen * 0.84, -footH + 0.0], [footLen * 0.84, -footH + 0.03], [-footLen * 0.2, -footH + 0.03]], footW * 0.95, { m: D, bevel: 0.006 });
+  f.box([footW * 0.3, 0.012, footLen * 0.3], { p: [0, -footH * 0.35, footLen * 0.62], m: E }, 0.1);
+  shellSide(f, [[-footLen * 0.1, -footH * 0.2], [-footLen * 0.38, -footH * 0.9], [-footLen * 0.05, -footH * 0.9]], 0.02, { m: S, v: CF, bevel: 0.006 });
   return {
     segments: { thigh: t.toGeometry(), shin: s.toGeometry(), foot: f.toGeometry() },
-    sockets: { knee: [0, -thigh, 0], ankle: [0, -shin, 0], sole: [0, -footH, footLen * 0.2], toe: [0, -footH * 0.5, footLen * 0.62] },
+    sockets: { knee: [0, -thigh, 0], ankle: [0, -shin, 0], sole: [0, -footH, footLen * 0.2], toe: [0, -footH * 0.5, footLen * 0.62], booster: [0, -shin * 0.36, -rS * 1.2] },
   };
 }
+
+void GL; void ram; void boltRing; void screws;

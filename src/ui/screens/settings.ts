@@ -44,11 +44,11 @@ export class SettingsScreen extends BaseScreen {
       if (n) n.textContent = qNote();
     }), qNote(), true);
     const left = h('div', { class: 'panel set-col st r', 'data-i': 2 },
-      h('div', { class: 'sec-h' }, h('b', null, 'GRAPHICS')),
+      h('div', { class: 'sec-h' }, iconEl('monitor'), h('b', null, 'GRAPHICS')),
       resolution, quality,
       row('gauge', 'Show FPS', toggle(s.showFps, (v) => { s.showFps = v; commit(); app.applySettings(); })));
     const right = h('div', { class: 'panel set-col st r', 'data-i': 3 },
-      h('div', { class: 'sec-h' }, h('b', null, 'AUDIO AND FEEL')),
+      h('div', { class: 'sec-h' }, iconEl('volume'), h('b', null, 'AUDIO AND FEEL')),
       sl('master', 'volume', 'Master'), sl('music', 'music', 'Music'), sl('sfx', 'bolt', 'Effects'),
       row('vibrate', 'Haptics', toggle(s.haptics, (v) => { s.haptics = v; commit(); app.applySettings(); })));
     const reset = button('Reset progress', { ghost: true, icon: 'reset', snd: 'back', cls: 'st d resetbtn', onClick: async () => {
@@ -59,7 +59,7 @@ export class SettingsScreen extends BaseScreen {
       toast('Progress reset');
       void app.go('home');
     } });
-    this.root.append(this.topbar('SETTINGS', '', { credits: false, extra: [reset] }), h('div', { class: 'set-body fill pass' }, h('div', { class: 'sp pass' }), left, right));
+    this.root.append(this.topbar('SETTINGS', '', { credits: false, extra: [reset] }), h('div', { class: 'set-body fill pass' }, h('div', { class: 'sp pass' }), h('div', { class: 'set-cols' }, left, right)));
     stagger(this.root);
   }
 

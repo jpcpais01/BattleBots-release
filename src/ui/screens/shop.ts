@@ -7,6 +7,7 @@ import type { GarageScene } from '../../scenes/garage';
 import { button, price, stars, toast } from '../kit';
 import { clear, h, hex, stagger } from '../dom';
 import { iconEl } from '../icons';
+import { specialOf } from '../partInfo';
 import { BaseScreen, type Params } from '../screen';
 import { SLOT_ICON, SLOT_LABEL } from './garage';
 
@@ -94,12 +95,14 @@ export class ShopScreen extends BaseScreen {
     partsOf(this.maker).forEach((p, i) => {
       const owned = game.owns(p.id);
       const can = game.canAfford(p.price);
+      const sp = specialOf(p);
       const card = h('div', { class: 'pcard shopcard st r' + (owned ? ' eq' : ''), style: `--ac:${hex(mf.accent)}`, data: { id: p.id, i: 3 + i } },
         h('div', { class: 'pc-row' },
           h('span', { class: 'pc-ic' }, iconEl(SLOT_ICON[p.slot])),
           h('div', { class: 'pc-main' },
             h('div', { class: 'pc-name ellip' }, p.name),
-            h('div', { class: 'pc-sub' }, h('span', { class: 'mkn' }, SLOT_LABEL[p.slot]), stars(p.tier), p.requires ? h('span', { class: 'tag warn' }, `Needs ${p.requires.maker.toUpperCase()}`) : null)),
+            h('div', { class: 'pc-sub' }, h('span', { class: 'mkn' }, SLOT_LABEL[p.slot]), stars(p.tier), p.requires ? h('span', { class: 'tag warn' }, `Needs ${p.requires.maker.toUpperCase()}`) : null),
+            sp ? h('div', { class: 'pc-sp' }, iconEl(sp.icon), h('b', null, sp.name), h('span', { class: 'ellip' }, sp.short)) : null),
           owned
             ? h('span', { class: 'tag good', 'aria-label': 'Owned' }, iconEl('check'))
             : button(price(p.price), { primary: can, snd: can ? 'buy' : 'error', cls: 'buy' + (can ? '' : ' cant'), onClick: () => this.buy(p.id) })));
