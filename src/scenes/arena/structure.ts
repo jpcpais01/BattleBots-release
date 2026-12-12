@@ -1,6 +1,8 @@
 import { BufferGeometry, Float32BufferAttribute, Vector3 } from 'three';
 import { Geo, Mat, quatFromY, Var, type LP, type V3 } from '../../bots/geo/kit';
+import { Color } from 'three';
 import type { TierSpec } from './crowd';
+import type { ArenaTheme } from './themes';
 
 /** Octagon dimensions (metres). Edges face the +/-X and +/-Z axes. */
 export const ARENA = {
@@ -14,13 +16,18 @@ export const ARENA = {
   /** media barrier */
   barrierA: 7.7,
   tierA0: 9.4,
-  tierD: 1.9,
-  tierN: 4,
+  tierD: 0.9,
+  tierN: 8,
+  /** height of one bleacher step; the cross-over aisle (extra width + height) sits in front of this row */
+  riser: 0.32,
+  crossRow: 4,
+  crossGap: 0.55,
+  crossRise: 0.8,
   /** y of the outer apron floor (platform skirt height below the ring floor) */
   apronY: -0.5,
   trussA: 6.2,
   trussY: 8.6,
-  backA: 17.6,
+  backA: 18.4,
 };
 
 export const C8 = Math.cos(Math.PI / 8);
@@ -59,75 +66,195 @@ export interface ArenaGeometry {
   screens: BufferGeometry;
   cones: BufferGeometry;
   pools: BufferGeometry;
+  /** sponsor LED ribbons (scrolled by the ribbon shader) */
+  ribbons: BufferGeometry;
+  /** faint energy barrier above the ring wall */
+  barrier: BufferGeometry;
   tiers: TierSpec[];
   spots: Array<{ pos: Vector3; target: Vector3 }>;
+  /** index count of one cone (to limit how many beams are drawn per tier) */
+  coneIndexPerBeam: number;
+  beamCount: number;
 }
 
-export function buildArenaGeometry(): ArenaGeometry {
+export function buildArenaGeometry(theme: ArenaTheme): ArenaGeometry {
   const A = ARENA;
   const g = new Geo(); // architecture (hard-surface bot shader)
   const led = new Geo(); // emissive strips (LED shader, kind in the variant)
+
+  // ---- sponsor ribbons + energy barrier (plain quads, animated in their own shaders) ------------------------
+  const rp: number[] = [], ruv: number[] = [], rinfo: number[] = [], ridx: number[] = [];
+  /** one ribbon quad per octagon edge: apothem, centre height, height, scroll speed, gain */
+  const ribbonRing = (apothem: number, yMid: number, h: number, speed: number, gain: number, seed: number): void => {
+    for (let k = 0; k < 8; k++) {
+      const th = k * (Math.PI / 4);
+      const len = 2 * apothem * T8 * 0.955;
+      const cx = Math.cos(th) * apothem, cz = Math.sin(th) * apothem;
+      const tx = -Math.sin(th), tz = Math.cos(th);
+      const rep = h * 16; // metres per texture repeat (strip is 16:1)
+      const ph = ((k * 5 + seed) % 8) / 8;
+      const base = rp.length / 3;
+      for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
+        rp.push(cx + tx * sx * len * 0.5, yMid + sy * h * 0.5, cz + tz * sx * len * 0.5);
+        ruv.push((sx * len * 0.5 + len * 0.5) / rep + ph, sy * 0.5 + 0.5);
+        rinfo.push(speed, gain, k, seed);
+      }
+      ridx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    }
+  };
+  const bp: number[] = [], buv: number[] = [], bidx: number[] = [];
+  const barrierRing = (apothem: number, y0: number, y1: number): void => {
+    for (let k = 0; k < 8; k++) {
+      const th = k * (Math.PI / 4);
+      const len = 2 * apothem * T8;
+      const cx = Math.cos(th) * apothem, cz = Math.sin(th) * apothem;
+      const tx = -Math.sin(th), tz = Math.cos(th);
+      const base = bp.length / 3;
+      for (const [sx, sy] of [[-1, 0], [1, 0], [1, 1], [-1, 1]] as const) {
+        bp.push(cx + tx * sx * len * 0.5, y0 + sy * (y1 - y0), cz + tz * sx * len * 0.5);
+        buv.push((sx * len * 0.5 + len * 0.5 + k * 1.3), sy);
+      }
+      bidx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    }
+  };
 
   // ---- raised ring platform + padded walls ---------------------------------------------------
   const platV = A.platA / C8;
   g.cyl(platV, platV * 1.0, 0.5 - 0.012, 8, 0.03, { p: [0, -0.25 - 0.006, 0], r: [0, Math.PI / 8, 0], m: D, v: Var.B, facet: true, bevelSeg: 1 });
   g.cyl(platV * 0.99, platV * 0.99, 0.05, 8, 0.012, { p: [0, -0.04, 0], r: [0, Math.PI / 8, 0], m: S, v: Var.A, facet: true, bevelSeg: 1, e: 0.2 });
+  // apron skirt panels with a hazard kick plate
+  eachEdge(g, A.platA + 0.01, (gg, len) => {
+    gg.cbox([len * 0.98, 0.26, 0.05], 0.015, { p: [0, -0.22, 0.02], m: P, v: Var.A });
+    for (let i = 0; i < 5; i++) gg.cbox([0.05, 0.36, 0.06], 0.012, { p: [-len * 0.45 + i * (len * 0.9) / 4, -0.2, 0.02], m: M, v: Var.A });
+  });
 
   const wallC = A.wallA + A.wallT / 2;
   eachEdge(g, wallC, (gg, len) => {
     gg.cbox([len + 0.14, 0.16, A.wallT + 0.12], 0.025, { p: [0, 0.08, 0], m: D, v: Var.B });
-    // padded panels
-    const n = 4;
+    // lower padded panels (rounded, seamed)
+    const n = 5;
     const pw = (len - 0.05) / n;
-    for (let i = 0; i < n; i++) gg.cbox([pw - 0.07, 0.8, A.wallT], 0.085, { p: [-len / 2 + 0.025 + pw * (i + 0.5), 0.16 + 0.4, 0], m: i % 2 ? S : P, v: Var.C });
-    // hazard kick band + top rail
-    gg.cbox([len, 0.1, A.wallT + 0.03], 0.02, { p: [0, 0.22, 0], m: P, v: Var.A });
-    gg.cbox([len + 0.08, 0.11, A.wallT + 0.1], 0.03, { p: [0, 1.03, 0], m: M, v: Var.A });
+    for (let i = 0; i < n; i++) {
+      const x = -len / 2 + 0.025 + pw * (i + 0.5);
+      gg.cbox([pw - 0.06, 0.36, A.wallT], 0.095, { p: [x, 0.35, 0], m: i % 2 ? S : P, v: Var.C });
+      // stitched seam / buckle plate on every panel
+      gg.cbox([0.2, 0.05, 0.02], 0.008, { p: [x, 0.35, -A.wallT * 0.5 - 0.006], m: M, v: Var.A });
+    }
+    // recessed ribbon bay (the sponsor ribbon quad floats on its inner face) + a top cap rail
+    gg.cbox([len * 0.985, 0.4, A.wallT * 0.86], 0.02, { p: [0, 0.71, A.wallT * 0.03], m: D, v: Var.A });
+    gg.cbox([len, 0.06, A.wallT + 0.03], 0.015, { p: [0, 0.54, 0], m: M, v: Var.A });
+    gg.cbox([len + 0.08, 0.12, A.wallT + 0.1], 0.035, { p: [0, 0.99, 0], m: M, v: Var.A });
     gg.cbox([len * 0.94, 0.04, 0.05], 0.01, { p: [0, 1.1, -A.wallT * 0.22], m: S });
+    // under-rail grille + bolts
+    for (let i = 0; i <= n; i++) gg.cbox([0.07, 0.4, A.wallT + 0.02], 0.012, { p: [-len / 2 + 0.025 + pw * i, 0.71, 0], m: D, v: Var.B });
   });
   eachVertex(g, wallC, (gg) => {
-    gg.cyl(0.22, 0.24, 1.3, 8, 0.02, { p: [0, 0.65, 0], m: D, v: Var.A, facet: true });
-    gg.cyl(0.26, 0.26, 0.14, 8, 0.012, { p: [0, 1.26, 0], m: M, v: Var.A, facet: true });
+    gg.cyl(0.19, 0.22, 1.3, 8, 0.02, { p: [0, 0.65, 0], m: D, v: Var.A, facet: true });
+    gg.cyl(0.24, 0.24, 0.14, 8, 0.012, { p: [0, 1.26, 0], m: M, v: Var.A, facet: true });
     gg.cyl(0.24, 0.26, 0.2, 8, 0.012, { p: [0, 0.1, 0], m: S, v: Var.B, facet: true });
+    // barrier mast above the corner pad
+    gg.cyl(0.07, 0.09, 0.95, 8, 0.01, { p: [0, 1.82, 0], m: M, v: Var.A, facet: true });
+    gg.cyl(0.11, 0.11, 0.1, 8, 0.01, { p: [0, 2.34, 0], m: D, v: Var.A, facet: true });
   });
-  eachVertex(led, wallC, (gg) => gg.sphere(0.085, { p: [0, 1.4, 0], m: E, v: 2, radial: 10, rings: 5 }));
+  eachVertex(led, wallC, (gg) => {
+    gg.sphere(0.075, { p: [0, 2.44, 0], m: E, v: 2, radial: 10, rings: 5 });
+    gg.box([0.035, 0.8, 0.035], { p: [0, 1.82, -0.08], m: E, v: 2 }, 0.1);
+  });
   // LED: rail chase on the wall tops, base chase around the platform, pulse on posts
-  eachEdge(led, wallC, (gg, len) => gg.box([len * 0.96, 0.034, 0.06], { p: [0, 1.093, -A.wallT * 0.22], m: E, v: 0 }, 0.1));
+  eachEdge(led, wallC, (gg, len) => {
+    gg.box([len * 0.96, 0.034, 0.06], { p: [0, 1.093, -A.wallT * 0.22], m: E, v: 0 }, 0.1);
+    gg.box([len * 0.95, 0.022, 0.03], { p: [0, 0.54, -A.wallT * 0.5 - 0.004], m: E, v: 1 }, 0.1);
+  });
   eachEdge(led, A.platA + 0.02, (gg, len) => {
     gg.box([len * 0.97, 0.05, 0.03], { p: [0, -0.3, 0], m: E, v: 1 }, 0.1);
     gg.box([len * 0.97, 0.025, 0.03], { p: [0, -0.07, -0.02], m: E, v: 3 }, 0.1);
   });
+  ribbonRing(A.wallA - 0.004, 0.72, 0.36, 0.5, 1.0, 1);
+  barrierRing(A.wallA + 0.08, 1.12, 2.3);
 
   // ---- media barrier, apron, bleachers ----------------------------------------------------------
   g.cyl(19 / C8, 19 / C8, 0.1, 8, 0, { p: [0, A.apronY - 0.05, 0], r: [0, Math.PI / 8, 0], m: S, v: Var.C, facet: true, capBot: false });
   eachEdge(g, A.barrierA, (gg, len) => {
     gg.cbox([len + 0.2, 1.0, 0.34], 0.06, { p: [0, A.apronY + 0.5, 0], m: D, v: Var.A });
-    gg.cbox([len * 0.98, 0.34, 0.4], 0.05, { p: [0, A.apronY + 0.42, 0], m: P, v: Var.C });
+    gg.cbox([len * 0.98, 0.3, 0.4], 0.05, { p: [0, A.apronY + 0.22, 0], m: P, v: Var.C });
     gg.cbox([len + 0.2, 0.08, 0.42], 0.02, { p: [0, A.apronY + 1.04, 0], m: M, v: Var.A });
   });
   eachEdge(led, A.barrierA, (gg, len) => gg.box([len * 0.96, 0.03, 0.05], { p: [0, A.apronY + 1.085, -0.05], m: E, v: 2 }, 0.1));
   eachVertex(g, A.barrierA, (gg) => gg.cyl(0.2, 0.22, 1.2, 8, 0.02, { p: [0, A.apronY + 0.6, 0], m: S, v: Var.B, facet: true }));
+  ribbonRing(A.barrierA - 0.186, A.apronY + 0.62, 0.34, -0.4, 1.0, 3);
 
-  // bleacher bowl as one stepped lathe (outer -> inner so normals face up/inward)
+  // bleacher bowl as one stepped lathe (outer -> inner so normals face up/inward): lower bowl, cross-over aisle, upper bowl
   const tiers: TierSpec[] = [];
-  const stepY = (i: number): number => A.apronY + 0.55 * (i + 1);
-  const aIn = (i: number): number => A.tierA0 + i * A.tierD;
+  const N = A.tierN;
+  const stepY = (i: number): number => A.apronY + A.riser * (i + 1) + (i >= A.crossRow ? A.crossRise : 0);
+  const aIn = (i: number): number => A.tierA0 + i * A.tierD + (i >= A.crossRow ? A.crossGap : 0);
   const prof: LP[] = [];
   const rv = (a: number): number => a / C8;
-  prof.push({ r: rv(aIn(A.tierN)), y: A.apronY });
-  prof.push({ r: rv(aIn(A.tierN)), y: stepY(A.tierN - 1) });
-  for (let i = A.tierN - 1; i >= 0; i--) {
+  prof.push({ r: rv(aIn(N)), y: A.apronY });
+  prof.push({ r: rv(aIn(N)), y: stepY(N - 1) });
+  for (let i = N - 1; i >= 0; i--) {
     prof.push({ r: rv(aIn(i)), y: stepY(i) });
     prof.push({ r: rv(aIn(i)), y: i > 0 ? stepY(i - 1) : A.apronY });
   }
   g.lathe(prof, 8, { p: [0, 0, 0], r: [0, Math.PI / 8, 0], m: S, v: Var.C, facet: true });
-  for (let i = 0; i < A.tierN; i++) {
+  for (let i = 0; i < N; i++) {
     tiers.push({ a: aIn(i) + A.tierD * 0.55, y: stepY(i) });
-    if (i > 0) eachEdge(led, aIn(i) - 0.03, (gg, len) => gg.box([len * 0.98, 0.035, 0.03], { p: [0, stepY(i - 1) + 0.1, 0], m: E, v: 2 }, 0.1));
+    if (i > 0) eachEdge(led, aIn(i) - 0.03, (gg, len) => gg.box([len * 0.98, 0.03, 0.03], { p: [0, stepY(i - 1) + 0.08, 0], m: E, v: 2 }, 0.1));
   }
-  // seat-row ridges (cheap detail): thin dark rails mid-tread
-  for (let i = 0; i < A.tierN; i++) {
-    eachEdge(g, aIn(i) + A.tierD * 0.18, (gg, len) => gg.cbox([len * 0.98, 0.07, 0.07], 0.015, { p: [0, stepY(i) + 0.035, 0], m: D, v: Var.A }));
+  // seat benches: a thin dark rail and a seat-back line behind each row of people
+  for (let i = 0; i < N; i++) {
+    eachEdge(g, aIn(i) + A.tierD * 0.14, (gg, len) => gg.cbox([len * 0.985, 0.06, 0.06], 0.012, { p: [0, stepY(i) + 0.04, 0], m: D, v: Var.A }));
+    eachEdge(g, aIn(i) + A.tierD * 0.9, (gg, len) => gg.cbox([len * 0.985, 0.2, 0.05], 0.012, { p: [0, stepY(i) + 0.2, 0], m: i % 2 ? S : D, v: Var.B }));
+  }
+  // cross-over aisle: front wall with a coping and a sponsor ribbon, handrail along the lower bowl's back
+  const cx0 = aIn(A.crossRow);
+  eachEdge(g, cx0 + 0.03, (gg, len) => {
+    gg.cbox([len, 0.1, 0.16], 0.02, { p: [0, stepY(A.crossRow) - 0.02, 0.02], m: M, v: Var.A });
+    gg.cbox([len * 0.99, 0.07, 0.07], 0.015, { p: [0, stepY(A.crossRow - 1) + 0.92, -0.62], m: M, v: Var.A });
+  });
+  eachEdge(led, cx0 - 0.02, (gg, len) => gg.box([len * 0.97, 0.03, 0.03], { p: [0, stepY(A.crossRow - 1) + 0.12, 0], m: E, v: 2 }, 0.1));
+  ribbonRing(cx0 - 0.015, stepY(A.crossRow - 1) + 0.56, 0.62, 0.45, 1.15, 5);
+  // aisle stairs at the octagon corners: LED nosing + handrails
+  for (let k = 0; k < 8; k++) {
+    const th = (k + 0.5) * (Math.PI / 4);
+    const cs = Math.cos(th), sn = Math.sin(th);
+    const tx = -sn, tz = cs;
+    for (let i = 0; i < N; i++) {
+      const a = (aIn(i) + 0.05) / C8;
+      led.box([0.9, 0.025, 0.04], { p: [cs * a, stepY(i) + 0.012, sn * a], r: [0, -th + HP, 0], m: E, v: 2 }, 0.1);
+    }
+    for (const sd of [-0.5, 0.5]) {
+      const a0 = aIn(0) / C8, a1 = (aIn(N) - 0.2) / C8;
+      rod(g, [cs * a0 + tx * sd, stepY(0) + 0.95, sn * a0 + tz * sd], [cs * a1 + tx * sd, stepY(N - 1) + 0.95, sn * a1 + tz * sd], 0.022, M, Var.A);
+      for (const f of [0.0, 0.34, 0.68, 1.0]) {
+        const a = a0 + (a1 - a0) * f;
+        const y1 = stepY(0) + 0.95 + (stepY(N - 1) - stepY(0)) * f;
+        const iRow = Math.min(N - 1, Math.max(0, Math.round(f * (N - 1))));
+        rod(g, [cs * a + tx * sd, stepY(iRow), sn * a + tz * sd], [cs * a + tx * sd, y1, sn * a + tz * sd], 0.02, D, Var.A);
+      }
+    }
+  }
+
+  // broadcast camera stations between the media barrier and the stands
+  for (const k of [1, 3, 5, 7]) {
+    const th = k * (Math.PI / 4) + (k % 4 === 1 ? 0.12 : -0.12);
+    const r = 8.75;
+    const y0 = A.apronY;
+    const yaw = HP - th;
+    g.group({ p: [Math.cos(th) * r, y0, Math.sin(th) * r], r: [0, yaw, 0] }, (gg) => {
+      for (const [lx, lz] of [[0.34, -0.2], [-0.34, -0.2], [0, 0.4]] as const) rod(gg, [lx, 0.02, lz], [0, 1.28, 0], 0.018, D, Var.A);
+      gg.cbox([0.28, 0.14, 0.28], 0.02, { p: [0, 1.32, 0], m: D, v: Var.A });
+      gg.cbox([0.34, 0.32, 0.6], 0.04, { p: [0, 1.56, 0.04], m: S, v: Var.A });
+      gg.cbox([0.3, 0.1, 0.4], 0.02, { p: [0, 1.76, 0.18], m: D, v: Var.B });
+      gg.cyl(0.115, 0.14, 0.34, 12, 0.012, { p: [0, 1.56, -0.45], r: [-HP, 0, 0], m: D, v: Var.A });
+      gg.cyl(0.095, 0.095, 0.03, 12, 0, { p: [0, 1.56, -0.63], r: [-HP, 0, 0], m: Mat.GLASS });
+      gg.cbox([0.42, 0.2, 0.05], 0.01, { p: [0.0, 1.55, 0.36], m: D, v: Var.A });
+      rod(gg, [0.22, 1.5, 0.3], [0.55, 1.15, 0.5], 0.015, M, Var.A);
+    });
+    led.group({ p: [Math.cos(th) * r, y0, Math.sin(th) * r], r: [0, yaw, 0] }, (gg) => {
+      gg.sphere(0.03, { p: [0, 1.72, -0.2], m: E, v: 3, radial: 8, rings: 4 });
+      gg.box([0.14, 0.015, 0.012], { p: [0, 1.56, 0.36 + 0.03], m: E, v: 2 }, 0.1);
+    });
   }
 
   // ---- hall: columns, ring beam, back screens' frames -----------------------------------------
@@ -137,6 +264,16 @@ export function buildArenaGeometry(): ArenaGeometry {
     gg.cyl(0.5, 0.5, 0.25, 8, 0.01, { p: [0, 1.7, 0], m: D, v: Var.B, facet: true });
   });
   eachVertex(led, A.backA - 0.4, (gg) => gg.box([0.07, beamY - 2.6, 0.07], { p: [0, (beamY + 2.0) / 2, 0], m: E, v: 2 }, 0.1));
+  // back wall behind the screens: dark panelled concourse wall with a catwalk band
+  eachEdge(g, A.backA + 0.15, (gg, len) => {
+    gg.cbox([len + 0.4, beamY - A.apronY, 0.3], 0.03, { p: [0, (beamY + A.apronY) / 2, 0], m: D, v: Var.A });
+    gg.cbox([len, 0.16, 0.34], 0.02, { p: [0, 3.25, -0.03], m: S, v: Var.A });
+    gg.cbox([len, 0.1, 0.36], 0.02, { p: [0, 8.4, -0.04], m: M, v: Var.A });
+  });
+  eachEdge(led, A.backA, (gg, len) => {
+    gg.box([len * 0.94, 0.03, 0.03], { p: [0, 3.15, -0.2], m: E, v: 1 }, 0.1);
+  });
+  ribbonRing(A.backA - 0.27, beamY + 0.02, 0.4, -0.3, 1.0, 7);
   eachEdge(g, A.backA, (gg, len) => {
     gg.cbox([len + 0.5, 0.5, 0.5], 0.05, { p: [0, beamY, 0], m: S, v: Var.A });
     gg.cbox([len + 0.5, 0.12, 0.62], 0.02, { p: [0, beamY - 0.3, 0], m: D, v: Var.B });
@@ -144,7 +281,8 @@ export function buildArenaGeometry(): ArenaGeometry {
   eachEdge(led, A.backA - 0.34, (gg, len) => gg.box([len * 0.96, 0.05, 0.05], { p: [0, beamY - 0.3, 0], m: E, v: 3 }, 0.1));
 
   // ---- overhead truss ring + spotlights ---------------------------------------------------------
-  const spots: Array<{ pos: Vector3; target: Vector3 }> = [];
+  const spots: Array<{ pos: Vector3; target: Vector3; tint: Color; pool: boolean }> = [];
+  const tintA = new Color(theme.spot), tintB = new Color(theme.led), tintC = new Color(theme.led2);
   const trussTargets: V3[] = [[-2.3, 0, -0.9], [2.3, 0, -0.9], [2.3, 0, 0.9], [-2.3, 0, 0.9]];
   const tw = 0.56;
   eachEdge(g, A.trussA, (gg, len, k) => {
@@ -180,8 +318,33 @@ export function buildArenaGeometry(): ArenaGeometry {
       gg.grille(0.18, 0.2, 4, 0.03, { p: [0, -0.1, 0.16], r: [0, 0, 0], slatMat: M });
     });
     rod(g, [lamp.x, lamp.y + 0.6, lamp.z], [lamp.x * 0.5, 13, lamp.z * 0.5], 0.025, D, Var.B);
-    spots.push({ pos: lamp.clone().addScaledVector(dir, 0.28), target });
+    spots.push({ pos: lamp.clone().addScaledVector(dir, 0.28), target, tint: tintA, pool: true });
   }
+  // eight more par cans on the straight truss edges: tinted beams, half onto the floor, half sweeping the stands
+  for (let k = 0; k < 8; k += 2) {
+    const th = k * (Math.PI / 4);
+    for (const sd of [-1, 1]) {
+      const along = sd * 1.1;
+      const rr = A.trussA - 0.3;
+      const lamp = new Vector3(Math.cos(th) * rr - Math.sin(th) * along, A.trussY - 0.62, Math.sin(th) * rr + Math.cos(th) * along);
+      const toFloor = (k / 2 + (sd > 0 ? 1 : 0)) % 2 === 0;
+      const tgt = toFloor
+        ? new Vector3(Math.cos(th) * 1.2 - Math.sin(th) * sd * 2.4, 0, Math.sin(th) * 1.2 + Math.cos(th) * sd * 2.4)
+        : new Vector3(Math.cos(th + sd * 0.7) * 12.8, 1.8, Math.sin(th + sd * 0.7) * 12.8);
+      const dir = tgt.clone().sub(lamp).normalize();
+      g.cbox([0.05, 0.3, 0.05], 0.01, { p: [lamp.x, lamp.y + 0.3, lamp.z], m: D, v: Var.A });
+      g.group({ p: [lamp.x, lamp.y, lamp.z], q: quatFromY(dir) }, (gg) => {
+        gg.cyl(0.13, 0.095, 0.3, 10, 0.012, { p: [0, 0, 0], m: D, v: Var.A });
+        gg.cyl(0.15, 0.15, 0.04, 10, 0.008, { p: [0, 0.16, 0], m: M, v: Var.A });
+      });
+      led.group({ p: [lamp.x, lamp.y, lamp.z], q: quatFromY(dir) }, (gg) => gg.cyl(0.1, 0.1, 0.02, 10, 0, { p: [0, 0.18, 0], m: E, v: 3 }));
+      spots.push({ pos: lamp.clone().addScaledVector(dir, 0.18), target: tgt, tint: (k + (sd > 0 ? 1 : 0)) % 4 === 0 ? tintB : (k + (sd > 0 ? 1 : 0)) % 4 === 2 ? tintC : tintA, pool: toFloor });
+    }
+  }
+  // blinder bank: warm light cards on the truss faces, flashed by the LED shader
+  eachEdge(led, A.trussA - 0.12, (gg, len) => {
+    for (let i = 0; i < 5; i++) gg.box([0.28, 0.2, 0.05], { p: [-len * 0.36 + i * (len * 0.72) / 4, A.trussY - 0.1, 0], m: E, v: 3 }, 0.1);
+  });
 
   // ---- jumbotron (4 faces) ----------------------------------------------------------------------
   const jy = 7.1;
@@ -198,7 +361,7 @@ export function buildArenaGeometry(): ArenaGeometry {
   // frames for the back screens
   const backScreens: Array<{ k: number; w: number; h: number; kind: number }> = [];
   for (let k = 0; k < 8; k++) backScreens.push({ k, w: k % 2 ? 5.6 : 8.6, h: k % 2 ? 2.4 : 3.8, kind: k % 2 ? 2 : k === 0 || k === 4 ? 1 : 0 });
-  const screenY = 4.9;
+  const screenY = 6.0;
   for (const b of backScreens) {
     const th = b.k * (Math.PI / 4);
     const c: V3 = [Math.cos(th) * (A.backA - 0.7), screenY, Math.sin(th) * (A.backA - 0.7)];
@@ -254,6 +417,7 @@ export function buildArenaGeometry(): ArenaGeometry {
   // ---- spot cones + pools (animated entirely in their vertex shaders) --------------------------
   const cp: number[] = [], cn: number[] = [], ca: number[] = [], ct: number[] = [], cph: number[] = [], cu: number[] = [], cidx: number[] = [];
   const pp: number[] = [], pa: number[] = [], pt: number[] = [], pph: number[] = [], pidx: number[] = [];
+  const cTint: number[] = [], pTint: number[] = [];
   const RAD = 20;
   const rings = [0, 0.4, 1];
   spots.forEach((s, i) => {
@@ -272,6 +436,7 @@ export function buildArenaGeometry(): ArenaGeometry {
         ct.push(s.target.x, s.target.y, s.target.z);
         cph.push(i * 1.9);
         cu.push(u);
+        cTint.push(s.tint.r, s.tint.g, s.tint.b);
       }
     }
     const row = RAD + 1;
@@ -281,13 +446,15 @@ export function buildArenaGeometry(): ArenaGeometry {
         cidx.push(a, a + row, a + 1, a + 1, a + row, a + row + 1);
       }
     }
-    // pool quad
+    // pool quad (only for beams that land on the floor)
+    if (!s.pool) return;
     const pb = pp.length / 3;
     for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
       pp.push(x, y, 0);
       pa.push(s.pos.x, s.pos.y, s.pos.z);
       pt.push(s.target.x, s.target.y, s.target.z);
       pph.push(i * 1.9);
+      pTint.push(s.tint.r, s.tint.g, s.tint.b);
     }
     pidx.push(pb, pb + 1, pb + 2, pb, pb + 2, pb + 3);
   });
@@ -298,12 +465,14 @@ export function buildArenaGeometry(): ArenaGeometry {
   cones.setAttribute('aTarget', new Float32BufferAttribute(ct, 3));
   cones.setAttribute('aPhase', new Float32BufferAttribute(cph, 1));
   cones.setAttribute('aU', new Float32BufferAttribute(cu, 1));
+  cones.setAttribute('aTint', new Float32BufferAttribute(cTint, 3));
   cones.setIndex(cidx);
   const pools = new BufferGeometry();
   pools.setAttribute('position', new Float32BufferAttribute(pp, 3));
   pools.setAttribute('aApex', new Float32BufferAttribute(pa, 3));
   pools.setAttribute('aTarget', new Float32BufferAttribute(pt, 3));
   pools.setAttribute('aPhase', new Float32BufferAttribute(pph, 1));
+  pools.setAttribute('aTint', new Float32BufferAttribute(pTint, 3));
   pools.setIndex(pidx);
   for (const geo of [cones, pools, screens]) {
     geo.boundingSphere = null;
@@ -315,5 +484,22 @@ export function buildArenaGeometry(): ArenaGeometry {
   }
   screens.computeBoundingSphere();
 
-  return { structure: g.toGeometry(), led: led.toGeometry(), screens, cones, pools, tiers, spots };
+  const ribbons = new BufferGeometry();
+  ribbons.setAttribute('position', new Float32BufferAttribute(rp, 3));
+  ribbons.setAttribute('uv', new Float32BufferAttribute(ruv, 2));
+  ribbons.setAttribute('aInfo', new Float32BufferAttribute(rinfo, 4));
+  ribbons.setIndex(ridx);
+  ribbons.computeBoundingSphere();
+  const barrier = new BufferGeometry();
+  barrier.setAttribute('position', new Float32BufferAttribute(bp, 3));
+  barrier.setAttribute('uv', new Float32BufferAttribute(buv, 2));
+  barrier.setIndex(bidx);
+  barrier.computeBoundingSphere();
+
+  return {
+    structure: g.toGeometry(), led: led.toGeometry(), screens, cones, pools, ribbons, barrier, tiers,
+    spots: spots.map((x) => ({ pos: x.pos, target: x.target })),
+    coneIndexPerBeam: (rings.length - 1) * RAD * 6,
+    beamCount: spots.length,
+  };
 }

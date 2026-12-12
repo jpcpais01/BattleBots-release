@@ -24,7 +24,9 @@ import { MotionTrails } from '../fx/trail';
 import type { BcFighter } from '../render/broadcast';
 import { FightCamera } from '../render/fightCamera';
 import type { GameRenderer } from '../render/renderer';
+import { MANUFACTURERS } from '../bots/data/manufacturers';
 import { ArenaScene } from './arena';
+import type { ScreenInfo } from './arena/signage';
 import { StretcherStage } from './stretcher';
 import type { GameScene, SceneContext } from './types';
 import { VictoryStage } from './victory';
@@ -183,7 +185,7 @@ export class FightScene implements GameScene {
     };
 
     // ---- presentation -------------------------------------------------------------------------
-    this.particles = new Particles(this.arena.theme.id === 'neon' ? 1100 : 1000, 0.02);
+    this.particles = new Particles(this.gl.quality.particles + (this.arena.theme.id === 'neon' ? 100 : 0), 0.02);
     this.scene.add(this.particles.mesh);
     this.trails = new MotionTrails(8);
     this.scene.add(this.trails.mesh);
@@ -413,6 +415,7 @@ export class FightScene implements GameScene {
       v.bot.root.position.z += (this.fxRng.next() - 0.5) * 2 * k;
     }
     this.arena.tickEnv(frameDt, 0.25 + 0.55 * clamp(this.excite, 0, 1) + (this.phase === 'victory' ? 0.5 : 0));
+    this.feedScreens();
     this.particles.setTime(this.simT + alpha / 60);
     this.damageFx(frameDt);
     this.updateTrails(frameDt);
@@ -674,6 +677,8 @@ export class FightScene implements GameScene {
     this.excite = 0.8;
     sfx('sfx:bell', { kind: 'end' });
     sfx('sfx:crowd', { kind: 'cheer', intensity: 0.9 });
+    this.arena.crowdCue('wave');
+    this.arena.crowdCue('flash', 0.8);
     if (!this.skipping) this.hud.callout(`END OF ROUND ${r}`, 'info', false);
     this.comm.cooldown0();
     this.comm.say('roundEnd', 0, { r });
@@ -791,6 +796,23 @@ export class FightScene implements GameScene {
     loop.timeScale = this.userTimeScale * f;
   }
 
+  private screenInfo: ScreenInfo | null = null;
+
+  /** keep the arena's big screens showing the live match card (names, frame makers, health, round) */
+  private feedScreens(): void {
+    const [a, b] = this.fighters;
+    let i = this.screenInfo;
+    if (!i) {
+      const ma = MANUFACTURERS[a.dominantMaker()], mb = MANUFACTURERS[b.dominantMaker()];
+      i = this.screenInfo = { nameA: this.names[0], nameB: this.names[1], makerA: ma.name, makerB: mb.name, hpA: 1, hpB: 1, round: 1, rounds: TUNE.rounds, colA: ma.accent, colB: mb.accent };
+    }
+    i.hpA = a.hpPct();
+    i.hpB = b.hpPct();
+    i.round = this.round;
+    i.banner = this.phase === 'ko' || this.phase === 'victory' ? 'K.O.' : undefined;
+    this.arena.setScreenInfo(i);
+  }
+
   // ---- combat presentation ---------------------------------------------------------------------------
 
   private onHit(e: HitEvent, a: Fighter, d: Fighter): void {
@@ -822,6 +844,8 @@ export class FightScene implements GameScene {
     }
     // clean hit: flash, sparks, chips, shake, hit-stop, haptics
     this.cam.bc.hit(e.x, e.y, e.z, force, e.crit, e.knockdown, e.detached);
+    if (e.knockdown) this.arena.crowdCue('gasp', 0.7);
+    else if (e.crit || force >= 0.85) this.arena.crowdCue('flash', 0.5 + force * 0.4);
     if (e.knockdown) this.comm.say('knock', a.idx, { m: e.moveId });
     else if (!e.detached) this.comm.hit(a.idx, e.part, e.moveId, e.crit, a.comboCount);
     if (e.knockdown) this.replayEvent('knockdown', 70 + force * 10, e.x, e.y, e.z, e.dx, e.dz, 'KNOCKDOWN');
@@ -886,6 +910,8 @@ export class FightScene implements GameScene {
     this.excite = 1.2;
     sfx('sfx:detach', { part, fighter: d.idx, force });
     sfx('sfx:crowd', { kind: 'gasp', intensity: 1 });
+    this.arena.crowdCue('gasp', 1);
+    this.arena.crowdCue('flash', 1.2);
     if (d.idx === this.playerIdx || d.opp.idx === this.playerIdx) haptics.play('warning', 1);
     this.gl.post.pulseChroma(1);
   }
@@ -893,6 +919,7 @@ export class FightScene implements GameScene {
   private onFall(f: Fighter, force: number): void {
     if (this.skipping) return;
     this.particles.dust(f.x, f.z, 8, 0.5, 1.2);
+    this.arena.crowdCue('gasp', 0.45);
     this.cam.addTrauma(0.25 + force * 0.15);
     sfx('sfx:fall', { fighter: f.idx, force });
   }
@@ -905,6 +932,9 @@ export class FightScene implements GameScene {
     this.comm.say(m === 'KO_COUNT' ? 'koCount' : m === 'DECISION' ? 'decision' : 'ko', w.idx);
     this.cam.koSide = this.fxRng.sign();
     sfx('sfx:ko', { fighter: l.idx, method: m });
+    this.arena.crowdCue('gasp', 1);
+    this.arena.crowdCue('flash', 1.3);
+    this.arena.crowdCue('wave');
     sfx('sfx:bell', { kind: 'end' });
     haptics.play(w.idx === this.playerIdx ? 'success' : 'warning', 1);
     this.excite = 1.2;
@@ -949,6 +979,8 @@ export class FightScene implements GameScene {
     this.excite = 1.3;
     sfx('sfx:explosion', { size: 1.4, x, y, z });
     sfx('sfx:crowd', { kind: 'gasp', intensity: 1 });
+    this.arena.crowdCue('gasp', 1);
+    this.arena.crowdCue('flash', 1.4);
     haptics.play('heavy', 1.5);
     f.bot.hitPart('chest', 'C', 1, _v.set(x, y, z));
     f.bot.setPartDamage('chest', 'C', 1);
