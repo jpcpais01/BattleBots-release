@@ -377,6 +377,8 @@ export class GrappleSystem {
 
   /** world point of anchor `a` on `p` (side +1 its left, -1 its right) */
   anchor(p: Fighter, a: AnchorId, side: number, out: Vector3): Vector3 {
+    // an arm that has been torn off is debris in the world: its joints are no place to hold, use the shoulder stump instead
+    if ((a === 'wrist' || a === 'elbow') && p.detached[side >= 0 ? 'armL' : 'armR']) a = 'shoulder';
     const bot = p.bot;
     const J = bot.joints;
     const r = bot.rig;
