@@ -424,6 +424,7 @@ export class GarageScene implements GameScene {
       this.turntable.visible = true;
       this.rig.autoSpin = 0.25;
       this.set.setVersus(null);
+      this.set.setContact(null);
       this.rimA.color.set(this.accent);
       this.rimB.color.set(0xff9a5a);
     }
@@ -442,6 +443,7 @@ export class GarageScene implements GameScene {
     eb.setHandPose('both', 'fist');
     this.versus = { group: grp, enemy: eb };
     // corner colours: the player's side blue, the rival's amber-red; the back rim lights follow
+    this.set.setContact([{ x: -1.25, z: 0, color: 0x3d8bff }, { x: 1.25, z: 0, color: 0xff6a2a }]);
     this.set.setVersus(names ? [{ name: names[0], color: 0x3d8bff }, { name: names[1], color: 0xff6a2a }] : null);
     this.rimA.color.set(0xff7a3a);
     this.rimB.color.set(0x4f8cff);

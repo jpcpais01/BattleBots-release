@@ -92,6 +92,8 @@ export class GlobeScene implements GameScene {
   viewShift = 0;
   viewShiftTarget = 0;
   autoSpin = 0.05;
+  /** true while a DOM overlay draws the numbered pin badges + labels (the map screen): the 3D head and badge sprite hide so each cup has one marker, not two */
+  domMarkers = false;
   /** camera distance (zoom) */
   dist = DIST_DEFAULT;
   distT = DIST_DEFAULT;
@@ -474,7 +476,7 @@ export class GlobeScene implements GameScene {
     this.cloudMat.uniforms.uCloudU.value = cloudU;
     this.skyMat.uniforms.uTime.value = this.time;
     this.moon.rotation.y += dt * 0.12;
-    this.moon.position.y = 0.66 + Math.sin(this.time * 0.6) * 0.03;
+    this.moon.position.y = 0.44 + Math.sin(this.time * 0.6) * 0.03;
     this.moonMat.uniforms.uSunV.value.copy(this.sunW);
 
     // pins: pulse + head spin, the focused cup is bigger
@@ -489,6 +491,7 @@ export class GlobeScene implements GameScene {
       p.core.position.y = 0.28 + (p.vis === 'locked' ? -0.28 : Math.sin(this.time * 2.4 + p.lat) * 0.008);
       p.core.scale.set(0.8, p.vis === 'locked' ? 0.8 : 1.3, 0.8);
       p.badge.position.y = p.core.position.y + 0.07;
+      p.core.visible = p.badge.visible = !this.domMarkers;
     }
     for (const a of this.arcs) a.mat.uniforms.uTime.value = this.time;
     this.orbitMat.uniforms.uTime.value = this.time;

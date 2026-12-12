@@ -62,8 +62,8 @@ export const HUD_CSS = /* css */ `
 .bb-panel.r .bb-fill,.bb-panel.r .bb-trail{transform-origin:left center}
 .bb-fill{background:linear-gradient(180deg,var(--hpc2),var(--hpc) 48%,var(--hpc3));z-index:1}
 .bb-bar.low .bb-fill{animation:bb-lowhp .8s ease-in-out infinite}
-/* the damage trail: a flat translucent white chunk behind the fill that holds for a beat and drains inside half a second */
-.bb-trail{z-index:0;background:rgba(255,255,255,.45);opacity:1}
+/* the damage trail: a dark-red chunk behind the fill (clearly "lost" health, never brighter than the fill) that holds for a beat and drains inside half a second */
+.bb-trail{z-index:0;background:linear-gradient(180deg,rgba(196,48,54,.86),rgba(163,37,42,.82) 50%,rgba(112,22,28,.86));opacity:1}
 .bb-sub{display:flex;align-items:center;justify-content:flex-start;gap:calc(var(--u)*1.6);height:calc(var(--u)*3.2)}
 .bb-panel.r .bb-sub{flex-direction:row-reverse}
 .bb-spl{position:relative;z-index:2;flex:0 0 auto;display:flex;align-items:center;gap:calc(var(--u)*.9);font:800 max(8.5px,calc(var(--u)*2.45))/1 var(--f-ui);font-style:normal;letter-spacing:.14em;text-transform:uppercase;color:#7cc8ff;transition:color .2s}
@@ -128,11 +128,12 @@ export const HUD_CSS = /* css */ `
 .bb-num.me{color:#ff9a9a}
 .bb-num.crit{color:#ffd23a;font-size:calc(var(--u)*6.4)}
 .bb-num.pop{animation:bb-num .8s cubic-bezier(.15,.8,.3,1) forwards}
-.bb-combo{position:absolute;top:36%;opacity:0;line-height:.9;display:flex;flex-direction:column;gap:calc(var(--u)*.6)}
-.bb-combo.l{left:calc(var(--sl) + var(--pad))}
-.bb-combo.r{right:calc(var(--sr) + var(--pad));align-items:flex-end}
-.bb-combo b{display:block;font:800 italic calc(var(--u)*10)/.85 var(--f-disp);color:#ffd23a;text-shadow:0 1px 0 rgba(0,0,0,.6),0 0 calc(var(--u)*3) rgba(0,0,0,.6);padding-right:.06em}
-.bb-combo span{font:700 var(--t-xs)/1 var(--f-ui);letter-spacing:.24em;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.8)}
+.bb-combo{position:absolute;z-index:3;top:calc(var(--st) + var(--u)*31);opacity:0;display:flex;align-items:baseline;gap:calc(var(--u)*1.6);line-height:1;padding:calc(var(--u)*1.1) calc(var(--u)*4.4) calc(var(--u)*1.3) calc(var(--u)*2.4);
+  background:linear-gradient(90deg,rgba(6,8,13,.9),rgba(6,8,13,.78) 70%,rgba(6,8,13,.5));clip-path:var(--hs);box-shadow:inset 3px 0 0 #ffd23a}
+.bb-combo.l{left:calc(var(--sl) + var(--pad) - var(--u)*2)}
+.bb-combo.r{right:calc(var(--sr) + var(--pad) - var(--u)*2);flex-direction:row-reverse;padding:calc(var(--u)*1.1) calc(var(--u)*2.4) calc(var(--u)*1.3) calc(var(--u)*4.4);clip-path:var(--hsr);box-shadow:inset -3px 0 0 #ffd23a;background:linear-gradient(270deg,rgba(6,8,13,.9),rgba(6,8,13,.78) 70%,rgba(6,8,13,.5))}
+.bb-combo b{display:block;font:800 italic calc(var(--u)*8)/.85 var(--f-disp);color:#ffd23a;text-shadow:0 1px 0 rgba(0,0,0,.6);padding-right:.06em;font-variant-numeric:tabular-nums}
+.bb-combo span{font:700 var(--t-xs)/1 var(--f-ui);letter-spacing:.2em;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.8);white-space:nowrap}
 .bb-combo.pop{animation:bb-combo .28s cubic-bezier(.2,1.2,.4,1) forwards}
 .bb-count{position:absolute;left:0;right:0;top:26%;text-align:center;font:800 italic calc(var(--u)*18)/.85 var(--f-disp);text-transform:uppercase;opacity:0;color:#fff;letter-spacing:.02em;
   text-shadow:0 1px 0 rgba(0,0,0,.6),0 0 calc(var(--u)*5) rgba(0,0,0,.6)}
@@ -167,25 +168,29 @@ export const HUD_CSS = /* css */ `
 .bb-vstxt{flex:0 0 auto;font:900 italic calc(var(--u)*16)/.8 var(--f-disp);color:var(--brand-hi);padding-right:.08em;text-shadow:0 3px 0 rgba(120,50,0,.7),0 0 calc(var(--u)*5) rgba(255,150,20,.5);animation:bb-vs .5s cubic-bezier(.2,1,.4,1) .25s both}
 
 /* ---------- result banner / caption ---------- */
-/* compact title-safe band at the very top (the plates are hidden by then): [VICTORY|DEFEAT] KNOCKOUT, then "<WINNER> WINS - <LOSER> COUNTED OUT". ~60 px tall at 844x390 */
-.bb-result{--wc:#ffc43c;position:absolute;left:0;right:0;top:calc(var(--st) + var(--u)*2.6);text-align:center;opacity:0;pointer-events:none;padding:calc(var(--u)*1.2) 0 calc(var(--u)*1.5);color:var(--wc);display:flex;flex-direction:column;align-items:center;gap:calc(var(--u)*.7)}
-.bb-result::before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,transparent,rgba(5,7,12,.84) 16%,rgba(5,7,12,.84) 84%,transparent);border-top:1px solid color-mix(in srgb,var(--wc) 45%,transparent);border-bottom:2px solid var(--wc);box-shadow:0 0 calc(var(--u)*5) color-mix(in srgb,var(--wc) 32%,transparent)}
-.bb-result::after{content:"";position:absolute;left:0;right:0;top:0;bottom:0;z-index:-1;background:linear-gradient(100deg,transparent 30%,color-mix(in srgb,var(--wc) 26%,transparent) 50%,transparent 70%);transform:translateX(-100%)}
+/* the KO card: a full-width lower-third band (winner's upper body stays clear): [VICTORY|DEFEAT tag over KNOCKOUT] | [winner name, maker chip, how it ended]. Everything else (coach, 1x / skip, count, combo, ticker) hides while it shows. */
+.bb-result{--wc:#ffc43c;position:absolute;left:0;right:0;bottom:calc(var(--sb) + var(--u)*2.6);text-align:left;opacity:0;pointer-events:none;color:var(--wc);display:flex;align-items:center;justify-content:center;gap:calc(var(--u)*5);
+  padding:calc(var(--u)*2.6) calc(var(--sr) + var(--pad)) calc(var(--u)*2.8) calc(var(--sl) + var(--pad));z-index:8}
+.bb-result::before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,rgba(5,7,12,0),rgba(5,7,12,.9) 9%,rgba(5,7,12,.92) 91%,rgba(5,7,12,0));border-top:1px solid color-mix(in srgb,var(--wc) 55%,transparent);border-bottom:max(2px,calc(var(--u)*.7)) solid var(--wc);box-shadow:0 0 calc(var(--u)*6) color-mix(in srgb,var(--wc) 34%,transparent)}
+.bb-result::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(100deg,transparent 30%,color-mix(in srgb,var(--wc) 28%,transparent) 50%,transparent 70%);transform:translateX(-100%)}
 .bb-result.in::after{animation:bb-sweep 1.1s .35s ease-out both}
-.bb-result .rs-top{display:flex;align-items:center;justify-content:center;gap:calc(var(--u)*3)}
+.bb-result .rs-l{display:flex;flex-direction:column;align-items:flex-start;gap:calc(var(--u)*1.1);flex:0 0 auto}
 .bb-result .rs-tag span{display:block;padding:calc(var(--u)*.9) calc(var(--u)*3.2);clip-path:var(--hs);background:var(--wc);color:#10131a;font:900 italic max(10px,calc(var(--u)*3.2))/1 var(--f-disp);letter-spacing:.24em;text-indent:.24em;text-transform:uppercase}
-.bb-result .rs-big{display:block;font:900 italic calc(var(--u)*10.5)/.9 var(--f-disp);letter-spacing:.06em;text-transform:uppercase;padding-right:.04em;text-shadow:0 calc(var(--u)*.6) 0 rgba(0,0,0,.65),0 0 calc(var(--u)*5) color-mix(in srgb,var(--wc) 50%,transparent)}
-.bb-result .rs-big span{display:inline-block;color:color-mix(in srgb,var(--wc) 55%,#fff);-webkit-text-stroke:calc(var(--u)*.35) rgba(0,0,0,.55);paint-order:stroke fill}
-.bb-result .rs-who{display:flex;align-items:baseline;justify-content:center;gap:calc(var(--u)*2.2);color:#fff;white-space:nowrap}
-.bb-result .rs-who em{font:800 italic calc(var(--u)*4.6)/1 var(--f-disp);font-style:italic;text-transform:uppercase;letter-spacing:.06em;text-shadow:0 1px 2px rgba(0,0,0,.8)}
-.bb-result .rs-who em.w{color:#fff}.bb-result .rs-who em.w b{color:var(--wc);font-weight:inherit}
-.bb-result .rs-who em.w small{font-style:normal;margin:0 .5em 0 .3em;vertical-align:.12em;color:color-mix(in srgb,var(--wc) 70%,#fff)}
-.bb-result .rs-who em.l{color:var(--tx2);font-size:calc(var(--u)*3.9)}
-.bb-result .rs-who small{font:700 max(9px,calc(var(--u)*2.6))/1 var(--f-ui);letter-spacing:.2em;text-transform:uppercase;color:var(--wc)}
-.bb-result .rs-who i{display:block;width:1px;height:calc(var(--u)*3.6);background:rgba(255,255,255,.3);align-self:center}
+.bb-result .rs-big{display:block;font:900 italic calc(var(--u)*14)/.88 var(--f-disp);letter-spacing:.05em;text-transform:uppercase;padding-right:.05em;white-space:nowrap;text-shadow:0 calc(var(--u)*.7) 0 rgba(0,0,0,.65),0 0 calc(var(--u)*6) color-mix(in srgb,var(--wc) 55%,transparent)}
+.bb-result .rs-big span{display:inline-block;color:color-mix(in srgb,var(--wc) 40%,#fff);-webkit-text-stroke:calc(var(--u)*.4) rgba(0,0,0,.55);paint-order:stroke fill}
+.bb-result .rs-sep{flex:0 0 auto;align-self:stretch;width:max(2px,calc(var(--u)*.6));background:linear-gradient(180deg,transparent,var(--wc) 20%,var(--wc) 80%,transparent);opacity:.85;transform:skewX(-14deg)}
+.bb-result .rs-r{display:flex;flex-direction:column;align-items:flex-start;gap:calc(var(--u)*1.3);min-width:0;flex:0 1 auto}
+.bb-result .rs-win{display:flex;align-items:baseline;gap:calc(var(--u)*2.4);min-width:0;max-width:100%}
+.bb-result .rs-nm{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:900 italic calc(var(--u)*8.6)/1 var(--f-disp);letter-spacing:.03em;text-transform:uppercase;color:#fff;padding-right:.06em;text-shadow:0 calc(var(--u)*.5) 0 rgba(0,0,0,.6)}
+.bb-result .rs-wins{flex:0 0 auto;font:800 italic calc(var(--u)*4.6)/1 var(--f-disp);letter-spacing:.14em;text-transform:uppercase;color:var(--wc)}
+.bb-result .rs-mk{display:inline-flex;align-items:center;gap:calc(var(--u)*1.6);font:800 max(9px,calc(var(--u)*2.8))/1 var(--f-ui);letter-spacing:.2em;text-transform:uppercase;color:color-mix(in srgb,var(--wc) 70%,#fff)}
+.bb-result .rs-mk::before{content:"";width:calc(var(--u)*2.4);height:calc(var(--u)*2.4);background:var(--wc);clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%)}
+.bb-result .rs-how{font:800 italic calc(var(--u)*4.4)/1 var(--f-disp);letter-spacing:.07em;text-transform:uppercase;color:var(--tx2);white-space:nowrap}
 .bb-result.lose .rs-tag span{background:#ff6470}
 .bb-result.in{animation:bb-res .6s cubic-bezier(.2,1,.3,1) forwards}
 .bb-result.out{animation:bb-fade .45s ease-in forwards}
+/* while the card is up the fight chrome stays out of the way */
+.bb-fight.resulting :is(.bb-coach,.bb-spec,.bb-ref,.bb-combo,.bb-count,.bb-call,.bb-ticker,.bb-caption,.bb-ff,.bb-num,.bb-spc){opacity:0!important;visibility:hidden!important;pointer-events:none!important;animation:none!important}
 .bb-caption{position:absolute;left:50%;bottom:calc(var(--sb) + var(--u)*16);transform:translateX(-50%);padding:calc(var(--u)*1.6) calc(var(--u)*4);font:800 italic calc(var(--u)*4.4)/1 var(--f-disp);letter-spacing:.05em;text-transform:uppercase;white-space:nowrap;opacity:0;
   background:rgba(8,10,16,.72);clip-path:var(--hs);color:var(--tx)}
 .bb-caption.in{animation:bb-cap 4.2s ease forwards}
@@ -349,6 +354,6 @@ html.fx .bb-rpl .vg{background:radial-gradient(ellipse 80% 78% at 50% 50%,rgba(0
 @keyframes bb-cardR{from{opacity:0;transform:translateX(30vw)}to{opacity:1;transform:none}}
 @keyframes bb-vs{from{opacity:0;transform:scale(1.8)}to{opacity:1;transform:none}}
 @keyframes bb-fade{to{opacity:0}}
-@keyframes bb-res{0%{opacity:0;transform:translateY(-8px) scale(1.12)}60%{opacity:1;transform:scale(.98)}100%{opacity:1;transform:scale(1)}}
+@keyframes bb-res{0%{opacity:0;transform:translateY(22px)}60%{opacity:1;transform:translateY(-2px)}100%{opacity:1;transform:none}}
 @keyframes bb-cap{0%{opacity:0;transform:translateX(-50%) translateY(10px)}10%{opacity:1;transform:translateX(-50%)}86%{opacity:1}100%{opacity:0}}
 `;

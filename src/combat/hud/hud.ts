@@ -348,15 +348,22 @@ export class FightHud {
     // the card says who won and who lost in plain words: "<WINNER> WINS" over "<LOSER> COUNTED OUT"
     const how = /COUNTED/i.test(sub) ? 'counted out' : /HEAD/i.test(sub) ? 'lost its head' : /ARMS/i.test(sub) ? 'disarmed' : /LEGS/i.test(sub) ? 'legs taken out' : /REACTOR/i.test(sub) ? 'reactor overload' : /CORE/i.test(sub) ? 'core collapsed' : sub.toLowerCase();
     const second = decision
-      ? '<em class="l">on the judges’ cards</em>'
-      : `<em class="l">${escapeHtml(loser)} ${escapeHtml(how)}</em>`;
+      ? '<span class="rs-how">on the judges’ cards</span>'
+      : `<span class="rs-how">${escapeHtml(loser)} ${escapeHtml(how)}</span>`;
     this.resultEl.className = `bb-result ${win ? 'win' : 'lose'} in`;
     this.resultEl.style.setProperty('--wc', hex(m.accent));
-    this.resultEl.innerHTML = `<div class="rs-top"><div class="rs-tag"><span>${win ? 'Victory' : 'Defeat'}</span></div><b class="rs-big"><span>${decision ? 'DECISION' : 'KNOCKOUT'}</span></b></div>
-      <div class="rs-who"><em class="w"><b>${escapeHtml(this.names[wi])}</b> <small>${m.name}</small> wins</em><i></i>${second}</div>`;
+    this.resultEl.innerHTML = `<div class="rs-l"><div class="rs-tag"><span>${win ? 'Victory' : 'Defeat'}</span></div><b class="rs-big"><span>${decision ? 'DECISION' : 'KNOCKOUT'}</span></b></div>
+      <i class="rs-sep"></i>
+      <div class="rs-r"><div class="rs-win"><span class="rs-nm">${escapeHtml(this.names[wi])}</span><span class="rs-wins">wins</span></div><span class="rs-mk">${m.name}</span>${second}</div>`;
+    // the card owns the screen: clear every transient overlay (an unfinished "X DOWN" count included) and hide the fight chrome
+    for (const e of this.refEls) e.classList.remove('pop', 'final');
+    this.refT[0] = this.refT[1] = 0;
+    this.countEl.classList.remove('pop');
+    this.root.classList.add('resulting');
   }
 
   hideResultCard(): void {
+    this.root.classList.remove('resulting');
     this.resultEl.classList.remove('in');
     this.resultEl.classList.add('out');
   }
