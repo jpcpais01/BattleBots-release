@@ -788,6 +788,7 @@ export class Fighter {
     let speedMul = 1;
     const r = this.runner;
     const moving = this.state === 'idle' || this.state === 'move';
+    let pacing = false;
     let speedCap = 1;
     if (this.locked && this.walkTo) {
       const dx = this.walkTo.x - this.x;
@@ -803,6 +804,32 @@ export class Fighter {
         fwd = lz;
         speedCap = this.walkTo.speed * clamp(d / 0.8, 0.25, 1);
       } else this.walkTo = null;
+    } else if (this.locked && this.state === 'idle' && opp.state === 'down') {
+      // sent to a neutral corner for the count and arrived: pace there (a slow walk back and forth, turning to watch), never a statue
+      if (!this.paceSet) {
+        this.paceSet = true;
+        this.paceX = this.x;
+        this.paceZ = this.z;
+      }
+      const ph = this.t * 0.9 + this.idx * 1.7;
+      let ax = this.paceX - opp.x;
+      let az = this.paceZ - opp.z;
+      const al = hyp2(ax, az) || 1;
+      ax /= al;
+      az /= al;
+      const tx = this.paceX - az * Math.sin(ph) * 0.7 + ax * 0.15 * Math.sin(ph * 0.5);
+      const tz = this.paceZ + ax * Math.sin(ph) * 0.7 + az * 0.15 * Math.sin(ph * 0.5);
+      const dx = tx - this.x;
+      const dz = tz - this.z;
+      const d = hyp2(dx, dz);
+      if (d > 0.1) {
+        const c = Math.cos(this.yaw);
+        const sn = Math.sin(this.yaw);
+        side = (dx * c - dz * sn) / d;
+        fwd = (dx * sn + dz * c) / d;
+        speedCap = 0.4 * clamp(d / 0.5, 0.3, 1);
+        pacing = true;
+      }
     } else if (moving && this.fightLive && !this.locked) {
       fwd = inp.fwd;
       side = inp.side;
@@ -843,7 +870,8 @@ export class Fighter {
     }
     if (this.state === 'move' && r.cm) speedMul = r.cm.def.moveMul ?? (r.cm.def.kind === 'strike' || r.cm.def.kind === 'special' ? 0.12 : r.cm.def.kind === 'taunt' || r.cm.def.kind === 'victory' ? 0 : 0.1);
     else if (this.state !== 'idle') speedMul = 0;
-    if (this.state === 'idle' && this.locked && !this.walkTo) speedMul = 0;
+    if (this.state === 'idle' && this.locked && !this.walkTo && !pacing) speedMul = 0;
+    if (opp.state !== 'down') this.paceSet = false;
     // damage state affects mobility
     let maxSpeed = this.stats.speed * speedMul * speedCap;
     if (this.oneLegged) maxSpeed *= 0.52;
@@ -979,6 +1007,9 @@ export class Fighter {
 
   private downLifeT = 0.4;
   private triedRise = false;
+  private paceSet = false;
+  private paceX = 0;
+  private paceZ = 0;
   private stirKind = 0;
   private stirSg = 1;
   private stirAmp = 0;

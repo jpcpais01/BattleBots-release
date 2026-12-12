@@ -131,7 +131,7 @@ addGrapple({
       cues: [{ t: 1.1, type: 'stomp', arg: 2 }],
     };
   },
-  place: [[0, NaN, 0, 0], [0.22, 0.9, 0, 0], [0.4, 0.64, 0.08, 0], [0.74, 0.3, 0.26, 0], [1.04, -0.05, 0.38, 0], [1.32, -0.62, 0.32, 0], [2.2, -0.62, 0.32, 0]],
+  place: [[0, NaN, 0, 0], [0.22, 0.9, 0, 0], [0.4, 0.64, 0.08, 0], [0.74, 0.3, 0.26, 0], [1.04, -0.05, 0.38, 0], [1.32, -0.8, 0.34, 0], [2.2, -0.86, 0.34, 0]],
   root: [[0, 0, 0, 0], [0.3, 0.02, 0, 0], [0.7, 0.14, 0, PI], [1.32, 0.14, 0, PI], [1.8, 0.1, 0, PI * 0.5], [2.2, 0.1, 0, PI * 0.5]],
   atkHolds: [{ hand: 0, a: 'elbow', t0: 0, t1: 0.34 }, { hand: 1, a: 'waist', t0: 0, t1: 0.34 }],
   vicHolds: [{ hand: 0, a: 'shoulder', t0: 0.05, t1: 0.26 }, { hand: 1, a: 'shoulder', t0: 0.05, t1: 0.26 }],
@@ -166,8 +166,8 @@ addGrapple({
       [0.24, { ...BRACE, pDrop: 0.1, sPitch: 0.2, nPitch: 0.1 }],
       [0.28, { ...BRACE, pDrop: 0.05, sPitch: 0.3, pZ: 0.06, nPitch: 0.2 }],
       // lifted and laid back across the arms
-      [0.4, air(0.95, -0.9, { ...FLAIL, sPitch: -0.1, nPitch: -0.3, pZ: 0 }, 0.55)],
-      [0.22, air(1.5, -1.5, { ...FLAIL, ax0: 0.9, ay0: -0.1, az0: 0.1, ax1: 0.8, ay1: -0.1, az1: 0.1, sPitch: 0, nPitch: -0.4, pZ: -0.3 }, 0.6)],
+      [0.4, air(1.25, -0.9, { ...FLAIL, sPitch: -0.1, nPitch: -0.3, pZ: 0 }, 0.55)],
+      [0.22, air(1.85, -1.5, { ...FLAIL, ax0: 0.9, ay0: -0.1, az0: 0.1, ax1: 0.8, ay1: -0.1, az1: 0.1, sPitch: 0, nPitch: -0.4, pZ: -0.3 }, 0.6)],
       // slammed down on the back
       [0.22, air(0.35, -1.55, { ax0: 0.95, ay0: -0.2, az0: 0, aex0: 0.5, aey0: -0.5, hand0: 1, ax1: 0.6, ay1: -0.2, az1: 0.1, hand1: 1, sPitch: 0.0, nPitch: -0.45, pZ: -0.45, aim0: 0, aim1: 0 }, 0.1)],
       [0.3, air(-0.08, -1.5, { ax0: 0.95, ay0: -0.4, az0: 0, aex0: 0.4, aey0: -0.6, ax1: 0.12, ay1: -0.38, az1: 0.24, aex1: 0.8, aey1: -0.3, hand0: 1, hand1: 5, pZ: -0.45, sYaw: 0.28, sRoll: -0.1, pRoll: 0.16, nPitch: -0.18, nRoll: 0.35, nYaw: 0.4, aim0: 0, aim1: 0 }, 0.1)],

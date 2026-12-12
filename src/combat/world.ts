@@ -255,7 +255,7 @@ export class World {
         }
       }
     }
-    if (worst > 0.05) this.clinchGap = Math.min(0.45, this.clinchGap + Math.min(0.016, (worst - 0.05) * 0.4));
+    if (worst > 0.05) this.clinchGap = Math.min(0.45, this.clinchGap + Math.min(0.03, (worst - 0.05) * 0.6));
     else if (worst < 0.02) this.clinchGap = Math.max(0, this.clinchGap - 0.002);
     const want = (a.chestR() + b.chestR()) * 1.06 + 0.09 + this.clinchGap;
     let cx = (a.x + b.x) * 0.5;
@@ -347,6 +347,9 @@ export class World {
       if (la > 0.3 && lb <= 0.3) this.stepOffLying(a, b);
       if (lb > 0.3 && la <= 0.3) this.stepOffLying(b, a);
     } else {
+      // a bot getting up off the floor (still 'down', most of the way upright) rises clear of the other: the standing one steps aside
+      if (a.state === 'down' && b.state !== 'down') this.stepOffLying(a, b);
+      if (b.state === 'down' && a.state !== 'down') this.stepOffLying(b, a);
       const dx = b.x - a.x;
       const dz = b.z - a.z;
       const d = hyp2(dx, dz) || 1e-4;
@@ -463,9 +466,9 @@ export class World {
   private stepOffLying(l: Fighter, o: Fighter): void {
     let px = 0, pz = 0, worst = 0;
     for (const h of l.hurt) {
-      if (!h.alive || h.part === 'fistL' || h.part === 'fistR') continue;
+      if (!h.alive) continue;
       for (const q of o.hurt) {
-        if (!q.alive || !(q.part === 'legL' || q.part === 'legR' || q.part === 'core')) continue;
+        if (!q.alive || q.part === 'fistL' || q.part === 'fistR' || q.part === 'armL' || q.part === 'armR') continue;
         const reach = visR(h.part, h.r) + visR(q.part, q.r);
         const dsq = segSegDistSq(q.ax, q.ay, q.az, q.bx, q.by, q.bz, h.ax, h.ay, h.az, h.bx, h.by, h.bz, seg);
         if (dsq >= reach * reach) continue;
@@ -488,7 +491,7 @@ export class World {
     }
     const n = hyp2(px, pz);
     if (n < 1e-4 || worst < 0.02) return;
-    const step = Math.min(worst * 0.5, 0.035);
+    const step = Math.min(worst * 0.5, 0.045);
     o.x += (px / n) * step;
     o.z += (pz / n) * step;
   }
@@ -722,7 +725,8 @@ export class World {
       ev.part = k;
       this.sink.hit?.(ev, a, d);
       // reaction: arms absorb, body rocks a little
-      d.anim.react.hit('arm', lx, dy * 0.4, lz, h.force * 0.8, ai, 0);
+      d.anim.react.hit('arm', lx * 0.4, dy * 0.4, lz, h.force * 0.8, ai, 0);
+      d.anim.react.kick(RS.drop, 1.2 * h.force);
       // the guard is driven back into the face and the hips give: both forearms and the pelvis rock back on their springs
       d.anim.react.kick(RS.a0X + 2, -1.1 * h.force);
       d.anim.react.kick(RS.a0X + 5, -1.1 * h.force);
