@@ -3,7 +3,8 @@ import { clamp, lerp, smoothstep, hyp3 } from '../anim/curves';
 import { MOVES } from '../anim/library';
 import type { BotBuild } from '../bots/data/types';
 import { Brain } from '../combat/brain';
-import { FightDirector } from '../combat/director';
+import { ReplaySystem, type ReplayClip, type ReplayDetach } from '../combat/replay';
+import { FightDirector, type DirectorEvent } from '../combat/director';
 import { isStyleId, MAKER_STYLE, type StyleId } from '../combat/styles';
 import { Fighter } from '../combat/fighter';
 import type { MatchOptions, MatchResult } from '../combat/match';
@@ -19,6 +20,7 @@ import type { GameLoop } from '../core/loop';
 import { DebrisField } from '../fx/debris';
 import { Particles } from '../fx/particles';
 import { MotionTrails } from '../fx/trail';
+import type { BcFighter } from '../render/broadcast';
 import { FightCamera } from '../render/fightCamera';
 import type { GameRenderer } from '../render/renderer';
 import { ArenaScene } from './arena';
@@ -58,6 +60,7 @@ export class FightScene implements GameScene {
   readonly world: World;
   readonly fighters: [Fighter, Fighter];
   readonly director: FightDirector;
+  readonly replay: ReplaySystem;
   readonly styles: [StyleId, StyleId];
   readonly particles: Particles;
   readonly trails: MotionTrails;
@@ -149,6 +152,7 @@ export class FightScene implements GameScene {
     // the player's bot fights as well as its Head lets it (reaction stat), the opponent at the cup's difficulty
     const react = fa.stats.reaction;
     const skillA = clamp(this.difficulty + (react < 185 ? 1 : react > 250 ? -1 : 0), 1, 5);
+    this.replay = new ReplaySystem(this.fighters);
     this.director = new FightDirector(this.world, fa, fb, this.styles, [skillA, this.difficulty], this.rng.fork('dir'));
     this.world.sink = {
       hit: (e, a, d) => this.onHit(e, a, d),
@@ -181,7 +185,8 @@ export class FightScene implements GameScene {
     this.scene.add(this.particles.mesh);
     this.trails = new MotionTrails(8);
     this.scene.add(this.trails.mesh);
-    this.cam = new FightCamera(this.camera);
+    this.cam = new FightCamera(this.camera, this.rng.fork('cam'));
+    this.director.onEvent = (e) => this.onDirEvent(e);
     const host = init.container ?? ctx.canvas.parentElement ?? document.body;
     this.ownsRoot = true;
     this.root = document.createElement('div');
@@ -283,6 +288,7 @@ export class FightScene implements GameScene {
     this.slowT = 0;
   }
   private skipFrameStart = 0;
+  private lastRenderSim = 0;
   private endSkip(): void {
     if (!this.skipping) return;
     this.skipping = false;
@@ -318,22 +324,74 @@ export class FightScene implements GameScene {
   }
 
   private simStep(dt: number): void {
+    // an instant replay owns the screen: the sim waits
+    if (this.replay.playing) return;
     this.simT += dt;
     this.phaseT += dt;
     this.stepPhase(dt);
     this.director.update(dt);
     this.world.update(dt);
     this.debris.update(dt);
+    if (this.phase === 'fight' || this.phase === 'ko' || this.phase === 'roundEnd') this.replay.record();
+    if (this.phase === 'fight') this.liveReplay();
     if (this.phase === 'victory') this.victory.update(dt);
     if (this.phase === 'stretcher') this.stretcher.update(dt);
     this.excite = Math.max(0, this.excite - dt * 0.35);
+  }
+
+  // ---- instant replays ---------------------------------------------------------------------------------------------
+
+  private replayMode: '' | 'live' | 'break' | 'ko' = '';
+  private lastReplayEnd = -99;
+  private koReplayDone = false;
+  private skippedKo = false;
+  private replayLimit = 0;
+
+  /** a big moment is in the can: show it again in slow motion, from a dramatic angle, then back to the live fight */
+  private liveReplay(): void {
+    if (this.skipping || this.world.over || this.simT - this.lastReplayEnd < 9 || this.replayLimit >= 5) return;
+    const c = this.replay.take(70);
+    if (!c || c.round !== this.world.round) return;
+    this.replayLimit++;
+    this.beginReplay(c, 'live');
+  }
+
+  private beginReplay(c: ReplayClip, mode: 'live' | 'break' | 'ko'): void {
+    this.replayMode = mode;
+    this.replay.start(c);
+    const style = c.kind === 'detach' || c.kind === 'ko' ? this.fxRng.int(0, 2) : this.fxRng.int(0, 3);
+    this.cam.bc.startReplay(c.fx, c.fy, c.fz, c.dx, c.dz, style, this.replay.duration(c));
+    this.hud.setReplay(true, c.label);
+    this.hud.hideRoundCard();
+    sfx('sfx:ui', { kind: 'whoosh' });
+    this.cam.addTrauma(0.1);
+  }
+
+  private endReplay(): void {
+    if (!this.replay.playing) return;
+    this.replay.stop();
+    this.cam.bc.stopReplay();
+    this.hud.setReplay(false);
+    this.lastReplayEnd = this.simT;
+    sfx('sfx:ui', { kind: 'whoosh' });
+    this.particles.clear();
+    const m = this.replayMode;
+    this.replayMode = '';
+    if (m === 'break') this.hud.showRoundCard(this.round, this.fighters, this.names, this.world.round);
+  }
+
+  private replayEvent(kind: ReplayClip['kind'], score: number, x: number, y: number, z: number, dx: number, dz: number, label: string, detach?: ReplayDetach): void {
+    if (this.skipping) return;
+    this.replay.event(kind, score, this.world.round, x, y, z, dx, dz, label, detach);
   }
 
   render(alpha: number, frameDt: number): void {
     if (this.disposed) return;
     this.arena.fitCamera();
     this.cam.aspect = this.camera.aspect;
-    for (let fi = 0; fi < 2; fi++) this.fighters[fi].anim.applyRender(alpha);
+    if (this.replay.playing) {
+      if (!this.paused && this.replay.render(frameDt)) this.endReplay();
+    } else for (let fi = 0; fi < 2; fi++) this.fighters[fi].anim.applyRender(alpha);
     // victim jitter while the sim is frozen on an impact
     if (this.jitterT > 0) {
       this.jitterT -= frameDt;
@@ -350,6 +408,12 @@ export class FightScene implements GameScene {
     const [fa, fb] = this.fighters;
     this.cam.a.set(fa.bot.root.position.x, 0, fa.bot.root.position.z);
     this.cam.b.set(fb.bot.root.position.x, 0, fb.bot.root.position.z);
+    this.fillBc(this.cam.bfa, fa);
+    this.fillBc(this.cam.bfb, fb);
+    this.cam.bctx.phase = this.phase;
+    this.cam.bctx.dir = this.director.phase;
+    this.cam.bctx.momentum = this.director.momentum;
+    this.cam.bctx.attacker = fa.attacking ? 0 : fb.attacking ? 1 : -1;
     if (this.phase === 'ko') {
       const l = this.fighters[this.koTarget];
       // frame the whole fallen body (head, hands, feet), not the root: a body lying along the arena can be 2.5 m long
@@ -372,10 +436,31 @@ export class FightScene implements GameScene {
     if (this.phase === 'victory') this.victory.render(frameDt);
     if (this.phase === 'stretcher') this.stretcher.render(frameDt);
     this.skipFrameStart = performance.now();
-    this.cam.update(frameDt);
+    // the camera clock follows the sim when many steps run between two renders (tools / fast-forward), real time otherwise
+    const simDelta = this.simT - this.lastRenderSim;
+    this.lastRenderSim = this.simT;
+    this.cam.update(Math.min(4, Math.max(frameDt, simDelta / this.speed)));
     this.particles.flush();
     this.hud.update(frameDt, this.world, this.phase);
     this.applyTimeScale(frameDt);
+  }
+
+  private fillBc(o: BcFighter, f: Fighter): void {
+    const p = f.bot.root.position;
+    o.x = p.x;
+    o.z = p.z;
+    o.h = f.bot.height;
+    o.r = f.radius;
+    f.bot.joints.head.getWorldPosition(_v);
+    o.hx = _v.x;
+    o.hy = _v.y;
+    o.hz = _v.z;
+    o.state = f.state;
+    o.attacking = f.attacking;
+  }
+
+  private onDirEvent(e: DirectorEvent): void {
+    if (e.kind === 'knockdown') this.cam.bc.knockdown(e.who === 0 ? 1 : -1);
   }
 
   /** smear ribbons behind the striking fist / foot (render-time, interpolated positions) */
@@ -470,8 +555,12 @@ export class FightScene implements GameScene {
         break;
       case 'roundEnd':
         if (this.phaseT > 0.9) {
+          // the round's best moment again (the sim waits), then the corner break with the stat card
+          this.replay.flush();
+          const best = this.skipping ? null : this.replay.bestOfRound(this.world.round);
           this.setPhase('break');
-          this.hud.showRoundCard(this.round, this.fighters, this.names, this.world.round);
+          if (best && best.score >= 30) this.beginReplay(best, 'break');
+          else this.hud.showRoundCard(this.round, this.fighters, this.names, this.world.round);
         }
         break;
       case 'break': {
@@ -494,7 +583,14 @@ export class FightScene implements GameScene {
       case 'ko': {
         // slow-mo handled in applyTimeScale; go to the victory scene once the fall has played out
         const need = this.world.outcome?.method === 'DECISION' ? 1.2 : 1.35;
-        if (this.phaseT > need) this.beginVictory();
+        if (this.phaseT > need) {
+          // the finishing blow again, from a dramatic angle, before the victory scene
+          const kc = !this.koReplayDone && !this.skippedKo ? this.replay.take(100, 'ko') : null;
+          if (kc) {
+            this.koReplayDone = true;
+            this.beginReplay(kc, 'ko');
+          } else this.beginVictory();
+        }
         break;
       }
       case 'victory':
@@ -529,6 +625,7 @@ export class FightScene implements GameScene {
     this.world.setLive(true);
     this.world.time = 0;
     this.director.startRound(this.world.round);
+    this.cam.bc.begin();
     this.hud.setRound(this.world.round);
   }
 
@@ -692,6 +789,9 @@ export class FightScene implements GameScene {
       return;
     }
     // clean hit: flash, sparks, chips, shake, hit-stop, haptics
+    this.cam.bc.hit(e.x, e.y, e.z, force, e.crit, e.knockdown, e.detached);
+    if (e.knockdown) this.replayEvent('knockdown', 70 + force * 10, e.x, e.y, e.z, e.dx, e.dz, 'KNOCKDOWN');
+    else if (e.crit && force >= 0.85) this.replayEvent('crit', 40 + force * 20, e.x, e.y, e.z, e.dx, e.dz, 'BIG HIT');
     const big = force >= 0.85;
     P.impactFlash(e.x, e.y, e.z, 0.5 + force * 0.55 + (e.crit ? 0.35 : 0), e.crit ? 1.8 : 1.5, e.crit ? 1.3 : 1.15, e.crit ? 0.4 : 0.7);
     P.sparks(e.x, e.y, e.z, e.dx, 0.35 + e.dy, e.dz, 8 + ((force * 14) | 0), 3.4 + force * 3.2);
@@ -737,6 +837,13 @@ export class FightScene implements GameScene {
     this.particles.oil(_v.x, _v.y, _v.z, 0, 0.6, 0, 18);
     this.particles.impactFlash(_v.x, _v.y, _v.z, 1.1);
     this.particles.smoke(_v.x, _v.y, _v.z, 3, 0.3, 1.4, 0.8, 0.2);
+    this.cam.bc.hit(_v.x, _v.y, _v.z, 1.2, true, false, true);
+    const ld = d.bot.lastDetach;
+    if (ld && ld.hpos && ld.hquat && ld.hscale && !this.skipping) {
+      this.replayEvent('detach', 100, _v.x, _v.y, _v.z, vx, vz, 'PART OFF', {
+        fighter: d.idx, slot, side, root: ld.root, parent: ld.parent, holder, pos: ld.pos, quat: ld.quat, scale: ld.scale, hpos: ld.hpos, hquat: ld.hquat, hscale: ld.hscale, tail: [],
+      });
+    }
     this.cam.addTrauma(0.6);
     this.cam.hitPunch(1.2, 0);
     this.requestHitStop(180);
@@ -757,6 +864,7 @@ export class FightScene implements GameScene {
 
   private onKO(l: Fighter, w: Fighter, m: LossMethod): void {
     this.endSkip();
+    if (m !== 'DECISION') this.replayEvent('ko', 120, l.x, 1.3, l.z, l.x - w.x, l.z - w.z, 'K.O.');
     this.koTarget = l.idx;
     this.cam.koSide = this.fxRng.sign();
     sfx('sfx:ko', { fighter: l.idx, method: m });
@@ -793,6 +901,7 @@ export class FightScene implements GameScene {
       f.bot.setPartDamage('chest', 'C', 1);
       return;
     }
+    this.replayEvent('explosion', 90, x, y, z, 0, 1, 'REACTOR');
     this.particles.explosion(x, y, z, 1.25);
     this.cam.addTrauma(1);
     this.cam.hitPunch(1.5, 1);
@@ -1006,8 +1115,10 @@ export class FightScene implements GameScene {
       styles: this.styles,
       speed: this.speed,
       skipping: this.skipping,
-      shot: this.cam.shotName,
-      replay: false,
+      shot: this.cam.shot,
+      camera: { shotT: +this.cam.bc.shotT.toFixed(2), ...this.cam.bc.tele, lengths: this.cam.bc.tele.lengths.slice(-40), history: this.cam.bc.tele.history.slice(-30) },
+      replay: this.replay.playing,
+      replays: this.replay.played,
       timer: +Math.max(0, TUNE.roundSeconds - this.world.time).toFixed(1),
       time: +this.world.time.toFixed(2),
       difficulty: this.difficulty,

@@ -41,7 +41,7 @@ for (let s = FROM; s <= TO; s += EVERY) {
   meta.push(st);
   idx++;
 }
-console.log(meta.slice(0, 3).join('\n') + '\n...\n' + meta.slice(-2).join('\n'));
+console.log('SHOTS ' + meta.map((m, i) => i + ':' + JSON.parse(m).shot + '/' + JSON.parse(m).dir).join(' '));
 console.log(await page.evaluate(() => JSON.stringify(window.__bb.getState().details ?? {}).slice(0, 1500)));
 if (errors.length) console.log('ERRORS:\n' + errors.slice(0, 12).join('\n'));
 await browser.close();

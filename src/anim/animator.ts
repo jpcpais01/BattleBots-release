@@ -32,6 +32,8 @@ const eul = (q: Quaternion, x: number, y: number, z: number): Quaternion => {
 
 /** joints that are interpolated between sim steps (render smoothing under hit-stop / slow-mo) */
 const NJ = 17;
+const _ra = new Quaternion();
+const _rb = new Quaternion();
 /** joint slots in `joints` / `currQ` */
 const JI = { pelvis: 0, spine: 1, chest: 2, neck: 3, head: 4, upperArm: 5, forearm: 7, hand: 9, thigh: 11, shin: 13, foot: 15 } as const;
 /** per sim step (1/60 s) rotation budget of any single joint: 36 deg. Authored moves stay below it; this is the safety net. */
@@ -643,6 +645,59 @@ export class Animator {
       bot.root.rotation.y = a.yaw + angleDiff(a.yaw, b.yaw) * alpha;
     }
     bot.root.updateMatrixWorld(true);
+  }
+
+  /** floats per captured frame (instant replays): 17 joint quaternions, the pelvis position, the root x / z / yaw / height */
+  static readonly FRAME = NJ * 4 + 3 + 4;
+
+  /** write the current sim-step pose into buf at `off` (FRAME floats) */
+  capture(buf: Float32Array, off: number): void {
+    for (let i = 0; i < NJ; i++) {
+      const q = this.currQ[i];
+      const o = off + i * 4;
+      buf[o] = q.x;
+      buf[o + 1] = q.y;
+      buf[o + 2] = q.z;
+      buf[o + 3] = q.w;
+    }
+    const o = off + NJ * 4;
+    buf[o] = this.currPelvis.x;
+    buf[o + 1] = this.currPelvis.y;
+    buf[o + 2] = this.currPelvis.z;
+    buf[o + 3] = this.currRoot.x;
+    buf[o + 4] = this.currRoot.z;
+    buf[o + 5] = this.currRoot.yaw;
+    buf[o + 6] = this.currRootY;
+  }
+
+  /**
+   * Pose the bot from two captured frames (interpolated by t). Joints of detached parts keep their own state unless their bit is in
+   * `forceMask` (the part that is still on the body in this frame of the replay).
+   */
+  poseFrames(a: Float32Array, offA: number, b: Float32Array, offB: number, t: number, forceMask: number): void {
+    const bot = this.bot;
+    for (let i = 0; i < NJ; i++) {
+      if (this.jointSkip[i] && !((forceMask >> i) & 1)) continue;
+      _ra.fromArray(a, offA + i * 4);
+      _rb.fromArray(b, offB + i * 4);
+      this.joints[i].quaternion.slerpQuaternions(_ra, _rb, t);
+    }
+    const oa = offA + NJ * 4;
+    const ob = offB + NJ * 4;
+    bot.joints.pelvis.position.set(a[oa] + (b[ob] - a[oa]) * t, a[oa + 1] + (b[ob + 1] - a[oa + 1]) * t, a[oa + 2] + (b[ob + 2] - a[oa + 2]) * t);
+    bot.root.position.set(a[oa + 3] + (b[ob + 3] - a[oa + 3]) * t, a[oa + 6] + (b[ob + 6] - a[oa + 6]) * t, a[oa + 4] + (b[ob + 4] - a[oa + 4]) * t);
+    bot.root.rotation.y = a[oa + 5] + angleDiff(a[oa + 5], b[ob + 5]) * t;
+    bot.root.updateMatrixWorld(true);
+  }
+
+  /** bit mask of the joints a part owns (arms: upper arm, forearm, hand; legs: thigh, shin, foot; head) */
+  static jointMask(slot: string, side: string): number {
+    const L = side === 'L';
+    if (slot === 'head') return 1 << 4;
+    if (slot === 'arms') return L ? (1 << 5) | (1 << 7) | (1 << 9) : (1 << 6) | (1 << 8) | (1 << 10);
+    if (slot === 'fists') return L ? 1 << 9 : 1 << 10;
+    if (slot === 'legs') return L ? (1 << 11) | (1 << 13) | (1 << 15) : (1 << 12) | (1 << 14) | (1 << 16);
+    return 0;
   }
 
   /** put the sim-step (not interpolated) state back into the scene graph (hit tests, aiming) */

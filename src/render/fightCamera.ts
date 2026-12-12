@@ -1,9 +1,10 @@
 import { PerspectiveCamera, Vector3 } from 'three';
 import { clamp, damp, lerp, noise1, smoothstep, hyp2 } from '../anim/curves';
+import type { Rng } from '../core/rng';
+import { Broadcast, type BcContext, type BcFighter, type BcOut } from './broadcast';
 
 export type CamMode = 'intro' | 'fight' | 'ko' | 'victory' | 'stretcher' | 'closeup' | 'free';
 
-const _d = new Vector3();
 /** half-width (rad) of the victory camera's sway across the winner's front: never swings behind the robot (+-57 deg) */
 const VICTORY_ARC = 1.0;
 /** the VICTORY / DEFEAT card owns the top of the frame: the winner's head must sit below this screen fraction (NDC y) */
@@ -42,22 +43,29 @@ export class FightCamera {
   /** horizontal radius of the subject in the KO shot (m) */
   focusR = 1;
   aspect = 16 / 9;
-  /** name of the shot on air (getState / tests) */
-  shotName = 'master';
 
   private pos = new Vector3(0, 1.4, 8);
   private look = new Vector3(0, 1.2, 0);
-  private mid = new Vector3();
   private az = 0;
-  private dist = 7;
   private fov = 34;
   private orbit = 0;
   private seed = Math.random() * 100;
   private tmpP = new Vector3();
   private tmpL = new Vector3();
+  /** the live-fight shot director (DESIGN 7.1c) and the data it frames */
+  readonly bc: Broadcast;
+  readonly bfa: BcFighter = { x: 0, z: 0, h: 2.4, r: 0.5, hx: 0, hy: 2, hz: 0, state: 'idle', attacking: false };
+  readonly bfb: BcFighter = { x: 0, z: 0, h: 2.4, r: 0.5, hx: 0, hy: 2, hz: 0, state: 'idle', attacking: false };
+  readonly bctx: BcContext = { phase: 'fight', dir: 'feel', momentum: 0, attacker: -1, aspect: 16 / 9 };
+  private readonly bcOut: BcOut = { pos: new Vector3(), look: new Vector3(), fov: 34, cut: false };
 
-  constructor(cam: PerspectiveCamera) {
+  constructor(cam: PerspectiveCamera, rng: Rng) {
     this.cam = cam;
+    this.bc = new Broadcast(rng);
+  }
+
+  get shot(): string {
+    return this.bc.shot;
   }
 
   get azimuth(): number {
@@ -104,7 +112,7 @@ export class FightCamera {
 
   update(dt: number): void {
     this.modeT += dt;
-    const k = this.snapNext ? 1000 : 1;
+    let k = this.snapNext ? 1000 : 1;
     this.snapNext = false;
     const narrow = this.aspect < 1.25;
     let fovT = narrow ? 50 : 32;
@@ -183,27 +191,16 @@ export class FightCamera {
       case 'free':
         return;
       default: {
-        // fight framing
-        const a = this.a;
-        const b = this.b;
-        this.mid.set((a.x + b.x) * 0.5, 0, (a.z + b.z) * 0.5);
-        _d.set(b.x - a.x, 0, b.z - a.z);
-        const sep = _d.length();
-        const th = Math.atan2(_d.z, _d.x);
-        // camera side: perpendicular to the A->B axis on the +Z side
-        let phi = Math.atan2(-Math.sin(th), Math.cos(th));
-        phi = clamp(phi, -0.95, 0.95);
-        this.az = k > 1 ? phi : this.az + (phi - this.az) * (1 - Math.exp(-2.6 * dt));
-        const tanH = Math.tan((fovT * Math.PI) / 360) * Math.min(this.aspect, 2.4);
-        const need = (sep * 0.5 + 1.45) / tanH;
-        const want = clamp(Math.max(need * 1.02, narrow ? 7.6 : 6.5), 6.2, 8.3) - this.punch * 1.4;
-        this.dist = k > 1 ? want : damp(this.dist, want, 2.6, dt);
-        const h = 1.72 + clamp(sep * 0.03, 0, 0.2);
-        P.set(this.mid.x + Math.sin(this.az) * this.dist, h, this.mid.z + Math.cos(this.az) * this.dist);
-        L.set(this.mid.x, 1.32, this.mid.z);
-        fovT -= this.punch * 3.5;
-        posRate = 7;
-        lookRate = 10;
+        // fight: the broadcast director picks the shot, the cuts and the framing
+        this.bctx.aspect = this.aspect;
+        const out = this.bcOut;
+        this.bc.compute(dt, this.bfa, this.bfb, this.bctx, out);
+        P.copy(out.pos);
+        L.copy(out.look);
+        fovT = out.fov - this.punch * 3.5;
+        if (out.cut) k = 1000;
+        posRate = this.bc.shot === 'ringside' ? 5 : 6.5;
+        lookRate = 9;
         break;
       }
     }

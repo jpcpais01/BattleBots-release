@@ -2,6 +2,7 @@ import {
   type BufferGeometry,
   Group,
   Mesh,
+  Quaternion,
   Object3D,
   Skeleton,
   SkinnedMesh,
@@ -79,6 +80,8 @@ export class Bot {
 
   /** true when the M2 Animator drives the joints (skips the M1 idle stance) */
   externalAnim = false;
+  /** the last part that was detached (replays re-attach it to show the frames before it came off) */
+  lastDetach: { root: Object3D; parent: Object3D; holder: Group; pos: Vector3; quat: Quaternion; scale: Vector3; hpos?: Vector3; hquat?: Quaternion; hscale?: Vector3 } | null = null;
 
   private rng: Rng;
   private tmpV = new Vector3();
@@ -329,7 +332,13 @@ export class Bot {
       parent.add(holder);
     }
     holder.updateMatrixWorld(true);
+    // remembered for the instant replays: where the part sat on the body before it came off
+    const dr = st.detachRoot;
+    this.lastDetach = { root: dr, parent: dr.parent as Object3D, holder, pos: dr.position.clone(), quat: dr.quaternion.clone(), scale: dr.scale.clone() };
     holder.attach(st.detachRoot);
+    this.lastDetach.hpos = st.detachRoot.position.clone();
+    this.lastDetach.hquat = st.detachRoot.quaternion.clone();
+    this.lastDetach.hscale = st.detachRoot.scale.clone();
     st.detached = true;
     if (slot === 'arms') {
       const f = this.states.find((s) => s.slot === 'fists' && s.side === st.side);
