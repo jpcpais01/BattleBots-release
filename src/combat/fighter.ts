@@ -1297,7 +1297,11 @@ export class Fighter {
     if (this.state === 'down' && lyingStill && dt > 0) {
       const rs = a.react;
       this.downLifeT -= dt;
-      rs.kick(RS.chP, Math.sin(this.t * (5.2 + 2 * this.massN)) * 0.35 * dt * 60 * 0.08);
+      // heavy breathing: the chest plate heaves and the hips shift with it (big enough to read from the broadcast camera)
+      const br = Math.sin(this.t * (4.2 + 1.5 * this.massN));
+      rs.kick(RS.chP, br * 1.0 * dt * 60 * 0.08);
+      rs.kick(RS.spP, br * 0.6 * dt * 60 * 0.08);
+      rs.kick(RS.chR, Math.sin(this.t * 1.7 + this.idx) * 0.5 * dt * 60 * 0.08);
       if (this.downLifeT <= 0) {
         const will = clamp(this.getUpAt < 9 ? 1 - this.downT / Math.max(0.5, this.getUpAt) * 0.3 : 0.35, 0.2, 1);
         this.downLifeT = (0.1 + this.rng.next() * 0.3) / will;
@@ -1326,7 +1330,7 @@ export class Fighter {
         const sg = this.stirSg;
         // dv = K * x * dt holds a spring of stiffness K displaced by x (K: head 130, chest 78, arm 150, pelvis 120)
         switch (this.stirKind) {
-          case 0: rs.kick(RS.hdP, -130 * 0.7 * k); rs.kick(RS.chP, -78 * 0.42 * k); rs.kick(RS.spP, -62 * 0.2 * k); break;
+          case 0: rs.kick(RS.hdP, -130 * 0.7 * k); rs.kick(RS.chP, -78 * 0.5 * k); rs.kick(RS.spP, -62 * 0.35 * k); break;
           case 1: rs.kick(sg > 0 ? RS.a0Y : RS.a1Y, 150 * 0.6 * k); rs.kick(sg > 0 ? RS.a0Z : RS.a1Z, 150 * 0.3 * k); rs.kick(RS.hdY, 130 * sg * 0.25 * k); break;
           case 2: rs.kick(RS.chR, 78 * sg * 0.45 * k); rs.kick(RS.pvX, 120 * sg * 0.16 * k); rs.kick(RS.hdR, -130 * sg * 0.2 * k); break;
           default: rs.kick(RS.hdY, 130 * sg * 0.6 * k); rs.kick(RS.hdP, -130 * 0.3 * k); break;
