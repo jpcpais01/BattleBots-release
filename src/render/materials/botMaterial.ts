@@ -175,11 +175,17 @@ float bbVN( vec2 p ) {
 }
 
 // dominant-axis box mapping; returns uv, selects plane by object-space normal
+// The projection onto the dominant axis plane compresses distances along the face's tilt direction by the dominant normal
+// component, which smeared the texture on raked / tilted plates; stretching the coordinate back by 1/c along the tilt
+// direction restores a uniform texel density on any flat face (and stays continuous on curved ones).
 vec2 bbBoxUV( vec3 p, vec3 n ) {
   vec3 a = abs( n );
-  if ( a.y >= a.x && a.y >= a.z ) return p.xz;
-  if ( a.x >= a.z ) return p.zy;
-  return p.xy;
+  vec2 uv; vec2 g; float c;
+  if ( a.y >= a.x && a.y >= a.z ) { uv = p.xz; g = n.xz; c = a.y; }
+  else if ( a.x >= a.z ) { uv = p.zy; g = n.zy; c = a.x; }
+  else { uv = p.xy; g = n.xy; c = a.z; }
+  vec2 gh = g / max( length( g ), 1e-4 );
+  return uv + gh * ( dot( uv, gh ) * ( 1.0 / max( c, 0.58 ) - 1.0 ) );
 }
 
 vec3 bbBump( vec3 vp, vec3 n, float h, float k ) {
@@ -258,20 +264,14 @@ if ( bbI <= 1 ) {
   }
 }
 
-// ---- colour blocking: a share of the paint panels wear the secondary / block colour (matte, with a thin dark panel line), so
-// big armour areas are never one flat tone
+// ---- colour blocking: a share of the paint PANELS (the same cells the seams outline, via the per-panel tone) wear the block colour,
+// so the second tone follows panel edges instead of random cells. Satin finish, slightly darker than the base paint.
 float blockM = 0.0;
 if ( bbI == 0 && bbVar < 0.5 && uBlk.w > 0.001 ) {
-  vec2 bq = bbBoxUV( bbP, bbN ) * 4.6 + uSeed.xy * 1.7;
-  vec2 bcell = floor( bq );
-  float bh = bbHash( bcell.x * 13.1 + bcell.y * 57.7 + floor( abs( bbN.x ) * 2.0 + abs( bbN.y ) * 4.0 ) * 31.0 + uSeed.z * 9.0 );
-  blockM = step( bh, uBlk.w );
-  vec2 bf = abs( fract( bq ) - 0.5 );
-  float bline = smoothstep( 0.465, 0.495, max( bf.x, bf.y ) );
-  base = mix( base, uBlk.rgb * ( 0.9 + 0.2 * d1.a ), blockM );
-  myRough = mix( myRough, min( 0.7, myRough + 0.18 ), blockM );
-  myMetal = mix( myMetal, myMetal * 0.6, blockM );
-  base *= 1.0 - 0.45 * bline * blockM;
+  blockM = step( 0.68 - 0.36 * uBlk.w, d1.a + 0.04 * ( bbHash( floor( uSeed.z * 7.0 ) ) - 0.5 ) ) * ( 1.0 - 0.7 * smoothstep( 0.35, 0.8, d1.b ) );
+  base = mix( base, uBlk.rgb * ( 0.92 + 0.16 * d1.r ), blockM );
+  myRough = mix( myRough, min( 0.7, myRough + 0.16 ), blockM );
+  myMetal = mix( myMetal, myMetal * 0.7, blockM );
 }
 
 // ---- other ids
@@ -362,9 +362,12 @@ float chip = smoothstep( 0.58 - 0.26 * dv, 1.05 - 0.2 * dv, edgePos * ( 0.5 + 1.
 float scrM = smoothstep( 0.5 - 0.12 * dv, 0.88 - 0.1 * dv, d1.g ) * ( 0.1 + dv * 0.9 ) * mix( 0.25, 1.0, locW );
 float wearMask = clamp( chip * mix( 0.45, 1.0, locW ) + scrM * 0.8, 0.0, 1.0 ) * clamp( wearAmt + dv * 0.5 * locW, 0.0, 1.0 );
 if ( bbI <= 3 ) {
-  base = mix( base, uPalC[ 2 ] * 0.7, wearMask );
-  myMetal = mix( myMetal, 1.0, wearMask );
-  myRough = mix( myRough, 0.34 + grainV * 0.16, wearMask );
+  // chipped paint shows a dull grey-brown primer first and, where the chip is deepest (edges, scratch cores), bright steel
+  float steelM = smoothstep( 0.5, 0.95, wearMask + 0.2 * scrM );
+  vec3 under = mix( vec3( 0.2, 0.18, 0.16 ) * ( 0.75 + 0.5 * grainV ), uPalC[ 2 ] * 0.72, steelM );
+  base = mix( base, under, wearMask );
+  myMetal = mix( myMetal, mix( 0.2, 1.0, steelM ), wearMask );
+  myRough = mix( myRough, mix( 0.8, 0.3 + grainV * 0.16, steelM ), wearMask );
 }
 // thin bright paint edge: a catch-light line on every bevel
 base *= 1.0 + 0.3 * edgePos * isPaint;
@@ -450,12 +453,13 @@ if ( dmg > 0.001 || uHitCount > 0.5 ) {
     float regN = d1.r * 0.5 + d1b.r * 0.5 + ( e1.g - 0.5 ) * 0.2;
     float thr = 1.12 - dmg * 0.72;
     float region = max( smoothstep( thr, thr + 0.1, regN ), clamp( scorch * 1.4, 0.0, 1.0 ) );
-    float crack = e1c.r * region * smoothstep( 0.2, 0.46, max( dmg, scorch * 0.8 ) ) * clamp( loc * 1.5 + spread * 0.5, 0.0, 1.0 );
-    float hotT = smoothstep( 0.82, 1.0, uDamage );
-    float flick = 0.7 + 0.3 * sin( uTime * 11.0 + bbP.x * 17.0 + bbP.z * 13.0 ) * sin( uTime * 7.3 + bbP.y * 19.0 );
+    float crack = smoothstep( 0.3, 0.85, e1c.r ) * region * smoothstep( 0.2, 0.46, max( dmg, scorch * 0.8 ) ) * clamp( loc * 1.5 + spread * 0.5, 0.0, 1.0 );
+    float flick = 0.75 + 0.25 * sin( uTime * 11.0 + bbP.x * 17.0 + bbP.z * 13.0 ) * sin( uTime * 7.3 + bbP.y * 19.0 );
     if ( bbI <= 3 ) {
       base = mix( base, vec3( 0.01 ), crack * 0.8 );
-      myEmissive += vec3( 1.0, 0.36, 0.07 ) * crack * hotT * 1.5 * flick * clamp( loc * 1.8 + 0.1, 0.0, 1.0 );
+      // hot glow lives only in the thin cracks and only right after a hit (heat decays in ~1.5 s); a wrecked part keeps a dim ember
+      float hotC = min( heat, 1.0 );
+      myEmissive += vec3( 1.0, 0.3, 0.06 ) * crack * ( hotC * 0.95 + 0.05 * smoothstep( 0.85, 1.0, uDamage ) ) * flick * clamp( loc * 1.8 + 0.1, 0.0, 1.0 );
       bumpH -= crack * 0.7;
     }
   }
@@ -489,9 +493,9 @@ if ( dmg > 0.001 || uHitCount > 0.5 ) {
       myMetal = mix( myMetal, 0.55, breach );
       myRough = mix( myRough, 0.5, breach );
       myEmissive = mix( myEmissive, vec3( 0.0 ), breach * 0.7 );
-      myEmissive += uPalC[ 4 ] * nodeB * breach * ( 0.8 + 0.5 * sin( uTime * 5.0 + hB * 30.0 ) ) * 1.6;
-      myEmissive += vec3( 0.5, 0.8, 1.0 ) * arc * breach * 5.0;
-      myEmissive += vec3( 1.0, 0.3, 0.05 ) * rimB * min( heat, 1.0 ) * 3.0;
+      myEmissive += uPalC[ 4 ] * nodeB * breach * ( 0.8 + 0.5 * sin( uTime * 5.0 + hB * 30.0 ) ) * 1.1;
+      myEmissive += vec3( 0.5, 0.8, 1.0 ) * arc * breach * 2.2;
+      myEmissive += vec3( 1.0, 0.3, 0.05 ) * rimB * min( heat, 1.0 ) * 1.0;
       ao *= 1.0 - breach * 0.85;
       bumpH += rimB * 0.9 - breach * 1.6;
     }
@@ -501,9 +505,12 @@ if ( dmg > 0.001 || uHitCount > 0.5 ) {
     float sc = scorch * ( 0.55 + 0.45 * d1b.r );
     base = mix( base, vec3( 0.018, 0.016, 0.015 ), sc * 0.9 );
     myRough = mix( myRough, 0.9, sc );
-    // exposed hot metal around the strongest hit
-    myEmissive += vec3( 1.0, 0.32, 0.05 ) * heat * ( 0.4 + 0.8 * e1.r ) * 1.7;
-    base *= 1.0 - clamp( dentSum * 12.0, 0.0, 0.35 );
+    // freshly struck metal: a small deep-orange afterglow right at the impact, gone within ~1.5 s (no broad glow over the part)
+    myEmissive += vec3( 1.0, 0.28, 0.05 ) * heat * heat * ( 0.25 + 0.5 * e1.r ) * 0.7;
+    // dents: darkened, scuffed bare metal in the hollow
+    float dentM = clamp( dentSum * 14.0, 0.0, 0.5 );
+    base = mix( base * ( 1.0 - 0.45 * dentM ), uPalC[ 2 ] * 0.35, dentM * 0.35 * smoothstep( 0.35, 0.7, e1.a ) );
+    myMetal = mix( myMetal, 0.9, dentM * 0.3 );
   }
   ao *= 1.0 - clamp( dentSum * 10.0, 0.0, 0.4 );
 }
@@ -552,11 +559,14 @@ const FRAG_EMISSIVE = /* glsl */ `
   vec3 vdir = normalize( vViewPosition );
   float ndv = clamp( dot( normal, vdir ), 0.0, 1.0 );
   float fres = pow( 1.0 - ndv, 2.6 );
-  totalEmissiveRadiance += myEmissive;
+  // keep the hue: scale the whole colour down when its brightest channel is over the cap (no pure-white bloom blow-out)
+  float emMax = max( max( myEmissive.r, myEmissive.g ), myEmissive.b );
+  totalEmissiveRadiance += myEmissive * min( 1.0, 1.8 / max( emMax, 1e-3 ) );
   totalEmissiveRadiance += uRim * fres * ( 0.35 + 0.65 * ao ) * uLiv.w;
   // livery-tinted silhouette light: a tight fresnel band in the maker's glow colour so the outline pops against the dark arena
   totalEmissiveRadiance += uPalC[ 4 ] * 0.05 * pow( 1.0 - ndv, 4.0 ) * ( 0.4 + 0.6 * ao ) * uLiv.w * step( 0.5, uLiv.w );
-  totalEmissiveRadiance += vec3( 1.0, 0.62, 0.3 ) * uFlash * ( 0.18 + 1.6 * fres );
+  // hit flash: a ~70 ms rim / fresnel glow on the struck part (the body itself stays unlit)
+  totalEmissiveRadiance += vec3( 1.0, 0.7, 0.42 ) * uFlash * uFlash * ( 0.03 + 1.5 * pow( 1.0 - ndv, 3.0 ) );
 }
 `;
 
@@ -582,7 +592,7 @@ if ( bbCoat > 0.02 ) {
 #endif
 `;
 
-const CACHE_KEY = 'bot-material-v4';
+const CACHE_KEY = 'bot-material-v5';
 
 // ------------------------------------------------------------------------------------------------
 // Material handle
@@ -693,7 +703,7 @@ export class BotMaterialHandle {
     this.hitN = Math.min(HIT_MAX, this.hitN + 1);
     this.uHitP.value[i].set(p.x, p.y, p.z, radius);
     const sev = 0.5 + 0.5 * Math.pow(this.damage, 0.62);
-    this.uHitS.value[i].set(strength * 0.032, Math.min(1, strength * sev * 0.9), strength, i);
+    this.uHitS.value[i].set(strength * 0.032, Math.min(1, strength * sev * 0.9), Math.min(1, strength), i);
     this.uHitCount.value = this.hitN;
     this.flash = 1;
     this.uFlash.value = 1;
@@ -708,17 +718,17 @@ export class BotMaterialHandle {
     for (const v of this.uHitS.value) v.set(0, 0, 0, 0);
   }
 
-  /** Per-frame decay: flash (~80 ms) and heat glow (~2 s). Scorch and dents persist. */
+  /** Per-frame decay: flash (~70 ms) and heat glow (~1.5 s). Scorch and dents persist. */
   update(dt: number): void {
     if (this.flash > 0) {
-      this.flash = Math.max(0, this.flash - dt / 0.08);
+      this.flash = Math.max(0, this.flash - dt / 0.07);
       this.uFlash.value = this.flash;
     }
-    if (this.flash <= 0 && (this.hitN === 0 || this.heatAge >= 6)) this.busy = false;
-    // heat glow of recent hits fades (tau 1.3 s); after 6 s it is below 1% and invisible, so stop touching the uniforms
-    if (this.hitN > 0 && this.heatAge < 6) {
+    if (this.flash <= 0 && (this.hitN === 0 || this.heatAge >= 4.5)) this.busy = false;
+    // heat glow of recent hits fades fast (tau 0.8 s = ~1.5 s afterglow); after 4.5 s it is invisible, so stop touching the uniforms
+    if (this.hitN > 0 && this.heatAge < 4.5) {
       this.heatAge += dt;
-      const k = Math.exp(-dt / 1.3);
+      const k = Math.exp(-dt / 0.8);
       for (let i = 0; i < this.hitN; i++) this.uHitS.value[i].z *= k;
     }
   }

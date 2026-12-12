@@ -116,6 +116,9 @@ export interface PostStack {
   update(dt: number): void;
 }
 
+/** base bloom intensity; lower than before (3-5 mip levels stack, so a bright coil went pure white) */
+const BLOOM_BASE = 0.72;
+
 export function createPostStack(renderer: WebGLRenderer, scene: Scene, camera: Camera, q: QualitySettings, msaaSamples = 0): PostStack {
   const composer = new EffectComposer(renderer, {
     frameBufferType: q.hdr ? HalfFloatType : UnsignedByteType,
@@ -126,13 +129,15 @@ export function createPostStack(renderer: WebGLRenderer, scene: Scene, camera: C
   const renderPass = new RenderPass(scene, camera);
   composer.addPass(renderPass);
 
+  // fewer mip levels concentrate the glow, so the cheaper tiers get a lower intensity
+  const bloomK = q.tier === 'low' ? 0.7 : q.tier === 'med' ? 0.88 : 1;
   const bloom = new BloomEffect({
     blendFunction: BlendFunction.ADD,
     mipmapBlur: true,
     levels: q.bloomLevels,
-    luminanceThreshold: 1.35,
-    luminanceSmoothing: 0.45,
-    intensity: 0.95,
+    luminanceThreshold: 1.55,
+    luminanceSmoothing: 0.7,
+    intensity: BLOOM_BASE * bloomK,
     radius: 0.72,
   });
   if (!q.bloom) bloom.blendMode.setBlendFunction(BlendFunction.SKIP);
@@ -176,7 +181,7 @@ export function createPostStack(renderer: WebGLRenderer, scene: Scene, camera: C
     },
     setGrade(cfg: GradeConfig): void {
       grade.apply(cfg);
-      bloom.intensity = 0.95 * (cfg.bloom ?? 1);
+      bloom.intensity = BLOOM_BASE * bloomK * (cfg.bloom ?? 1);
       vignette.darkness = 0.62 * (cfg.vignette ?? 1);
     },
     setToneMode(mode: 'agx' | 'aces'): void {
