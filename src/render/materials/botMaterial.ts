@@ -305,6 +305,13 @@ if ( bbI == 2 ) {
   float fl = mix( 1.0, step( 0.3, bbHash( floor( uTime * 14.0 ) + uSeed.y * 37.0 + floor( bbP.y * 3.0 ) ) ) * 0.9 + 0.1, dmgFlick );
   float dead = smoothstep( 0.82, 1.0, uDamage ) * 0.75;
   myEmissive = ec * uLiv.y * pulse * fl * ( 1.0 - dead );
+  if ( bbVar > 0.5 ) {
+    // secondary glow (coils / strips): keep it saturated - normalise to the hue, push the dominant channel apart from the others
+    // and cap the peak so the core does not clip to white-mint under tone mapping / bloom
+    float ecM = max( max( ec.r, ec.g ), ec.b );
+    vec3 ecH = pow( ec / max( ecM, 1e-3 ), vec3( 1.75 ) );
+    myEmissive = ecH * min( uLiv.y * 0.4, 0.8 ) * pulse * fl * ( 1.0 - dead );
+  }
   base = ec * 0.12;
   myRough = 0.35;
   myMetal = 0.0;
@@ -379,13 +386,16 @@ if ( bbI <= 3 ) {
   myRough = mix( myRough, mix( 0.82, mix( 0.7, 0.4 + grainV * 0.14, bbAA ), steelM ), wearMask );
 }
 // thin bright paint edge: a catch-light line on every bevel
-base *= 1.0 + 0.3 * edgePos * isPaint;
+// distance-stable: driven by the baked edge attribute (not texture detail), so it survives at broadcast range
+float edgeK = smoothstep( 0.18, 0.85, edgePos );
+base *= 1.0 + 0.3 * edgePos * isPaint + 0.34 * edgeK * ( isPaint + 0.4 * ( 1.0 - isPaint ) * step( bbId, 3.5 ) );
+base = mix( base, mix( base, uPalC[ 2 ] * 0.9, 0.35 ), edgeK * isPaint * 0.5 );
 // polished bevels: a sharp, glossier catch-light along every paint edge (specular breakup against the broad panel faces)
 myRough = mix( myRough, 0.16, clamp( edgePos * 1.3, 0.0, 1.0 ) * isPaint * 0.55 );
 // baked occlusion from the local geometry (inner corners, gaps under plates, between greebles): darkens colour AND ambient light
 float bkOcc = vOcc;
-if ( bbI <= 3 ) base *= 1.0 - 0.5 * bkOcc;
-ao *= 1.0 - 0.8 * bkOcc;
+if ( bbI <= 3 ) base *= 1.0 - 0.62 * bkOcc - 0.2 * cav;
+ao *= 1.0 - 0.86 * bkOcc;
 myRough = mix( myRough, 0.9, bkOcc * 0.3 );
 // large-scale paint tone drift (sun-bleach / polish patches) and spray falloff, so no panel is one flat colour
 #ifndef BOT_LITE
@@ -484,7 +494,7 @@ if ( dmg > 0.001 || uHitCount > 0.5 ) {
     float nzB = bbVN( bq ) * 0.72 + bbVN( bq * 2.3 + 7.0 ) * 0.28;
     float regB = clamp( loc * 1.25 + spread * 0.3, 0.0, 1.0 );
     float FB = nzB * 0.85 + regB * 0.3;
-    float thrB = 1.0 - smoothstep( 0.62, 1.0, uDamage ) * 0.2;
+    float thrB = 1.045 - smoothstep( 0.62, 1.0, uDamage ) * 0.1;
     float breach = smoothstep( thrB, thrB + 0.025, FB );
     float rimB = smoothstep( thrB - 0.07, thrB, FB ) * ( 1.0 - breach );
     if ( breach > 0.001 || rimB > 0.001 ) {
@@ -492,24 +502,24 @@ if ( dmg > 0.001 || uHitCount > 0.5 ) {
       vec2 cellB = floor( gB );
       float hB = bbHash( cellB.x * 17.0 + cellB.y * 131.0 + uSeed.z * 29.0 );
       float trace = max( step( 0.9, fract( gB.x + floor( gB.y ) * 0.37 ) ), step( 0.9, fract( gB.y + floor( gB.x * 0.5 ) * 0.21 ) ) );
-      float nodeB = step( 0.86, hB ) * smoothstep( 0.4, 0.15, length( fract( gB ) - 0.5 ) );
+      float nodeB = step( 0.93, hB ) * smoothstep( 0.4, 0.15, length( fract( gB ) - 0.5 ) );
       float wireW = bbUV.x * 9.0 + sin( bbUV.y * 11.0 + uSeed.x * 6.0 ) * 0.45;
       float wire = smoothstep( 0.2, 0.0, abs( fract( wireW ) - 0.5 ) - 0.2 ) * step( 0.55, bbHash( floor( wireW ) + uSeed.y * 13.0 ) );
       vec3 wireC = mix( vec3( 0.55, 0.06, 0.04 ), vec3( 0.04, 0.12, 0.5 ), step( 0.5, bbHash( floor( wireW ) * 3.1 ) ) );
       float arc = step( 0.95, bbHash( floor( uTime * 9.0 ) * 1.7 + hB * 40.0 ) ) * step( 0.86, hB );
-      vec3 inner = vec3( 0.012, 0.012, 0.015 ) + wireC * wire * 0.75 + uPalC[ 4 ] * 0.12 * trace;
+      vec3 inner = vec3( 0.012, 0.012, 0.015 ) + wireC * wire * 0.4 + uPalC[ 4 ] * 0.05 * trace;
       // torn rim: bright bare metal, hot when freshly hit
       vec3 rimCol = mix( uPalC[ 2 ] * 0.32, vec3( 0.05, 0.04, 0.035 ), 0.4 + 0.3 * grainV );
-      base = mix( base, rimCol, rimB * 0.9 );
+      base = mix( base, rimCol * 0.7, rimB * 0.8 );
       myMetal = mix( myMetal, 0.85, rimB );
       myRough = mix( myRough, 0.55, rimB );
       base = mix( base, inner, breach );
       myMetal = mix( myMetal, 0.55, breach );
       myRough = mix( myRough, 0.5, breach );
       myEmissive = mix( myEmissive, vec3( 0.0 ), breach * 0.7 );
-      myEmissive += uPalC[ 4 ] * nodeB * breach * ( 0.8 + 0.5 * sin( uTime * 5.0 + hB * 30.0 ) ) * 0.8;
-      myEmissive += vec3( 0.5, 0.8, 1.0 ) * arc * breach * 2.2;
-      myEmissive += vec3( 1.0, 0.3, 0.05 ) * rimB * min( heat, 1.0 ) * 1.0;
+      myEmissive += uPalC[ 4 ] * nodeB * breach * ( 0.8 + 0.5 * sin( uTime * 5.0 + hB * 30.0 ) ) * 0.35;
+      myEmissive += vec3( 0.5, 0.8, 1.0 ) * arc * breach * 1.2;
+      myEmissive += vec3( 1.0, 0.3, 0.05 ) * rimB * min( heat, 1.0 ) * 0.6;
       ao *= 1.0 - breach * 0.85;
       bumpH += rimB * 0.9 - breach * 1.6;
     }
@@ -520,7 +530,7 @@ if ( dmg > 0.001 || uHitCount > 0.5 ) {
     base = mix( base, vec3( 0.018, 0.016, 0.015 ), sc * 0.9 );
     myRough = mix( myRough, 0.9, sc );
     // freshly struck metal: a small deep-orange afterglow right at the impact, gone within ~1.5 s (no broad glow over the part)
-    myEmissive += vec3( 1.0, 0.28, 0.05 ) * heat * heat * ( 0.25 + 0.5 * e1.r ) * 0.7;
+    myEmissive += vec3( 1.0, 0.28, 0.05 ) * heat * heat * ( 0.25 + 0.5 * e1.r ) * 0.45;
     // dents: darkened, scuffed bare metal in the hollow
     float dentM = clamp( dentSum * 14.0, 0.0, 0.6 );
     base *= 1.0 - 0.6 * dentM;
@@ -547,7 +557,7 @@ if ( bbI <= 1 && uDamage > 0.12 ) {
   float sMiss = smoothstep( 0.3, 0.72, dd );
   float sBent = smoothstep( 0.5, 0.82, dd );
   float seamL = smoothstep( 0.12, 0.62, d1.b );
-  float miss = step( h2, 0.1 * sMiss + 0.2 * sMiss * sMiss );
+  float miss = step( h2, 0.07 * sMiss + 0.13 * sMiss * sMiss );
   float charP = step( h1, 0.42 * sChar ) * ( 1.0 - miss );
   float dentP = step( h3, 0.7 * sDent ) * ( 1.0 - miss );
   float bentP = step( h4, 0.4 * sBent ) * ( 1.0 - miss );
@@ -556,8 +566,8 @@ if ( bbI <= 1 && uDamage > 0.12 ) {
   if ( charP > 0.5 ) {
     float cn = bbVN( bbUV * 6.0 + h1 * 40.0 ) * 0.6 + bbVN( bbUV * 17.0 + h1 * 9.0 ) * 0.4;
     float darkK = mix( 0.5, 0.2, sChar );
-    base = mix( base, base * vec3( 0.55, 0.36, 0.26 ) * darkK * ( 0.6 + 1.1 * cn ), 0.92 );
-    base = mix( base, vec3( 0.55, 0.22, 0.07 ) * 0.5 * seamL, seamL * 0.55 * ( 1.0 - cn ) );
+    base = mix( base, base * vec3( 0.42, 0.34, 0.3 ) * darkK * ( 0.6 + 1.1 * cn ), 0.92 );
+    base = mix( base, vec3( 0.4, 0.2, 0.08 ) * 0.35 * seamL, seamL * 0.4 * ( 1.0 - cn ) );
     myRough = mix( myRough, 0.9, 0.8 );
     myMetal = mix( myMetal, 0.25, 0.7 );
     bumpH += ( cn - 0.5 ) * 0.9 * bbAA;
@@ -593,7 +603,7 @@ if ( bbI <= 1 && uDamage > 0.12 ) {
     vec2 cellB = floor( gB );
     float hB = bbHash( cellB.x * 17.0 + cellB.y * 131.0 + uSeed.z * 29.0 );
     float trace = max( step( 0.86, fract( gB.x + floor( gB.y ) * 0.37 ) ), step( 0.86, fract( gB.y + floor( gB.x * 0.5 ) * 0.21 ) ) );
-    float nodeB = step( 0.6, hB ) * smoothstep( 0.5, 0.15, length( fract( gB ) - 0.5 ) );
+    float nodeB = step( 0.78, hB ) * smoothstep( 0.5, 0.15, length( fract( gB ) - 0.5 ) );
     float wireW = bbUV.x * 8.0 + sin( bbUV.y * 10.0 + uSeed.x * 6.0 ) * 0.45;
     float wire = smoothstep( 0.22, 0.0, abs( fract( wireW ) - 0.5 ) - 0.16 ) * step( 0.4, bbHash( floor( wireW ) + uSeed.y * 13.0 ) );
     vec3 wireC = mix( vec3( 0.7, 0.07, 0.04 ), vec3( 0.05, 0.16, 0.6 ), step( 0.5, bbHash( floor( wireW ) * 3.1 ) ) );
@@ -608,7 +618,7 @@ if ( bbI <= 1 && uDamage > 0.12 ) {
     myRough = mix( 0.55, 0.38, lipT );
     // glow sits in the recess (not on the torn lip): wide dim wash + bright nodes, and a hot flash of live wiring
     float inside = 1.0 - lipT;
-    myEmissive = uPalC[ 4 ] * inside * ( 0.2 * ( 0.4 + 0.6 * trace + 0.8 * wire ) + 1.2 * nodeB ) * pulseG * sput;
+    myEmissive = uPalC[ 4 ] * inside * ( 0.12 * ( 0.4 + 0.6 * trace + 0.8 * wire ) + 0.9 * nodeB ) * pulseG * sput;
     myEmissive += wireC * wire * inside * 0.8 * sput;
     myEmissive += vec3( 0.55, 0.85, 1.0 ) * inside * step( 0.97, bbHash( floor( uTime * 8.0 ) * 1.7 + hB * 40.0 + h2 * 9.0 ) ) * step( 0.7, hB ) * 1.6 * smoothstep( 0.5, 0.8, dd );
     bumpH = mix( bumpH, -1.4 + lipT * 2.2, 0.95 );
