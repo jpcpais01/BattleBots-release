@@ -247,7 +247,7 @@ void main(){
   float c = textureGrad(tCloud, vec2(uvA.x + uCloudU, uvA.y), gx, gy).r;
   float c2 = textureGrad(tCloud, vec2(uvA.x * 3.0 + uCloudU * 2.0 + 0.37, uvA.y * 3.0), gx * 3.0, gy * 3.0).r;
   // thin cloud cover is dropped (smoothstep) instead of multiplied with the 3x detail layer, which left a dusting of isolated specks
-  float d = clamp(smoothstep(0.1, 0.55, c) * (0.7 + 0.5 * c2), 0.0, 1.0);
+  float d = clamp(smoothstep(0.0, 0.75, c) * (0.62 + 0.5 * c2), 0.0, 1.0);
   vec3 east = normalize(cross(vec3(0.0, 1.0, 0.0), n) + vec3(1e-4, 0.0, 0.0));
   vec3 north = cross(n, east);
   vec2 sp = vec2(dot(uSunO, east), dot(uSunO, north));
