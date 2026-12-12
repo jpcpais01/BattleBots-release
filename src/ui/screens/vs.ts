@@ -48,9 +48,9 @@ export class VsScreen extends BaseScreen {
     this.accent = cup.accent;
     const g = (await app.stage.use('garage')) as GarageScene;
     g.reset();
-    ensurePortraits(g, [opp.build]);
+    ensurePortraits(g, [game.build, opp.build]);
     g.setBuild({ ...game.build });
-    g.setVersus({ ...opp.build });
+    g.setVersus({ ...opp.build }, [game.d.playerName, opp.name]);
     g.viewShiftTarget = g.viewShift = 0;
     const H = Math.max(g.bot.height, 2.3);
     g.rig.distTarget = H * 1.3 + 3.5;

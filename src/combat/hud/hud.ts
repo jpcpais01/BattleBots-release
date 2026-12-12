@@ -8,6 +8,7 @@ import type { PartKey } from '../types';
 import type { CalloutKind, World } from '../world';
 import { bus } from '../../core/events';
 import { icon } from '../../ui/icons';
+import { cachedPortrait } from '../../ui/portraits';
 import { specialOf } from '../../ui/partInfo';
 import { getPart } from '../../bots/data/parts';
 import { CoachPanel } from './coach';
@@ -27,14 +28,15 @@ function dmgColor(f: number): string {
   return `rgb(${(a[0] + (b[0] - a[0]) * t) | 0},${(a[1] + (b[1] - a[1]) * t) | 0},${(a[2] + (b[2] - a[2]) * t) | 0})`;
 }
 
-const SIL: Array<{ k: PartKey; svg: string }> = [
-  { k: 'head', svg: '<rect x="14" y="1" width="12" height="11" rx="4"/>' },
-  { k: 'chest', svg: '<rect x="10" y="14" width="20" height="17" rx="4"/>' },
-  { k: 'core', svg: '<rect x="13" y="33" width="14" height="8" rx="3"/>' },
-  { k: 'armR', svg: '<rect x="1" y="14" width="7" height="26" rx="3.5"/>' },
-  { k: 'armL', svg: '<rect x="32" y="14" width="7" height="26" rx="3.5"/>' },
-  { k: 'legR', svg: '<rect x="11" y="43" width="8" height="20" rx="3"/>' },
-  { k: 'legL', svg: '<rect x="21" y="43" width="8" height="20" rx="3"/>' },
+/** part-damage figure (viewBox 44 x 70): one cell per part, filled green -> red by damage and outlined in the part's maker colour */
+const SIL: Array<{ k: PartKey; slot: 'head' | 'chest' | 'core' | 'arms' | 'legs'; x: number; y: number; w: number; h: number; r: number }> = [
+  { k: 'head', slot: 'head', x: 15, y: 1, w: 14, h: 12, r: 4.5 },
+  { k: 'chest', slot: 'chest', x: 10, y: 15, w: 24, h: 19, r: 4 },
+  { k: 'core', slot: 'core', x: 14, y: 36, w: 16, h: 9, r: 3 },
+  { k: 'armR', slot: 'arms', x: 1, y: 15, w: 8, h: 30, r: 4 },
+  { k: 'armL', slot: 'arms', x: 35, y: 15, w: 8, h: 30, r: 4 },
+  { k: 'legR', slot: 'legs', x: 12, y: 47, w: 9.5, h: 22, r: 3 },
+  { k: 'legL', slot: 'legs', x: 22.5, y: 47, w: 9.5, h: 22, r: 3 },
 ];
 
 /** sfx fire ids -> the names the players read (fallback when no `special:used` event arrives) */
@@ -57,8 +59,8 @@ interface Side {
   lastEnergy: number;
   flash: number;
   hitAlt: boolean;
-  /** special-ready bolt */
-  spk: HTMLElement;
+  /** the SPECIAL row (label, icon, bar): gold while the special is ready */
+  sub: HTMLElement;
   spReady: boolean;
 }
 
@@ -99,6 +101,7 @@ export class FightHud {
   private refT = [0, 0];
   private rcEl: HTMLElement;
   private replayEl: HTMLElement;
+  private rplEl: HTMLElement;
   private tickEl: HTMLElement;
   private ffEl: HTMLElement;
   private lbEls: HTMLElement[] = [];
@@ -146,8 +149,10 @@ export class FightHud {
     this.capEl = mk('bb-caption');
     this.refEls = [mk('bb-ref l'), mk('bb-ref r')];
     this.rcEl = mk('bb-rc');
+    this.rplEl = mk('bb-rpl');
+    this.rplEl.innerHTML = '<i class="vg"></i><i class="fr"></i><i class="gr"></i>';
     this.replayEl = mk('bb-replay');
-    this.replayEl.innerHTML = '<i></i>Replay';
+    this.replayEl.innerHTML = this.replayHtml('');
     this.tickEl = mk('bb-ticker');
     this.ffEl = mk('bb-ff');
     this.ffEl.innerHTML = `<span>${icon('ff')}Fast forward</span>`;
@@ -185,21 +190,26 @@ export class FightHud {
     p.className = `bb-panel ${i === 0 ? 'l' : 'r'}`;
     p.style.setProperty('--ac', accent);
     let sil = '';
-    for (const s of SIL) sil += `<g data-k="${s.k}">${s.svg}</g>`;
     let xs = '';
-    for (const s of SIL) {
-      if (s.k === 'chest' || s.k === 'core') continue;
-      const m = /x="(\d+)" y="(\d+)" width="(\d+)" height="(\d+)"/.exec(s.svg)!;
-      const [x, y, w, h] = [+m[1], +m[2], +m[3], +m[4]];
-      xs += `<g data-x="${s.k}"><path d="M${x + 1} ${y + 2}L${x + w - 1} ${y + h - 2}M${x + w - 1} ${y + 2}L${x + 1} ${y + h - 2}"/></g>`;
+    for (const c of SIL) {
+      const pm = MANUFACTURERS[f.bot.parts[c.slot].maker];
+      sil += `<g data-k="${c.k}" style="--pc:${hex(pm.accent)}"><rect x="${c.x}" y="${c.y}" width="${c.w}" height="${c.h}" rx="${c.r}"/></g>`;
+      if (c.k === 'chest' || c.k === 'core') continue;
+      const cx = c.x + c.w / 2, cy = c.y + c.h / 2, d = Math.min(c.w, c.h) * 0.3;
+      xs += `<g data-x="${c.k}"><path d="M${cx - d} ${cy - d}L${cx + d} ${cy + d}M${cx + d} ${cy - d}L${cx - d} ${cy + d}"/></g>`;
     }
+    const sp = specialOf(getPart(f.build.fists));
+    const portrait = cachedPortrait(f.build);
+    const mono = escapeHtml(name.split(/\s+/).map((w) => w[0] ?? '').join('').slice(0, 2).toUpperCase() || '?');
     p.innerHTML = `
+      <i class="bb-bg"></i>
+      <div class="bb-chip">${portrait ? `<img src="${portrait}" alt="" draggable="false">` : `<b>${mono}</b>`}</div>
       <div class="bb-main">
-        <div class="bb-who"><span class="bb-name">${escapeHtml(name)}</span><b class="bb-pct">100<i>%</i></b></div>
+        <div class="bb-who"><span class="bb-name">${escapeHtml(name)}</span><em class="bb-mk">${MANUFACTURERS[maker].name}</em><b class="bb-pct">100<i>%</i></b></div>
         <div class="bb-bar"><div class="bb-trail"></div><div class="bb-fill"></div></div>
-        <div class="bb-sub"><div class="bb-en"><div class="bb-enf"></div></div><span class="bb-spk" title="Special ready">${icon('bolt')}</span></div>
+        <div class="bb-sub"><span class="bb-spl" title="${escapeHtml(sp?.name ?? 'Special')}">${icon(sp?.icon ?? 'special')}<i>Special</i></span><div class="bb-en"><div class="bb-enf"></div></div></div>
       </div>
-      <svg class="bb-sil" viewBox="0 0 40 64" aria-hidden="true">${sil}<g class="bb-x">${xs}</g></svg>`;
+      <div class="bb-fig"><svg class="bb-sil" viewBox="0 0 44 70" aria-hidden="true">${sil}<g class="bb-x">${xs}</g></svg></div>`;
     const xm = new Map<string, SVGGElement>();
     p.querySelectorAll<SVGGElement>('g[data-x]').forEach((g) => xm.set(g.dataset.x as string, g));
     const cells: Side['cells'] = [];
@@ -218,7 +228,7 @@ export class FightHud {
       lastEnergy: -1,
       flash: 0,
       hitAlt: false,
-      spk: p.querySelector('.bb-spk') as HTMLElement,
+      sub: p.querySelector('.bb-sub') as HTMLElement,
       spReady: false,
     };
     return p;
@@ -325,8 +335,17 @@ export class FightHud {
   showResult(win: boolean, sub: string): void {
     for (const e of this.callEls) e.classList.remove('pop');
     this.comboEl.classList.remove('pop');
+    // the winner's colours: the title card is lit in their maker colour and carries their name
+    const wi = win ? this.playerIdx : 1 - this.playerIdx;
+    const wf = this.fighters[wi];
+    const m = MANUFACTURERS[wf.dominantMaker()];
+    const decision = /DECISION/i.test(sub);
     this.resultEl.className = `bb-result ${win ? 'win' : 'lose'} in`;
-    this.resultEl.innerHTML = `<b>${win ? 'VICTORY' : 'DEFEAT'}</b><i>${escapeHtml(sub)}</i>`;
+    this.resultEl.style.setProperty('--wc', hex(m.accent));
+    this.resultEl.innerHTML = `<div class="rs-tag"><span>${win ? 'Victory' : 'Defeat'}</span></div>
+      <b class="rs-big"><span>${decision ? 'WINNER' : 'KNOCKOUT'}</span></b>
+      <div class="rs-who"><i></i><em>${escapeHtml(this.names[wi])}</em><small>${m.name}</small><i></i></div>
+      <i class="rs-sub">${escapeHtml(sub)}</i>`;
   }
 
   hideResultCard(): void {
@@ -364,7 +383,7 @@ export class FightHud {
     const e = this.refEls[idx];
     let ticks = '';
     for (let k = 1; k <= 10; k++) ticks += `<i${k <= n ? ' class=on' : ''}></i>`;
-    e.innerHTML = `<small>Knockdown</small><b>${Math.min(10, n)}</b><span class="tk">${ticks}</span>`;
+    e.innerHTML = `<small>${escapeHtml(this.names[idx])} down</small><b>${Math.min(10, n)}</b><span class="tk">${ticks}</span>`;
     e.className = `bb-ref ${idx === 0 ? 'l' : 'r'}${final || n >= 8 ? ' final' : ''}`;
     void e.offsetWidth;
     e.classList.add('pop');
@@ -390,7 +409,7 @@ export class FightHud {
     this.rcEl.style.setProperty('--a', ca);
     this.rcEl.style.setProperty('--b', cb);
     this.rcEl.innerHTML = `<h4><small>Round summary</small>Round ${round}</h4>
-      <div class="row head"><b>${escapeHtml(names[0])}${lead === 0 ? '<em>Edge</em>' : ''}</b><span></span><b>${lead === 1 ? '<em>Edge</em>' : ''}${escapeHtml(names[1])}</b></div>
+      <div class="row head"><b><span class="nm">${escapeHtml(names[0])}</span>${lead === 0 ? '<em>Edge</em>' : ''}</b><span></span><b><span class="nm">${escapeHtml(names[1])}</span>${lead === 1 ? '<em>Edge</em>' : ''}</b></div>
       ${row('Landed', d(0, 'landed'), d(1, 'landed'), `${d(0, 'landed')}/${d(0, 'thrown')}`, `${d(1, 'landed')}/${d(1, 'thrown')}`)}
       ${row('Damage', d(0, 'dmg'), d(1, 'dmg'))}
       ${row('Defended', d(0, 'blocked') + d(0, 'evaded'), d(1, 'blocked') + d(1, 'evaded'))}
@@ -410,7 +429,12 @@ export class FightHud {
   setReplay(on: boolean, label = ''): void {
     this.replayEl.classList.toggle('on', on);
     this.root.classList.toggle('replaying', on);
-    if (on) this.replayEl.innerHTML = `<i></i>Replay${label ? `<small>${escapeHtml(label)}</small>` : ''}`;
+    if (on) this.replayEl.innerHTML = this.replayHtml(label);
+  }
+
+  /** replay badge: two chevrons, REPLAY, the clip label, and slow-mo speed lines streaming behind */
+  private replayHtml(label: string): string {
+    return `<span class="rb-ln"><i></i><i></i><i></i></span><span class="rb-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5l9 7-9 7zM12 5l9 7-9 7z" fill="currentColor"/></svg></span><span class="rb-tx"><b>Replay</b>${label ? `<small>${escapeHtml(label)}</small>` : '<small>Slow motion</small>'}</span>`;
   }
 
   /** commentary ticker line */
@@ -442,7 +466,7 @@ export class FightHud {
           s.bar.classList.toggle('low', tone === 2);
         }
         if (hp < s.lastHp) {
-          s.flash = 0.25;
+          s.flash = 0.5;
           // hit flash on the bar + a small shake of the plate; two alternating classes restart the CSS animation without a forced reflow
           const a = s.hitAlt ? 'hitA' : 'hitB';
           s.bar.classList.remove(s.hitAlt ? 'hitB' : 'hitA');
@@ -456,7 +480,7 @@ export class FightHud {
       // delayed trail: holds, then drains
       if (s.trailV > hp) {
         if (s.flash > 0) s.flash -= dt;
-        else s.trailV = Math.max(hp, s.trailV - dt * 0.35);
+        else s.trailV = Math.max(hp, s.trailV - dt * 0.28);
         s.trail.style.transform = `scaleX(${s.trailV.toFixed(4)})`;
       } else if (s.trailV < hp) {
         s.trailV = hp;
@@ -471,14 +495,20 @@ export class FightHud {
       const ready = f.specialCd <= 0 && !f.detached.fistL && !f.detached.fistR;
       if (ready !== s.spReady) {
         s.spReady = ready;
-        s.spk.classList.toggle('ready', ready);
+        s.sub.classList.toggle('rdy', ready);
+        s.sub.classList.remove('flash');
+        if (ready && s.lastEnergy >= 0) {
+          void s.sub.offsetWidth;
+          s.sub.classList.add('flash');
+        }
       }
       for (let ci = 0; ci < s.cells.length; ci++) {
         const c = s.cells[ci];
         const det = f.detached[c.k];
         const fr = det ? 1 : f.partFrac(c.k);
         if (c.last < 0 || Math.abs(fr - c.last) > 0.008) {
-          c.g.style.fill = det ? '#2a2f38' : dmgColor(fr);
+          c.g.style.fill = det ? '' : dmgColor(fr);
+          c.g.classList.toggle('gone', !!det);
           c.g.classList.toggle('flash', !det && fr >= 0.85);
           c.last = fr;
           if (c.x) c.x.style.display = det ? 'block' : 'none';
@@ -519,7 +549,7 @@ export class FightHud {
     this.coach.dispose();
     this.style.remove();
     this.top.remove();
-    for (const e of [...this.lbEls, ...this.spcEls, ...this.callEls, ...this.numEls, ...this.refEls, this.comboEl, this.countEl, this.vsEl, this.resultEl, this.capEl, this.rcEl, this.replayEl, this.tickEl, this.ffEl]) e.remove();
+    for (const e of [...this.lbEls, ...this.spcEls, ...this.callEls, ...this.numEls, ...this.refEls, this.comboEl, this.countEl, this.vsEl, this.resultEl, this.capEl, this.rcEl, this.replayEl, this.rplEl, this.tickEl, this.ffEl]) e.remove();
   }
 }
 

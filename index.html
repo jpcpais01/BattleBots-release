@@ -12,10 +12,11 @@
       #app canvas { display: block; width: 100%; height: 100%; outline: none; }
 
       /* boot screen: emblem, wordmark and a smooth progress bar. Transform / opacity animation only. */
-      #loading { --u: clamp(2.7px, min(.8vh, .37vw), 5px); position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(var(--u) * 7); background: radial-gradient(ellipse 70% 80% at 50% 42%, #18202f 0%, #0b0e15 55%, #07090e 100%); color: #e9eef7; font-family: 'Barlow', system-ui, sans-serif; z-index: 50; transition: opacity .45s ease; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+      #loading { --u: clamp(2.7px, min(.8vh, .37vw), 5px); position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(var(--u) * 7); background: radial-gradient(ellipse 70% 80% at 50% 42%, #18202f 0%, #0b0e15 55%, #07090e 100%); color: #e9eef7; font-family: 'Barlow', system-ui, sans-serif; z-index: 50; transition: opacity .45s ease, visibility 0s linear .45s; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
       #loading::before { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(115deg, rgba(255,255,255,.022) 0 2px, transparent 2px 14px); pointer-events: none; }
       #loading::after { content: ""; position: absolute; inset: 0; background: radial-gradient(ellipse 90% 90% at 50% 50%, transparent 55%, rgba(0,0,0,.6) 100%); pointer-events: none; }
-      #loading.done { opacity: 0; pointer-events: none; }
+      /* once dismissed it is also visibility:hidden after the fade (compositor-timed, so a busy main thread cannot leave it lingering over a fight) */
+      #loading.done { opacity: 0; pointer-events: none; visibility: hidden; }
       .ld-lock { position: relative; display: flex; align-items: center; gap: calc(var(--u) * 4); opacity: 0; transform: translateY(8px) scale(.98); transition: opacity .5s ease, transform .6s cubic-bezier(.2, .8, .2, 1); }
       .fr .ld-lock, .fr .ld-foot { opacity: 1; transform: none; }
       .ld-mark { width: calc(var(--u) * 19); height: calc(var(--u) * 19); flex: 0 0 auto; filter: drop-shadow(0 3px 0 rgba(0,0,0,.45)); animation: ldPulse 1.8s ease-in-out infinite; }

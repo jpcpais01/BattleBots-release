@@ -96,7 +96,7 @@ export class GarageUiScreen extends BaseScreen {
     this.list = h('div', { class: 'g-list' });
     this.footer = h('div', { class: 'g-foot' });
     this.mkRail = h('div', { class: 'g-mk', role: 'tablist', 'aria-label': 'Maker filter' });
-    this.listPanel = h('div', { class: 'panel g-right st r', 'data-i': 2 }, this.mkRail, this.list, this.footer);
+    this.listPanel = h('div', { class: 'panel g-right st r', 'data-i': 2 }, this.mkRail, this.list, h('i', { class: 'g-more' }), this.footer);
     this.list.addEventListener('scroll', () => this.updateMore(), { passive: true });
     const stats = h('div', { class: 'panel flat g-stats st l', 'data-i': 7 }, h('div', { class: 'sec-h' }, h('b', null, 'BUILD'), h('span', { class: 'sp' }), this.statsHead), this.statsEl);
     this.root.append(

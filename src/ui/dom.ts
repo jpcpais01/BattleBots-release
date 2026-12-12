@@ -66,3 +66,12 @@ export function stagger(root: HTMLElement, base = 0, step = 1): void {
     i += step;
   });
 }
+
+/** drop the boot overlay at once (a fight / results must never sit under it) */
+export function dropLoader(): void {
+  const el = document.getElementById('loading');
+  if (!el) return;
+  el.classList.add('done');
+  el.style.transition = 'none';
+  el.remove();
+}
