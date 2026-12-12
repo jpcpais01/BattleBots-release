@@ -1,6 +1,7 @@
 import { MANUFACTURERS } from '../../bots/data/manufacturers';
 import { deriveStats, type DerivedStats } from '../../bots/data/stats';
 import { CUP_BY_ID, CUPS } from '../../meta/cups';
+import { isStyleId, STYLE_IDS, STYLES, type StyleId } from '../../combat/styles';
 import type { GarageScene } from '../../scenes/garage';
 import { button, dominantMaker, makerTag } from '../kit';
 import { fmt, h, hex, stagger } from '../dom';
@@ -63,6 +64,24 @@ export class VsScreen extends BaseScreen {
     };
 
     const sub = h('span', null, `FIGHT ${idx + 1}/${cup.fights.length}`);
+    // fighting style picker (DESIGN 7.1): the player never steers a fight, they pick HOW the bot fights
+    let style: StyleId = isStyleId(game.d.playerStyle) ? game.d.playerStyle : 'balanced';
+    const blurb = h('div', { class: 'vs-blurb' });
+    const oppStyle = STYLES[opp.styleId];
+    const setBlurb = (): void => blurb.replaceChildren(h('em', null, STYLES[style].name), ` ${STYLES[style].blurb}`, h('br'), h('span', { class: 'dim' }, `${opp.name}: ${oppStyle.name}`));
+    const chips = STYLE_IDS.map((id) => {
+      const b = h('button', { class: `vs-chip${id === style ? ' on' : ''}`, type: 'button', data: { snd: 'tab' } }, STYLES[id].name === 'COUNTER-PUNCHER' ? 'COUNTER' : STYLES[id].name === 'LIMB HUNTER' ? 'LIMB HUNT' : STYLES[id].name);
+      b.addEventListener('click', () => {
+        style = id;
+        game.d.playerStyle = id;
+        game.save.commit();
+        for (const c of chips) c.classList.toggle('on', c === b);
+        setBlurb();
+      });
+      return b;
+    });
+    setBlurb();
+    const picker = h('div', { class: 'vs-style' }, h('small', null, 'FIGHTING STYLE'), h('div', { class: 'vs-chips' }, ...chips), blurb);
     this.root.append(
       h('div', { class: 'vs-top pass' },
         plate('l', game.d.playerName, dominantMaker(game.build), 'YOU', mMe.tagline),
@@ -72,6 +91,7 @@ export class VsScreen extends BaseScreen {
       h('div', { class: 'vs-bot pass' },
         statCard('l', me, them, mMe.accent),
         h('div', { class: 'vs-actions' },
+          picker,
           button('FIGHT', { primary: true, big: true, snd: 'start', cls: 'st z pulse', onClick: () => this.fight(cup.id, idx) }),
           button('❮ BACK', { sm: true, ghost: true, snd: 'back', cls: 'st', onClick: () => app.back() })),
         statCard('r', them, me, mThem.accent)),
@@ -84,7 +104,7 @@ export class VsScreen extends BaseScreen {
 
   private fight(cupId: string, idx: number): void {
     haptics.play('heavy');
-    void this.app.runFight(CUP_BY_ID[cupId], idx, new URLSearchParams(location.search).get('autoplay') === '1');
+    void this.app.runFight(CUP_BY_ID[cupId], idx);
   }
 }
 void ({} as BotBuild);

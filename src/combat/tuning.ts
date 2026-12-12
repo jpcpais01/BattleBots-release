@@ -18,7 +18,12 @@ export const TUNE = {
   limbDetachMul: 0.65,
   /** inner apothem of the ring walls (m) */
   ringApothem: 4.9,
-  matchSeconds: 90,
+  /** 3 rounds of 60 s with a 5 s corner break (DESIGN 7.1c) */
+  rounds: 3,
+  roundSeconds: 60,
+  breakSeconds: 5,
+  /** referee count: seconds per number, and the fastest / slowest count a bot gets up on */
+  countStep: 0.62,
   inputBuffer: 0.15,
   /** crit damage multiplier */
   critMul: 1.6,

@@ -1,5 +1,6 @@
 import { buildFromMaker } from '../bots/data/parts';
 import type { BotBuild, MakerId, Slot } from '../bots/data/types';
+import type { StyleId } from '../combat/styles';
 
 export interface Opponent {
   id: string;
@@ -10,6 +11,8 @@ export interface Opponent {
   quirk: string;
   /** short style tags */
   style: string[];
+  /** fighting style of the AI (src/combat/styles) */
+  styleId: StyleId;
   /** AI difficulty 1..5 (src/combat/tuning DIFFICULTY) */
   difficulty: 1 | 2 | 3 | 4 | 5;
   build: BotBuild;
@@ -44,8 +47,36 @@ function mix(base: MakerId, over: Partial<Record<Slot, MakerId>>): BotBuild {
 }
 
 type D = 1 | 2 | 3 | 4 | 5;
+const STYLE_OF: Record<string, StyleId> = {
+  tin_lizzie: 'brawler',
+  grandma_gearbox: 'counter',
+  rustbucket_randy: 'brawler',
+  kilowatt_kid: 'aggressor',
+  pixel_punk: 'outboxer',
+  neon_ronin: 'counter',
+  dyke_breaker: 'brawler',
+  windmill_wally: 'aggressor',
+  tulip_terror: 'counter',
+  captain_canal: 'balanced',
+  samba_sparks: 'outboxer',
+  captain_confetti: 'aggressor',
+  mama_macaw: 'counter',
+  el_fuego: 'brawler',
+  dune_drifter: 'outboxer',
+  mirage: 'counter',
+  oasis_ogre: 'brawler',
+  golden_goliath: 'aggressor',
+  frostbite_freddie: 'limb',
+  geyser_girl: 'balanced',
+  aurora_queen: 'outboxer',
+  zero_g_zed: 'aggressor',
+  moonwalker_mo: 'outboxer',
+  apollo_anvil: 'brawler',
+  crater_crusher: 'limb',
+  omega_prime: 'balanced',
+};
 const opp = (id: string, name: string, title: string, quirk: string, style: string[], difficulty: D, build: BotBuild, boss = false): Opponent => ({
-  id, name, title, quirk, style, difficulty, build, boss,
+  id, name, title, quirk, style, styleId: STYLE_OF[id] ?? 'balanced', difficulty, build, boss,
 });
 
 export const CUPS: Cup[] = [

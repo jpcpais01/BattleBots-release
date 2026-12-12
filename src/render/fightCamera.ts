@@ -42,6 +42,8 @@ export class FightCamera {
   /** horizontal radius of the subject in the KO shot (m) */
   focusR = 1;
   aspect = 16 / 9;
+  /** name of the shot on air (getState / tests) */
+  shotName = 'master';
 
   private pos = new Vector3(0, 1.4, 8);
   private look = new Vector3(0, 1.2, 0);

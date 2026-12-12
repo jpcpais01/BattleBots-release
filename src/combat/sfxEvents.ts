@@ -52,8 +52,15 @@ export interface SfxEvents {
   haptic: { kind: 'light' | 'medium' | 'heavy' | 'success' | 'warning'; force: number };
 }
 
+/** silenced while the spectator Skip fast-forwards the sim (thousands of events per second would turn the soundtrack into noise) */
+let muted = false;
+export function muteSfx(on: boolean): void {
+  muted = on;
+}
+
 /** typed emit helper */
 export function sfx<K extends keyof SfxEvents>(type: K, payload: SfxEvents[K]): void {
+  if (muted) return;
   bus.emit(type as string, payload);
 }
 

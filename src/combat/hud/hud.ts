@@ -2,6 +2,7 @@ import { PerspectiveCamera, Vector3 } from 'three';
 import { MANUFACTURERS } from '../../bots/data/manufacturers';
 import type { MakerId } from '../../bots/data/types';
 import type { Fighter } from '../fighter';
+import { STYLES, type StyleId } from '../styles';
 import { TUNE } from '../tuning';
 import type { PartKey } from '../types';
 import type { CalloutKind, World } from '../world';
@@ -73,6 +74,15 @@ export class FightHud {
   private ro: ResizeObserver | null = null;
   private lastTimer = -1;
   private style: HTMLStyleElement;
+  private roundEl!: HTMLElement;
+  private pipEls: HTMLElement[] = [];
+  private refEls: HTMLElement[] = [];
+  private refT = [0, 0];
+  private rcEl: HTMLElement;
+  private replayEl: HTMLElement;
+  private tickEl: HTMLElement;
+  private ffEl: HTMLElement;
+  private snap: Array<{ thrown: number; landed: number; blocked: number; evaded: number; dmg: number; downs: number }> = [];
 
   constructor(root: HTMLElement, fighters: [Fighter, Fighter], names: [string, string], _playerIdx: number, camera: PerspectiveCamera) {
     this.root = root;
@@ -88,7 +98,9 @@ export class FightHud {
     for (let i = 0; i < 2; i++) top.appendChild(this.makePanel(i, names[i]));
     this.timerEl = document.createElement('div');
     this.timerEl.className = 'bb-timer';
-    this.timerEl.innerHTML = '<b>90</b><i>SEC</i>';
+    this.timerEl.innerHTML = '<i class="rd">ROUND 1</i><b>60</b><i class="pips"><s class="on"></s><s></s><s></s></i>';
+    this.roundEl = this.timerEl.querySelector('.rd') as HTMLElement;
+    this.pipEls = Array.from(this.timerEl.querySelectorAll<HTMLElement>('.pips s'));
     top.insertBefore(this.timerEl, top.children[1]);
     const mk = (cls: string, parent: HTMLElement = root): HTMLElement => {
       const e = document.createElement('div');
@@ -103,6 +115,13 @@ export class FightHud {
     this.vsEl = mk('bb-vs');
     this.resultEl = mk('bb-result');
     this.capEl = mk('bb-caption');
+    this.refEls = [mk('bb-ref l'), mk('bb-ref r')];
+    this.rcEl = mk('bb-rc');
+    this.replayEl = mk('bb-replay');
+    this.replayEl.innerHTML = '<i></i>REPLAY';
+    this.tickEl = mk('bb-ticker');
+    this.ffEl = mk('bb-ff');
+    this.ffEl.textContent = 'FAST FORWARD';
     this.measure();
     if (typeof ResizeObserver !== 'undefined') {
       this.ro = new ResizeObserver(() => this.measure());
@@ -240,6 +259,71 @@ export class FightHud {
     this.capEl.classList.remove('in');
   }
 
+  // ---- rounds, count, cards, replay bug, ticker -------------------------------------------------------------------
+
+  setRound(n: number): void {
+    this.roundEl.textContent = `ROUND ${n}`;
+    for (let i = 0; i < this.pipEls.length; i++) this.pipEls[i].classList.toggle('on', i < n);
+  }
+
+  setSkipping(on: boolean): void {
+    this.root.classList.toggle('skipping', on);
+  }
+
+  /** the referee's count over a downed bot: big numerals on that bot's side of the screen */
+  count(idx: number, n: number, final: boolean): void {
+    const e = this.refEls[idx];
+    e.innerHTML = `<b>${n}</b><span>${n >= 10 ? 'OUT' : 'COUNT'}</span>`;
+    e.className = `bb-ref ${idx === 0 ? 'l' : 'r'}${final || n >= 8 ? ' final' : ''}`;
+    void e.offsetWidth;
+    e.classList.add('pop');
+    this.refT[idx] = 0.7;
+  }
+
+  /** between-round stat card: strikes landed / thrown, damage, knockdowns for the round that just ended */
+  showRoundCard(round: number, fighters: [Fighter, Fighter], names: [string, string], _next: number): void {
+    const cur = fighters.map((f) => ({ thrown: f.thrown, landed: f.landed, blocked: f.blocked, evaded: f.evaded, dmg: Math.round(f.damageDealt), downs: f.opp.knockdowns }));
+    const prev = this.snap.length ? this.snap : cur.map(() => ({ thrown: 0, landed: 0, blocked: 0, evaded: 0, dmg: 0, downs: 0 }));
+    const d = (i: number, k: 'thrown' | 'landed' | 'blocked' | 'evaded' | 'dmg' | 'downs'): number => cur[i][k] - prev[i][k];
+    const row = (label: string, a: string | number, b: string | number): string => `<div class="row"><b>${a}</b><span>${label}</span><b>${b}</b></div>`;
+    const ca = hex(MANUFACTURERS[fighters[0].dominantMaker()].accent);
+    const cb = hex(MANUFACTURERS[fighters[1].dominantMaker()].accent);
+    const pct = (i: number): string => `${Math.round(fighters[i].hpPct() * 100)}%`;
+    this.rcEl.style.setProperty('--a', ca);
+    this.rcEl.style.setProperty('--b', cb);
+    this.rcEl.innerHTML = `<h4>ROUND ${round}</h4>
+      <div class="row head"><b>${escapeHtml(names[0])}</b><span></span><b>${escapeHtml(names[1])}</b></div>
+      ${row('LANDED', `${d(0, 'landed')}/${d(0, 'thrown')}`, `${d(1, 'landed')}/${d(1, 'thrown')}`)}
+      ${row('DAMAGE', d(0, 'dmg'), d(1, 'dmg'))}
+      ${row('BLOCKED / EVADED', `${d(0, 'blocked')} / ${d(0, 'evaded')}`, `${d(1, 'blocked')} / ${d(1, 'evaded')}`)}
+      ${row('KNOCKDOWNS', d(0, 'downs'), d(1, 'downs'))}
+      ${row('INTEGRITY', pct(0), pct(1))}`;
+    this.snap = cur;
+    this.rcEl.className = 'bb-rc in';
+  }
+
+  hideRoundCard(): void {
+    if (this.rcEl.classList.contains('in')) {
+      this.rcEl.classList.remove('in');
+      this.rcEl.classList.add('out');
+    }
+  }
+
+  setReplay(on: boolean, label = ''): void {
+    this.replayEl.classList.toggle('on', on);
+    this.root.classList.toggle('replaying', on);
+    if (on) this.replayEl.innerHTML = `<i></i>REPLAY${label ? `<small>${escapeHtml(label)}</small>` : ''}`;
+  }
+
+  /** commentary ticker line */
+  say(tag: string, text: string): void {
+    const e = this.tickEl;
+    e.innerHTML = `<b>${escapeHtml(tag)}</b>${escapeHtml(text)}`;
+    e.className = 'bb-ticker';
+    void e.offsetWidth;
+    e.classList.add('in');
+  }
+
   // ---- per-frame -------------------------------------------------------------------------------------------
 
   update(dt: number, world: World, phase: string): void {
@@ -281,12 +365,18 @@ export class FightHud {
         }
       }
     }
-    const left = Math.max(0, TUNE.matchSeconds - world.time);
+    const left = Math.max(0, TUNE.roundSeconds - world.time);
     const sec = Math.ceil(left);
     if (sec !== this.lastTimer) {
       this.lastTimer = sec;
-      (this.timerEl.firstElementChild as HTMLElement).textContent = String(sec);
+      (this.timerEl.querySelector('b') as HTMLElement).textContent = String(sec);
       this.timerEl.classList.toggle('low', sec <= 10);
+    }
+    for (let i = 0; i < 2; i++) {
+      if (this.refT[i] > 0) {
+        this.refT[i] -= dt;
+        if (this.refT[i] <= 0 && this.fighters[i].state !== 'down') this.refEls[i].classList.remove('pop');
+      }
     }
     if (this.comboT > 0) {
       this.comboT -= dt;
@@ -302,7 +392,7 @@ export class FightHud {
     this.ro?.disconnect();
     this.style.remove();
     this.top.remove();
-    for (const e of [...this.callEls, ...this.numEls, this.comboEl, this.countEl, this.vsEl, this.resultEl, this.capEl]) e.remove();
+    for (const e of [...this.callEls, ...this.numEls, ...this.refEls, this.comboEl, this.countEl, this.vsEl, this.resultEl, this.capEl, this.rcEl, this.replayEl, this.tickEl, this.ffEl]) e.remove();
   }
 }
 
@@ -311,3 +401,5 @@ function escapeHtml(s: string): string {
 }
 
 export type { Fighter };
+void STYLES;
+export type { StyleId };

@@ -28,30 +28,29 @@ export function slotOf(key: PartKey): { slot: Slot; side: Side } {
   }
 }
 
-export type LossMethod = 'KO_HEAD' | 'KO_ARMS' | 'KO_LEGS' | 'CHEST_EXPLODED' | 'CORE_COLLAPSE' | 'DECISION';
+export type LossMethod = 'KO_HEAD' | 'KO_ARMS' | 'KO_LEGS' | 'CHEST_EXPLODED' | 'CORE_COLLAPSE' | 'KO_COUNT' | 'DECISION';
 
-/** Per-fighter control input, written by the touch/keyboard/gamepad controller or the AI. */
+/**
+ * Per-fighter motor commands, written by the fighter's Brain (the player never drives a bot: fights are AI vs AI, DESIGN 7.1).
+ * Movement is continuous; actions are one-shot move ids that the fighter resolves like a combo cancel (idle, or inside the playing
+ * move's cancel window).
+ */
 export interface FighterInput {
   /** -1..1, + = toward the opponent */
   fwd: number;
   /** -1..1, + = toward the fighter's left */
   side: number;
-  /** -1..1, + = stick pushed toward the top of the screen (HEAVY + up = uppercut on touch / keyboard / pad) */
-  up: number;
-  /** held */
+  /** held: guard up */
   block: boolean;
-  /** one-shot presses (consumed by the fighter's input buffer) */
-  pressJab: boolean;
-  pressHeavy: boolean;
-  pressKick: boolean;
-  pressSpecial: boolean;
-  pressDodge: boolean;
+  /** held: high cover-up (corner defence) */
+  cover: boolean;
+  /** one-shot: id of the move to start (consumed by the fighter's command buffer) */
+  move: string;
 }
 
-export const newInput = (): FighterInput => ({ fwd: 0, side: 0, up: 0, block: false, pressJab: false, pressHeavy: false, pressKick: false, pressSpecial: false, pressDodge: false });
+export const newInput = (): FighterInput => ({ fwd: 0, side: 0, block: false, cover: false, move: '' });
 
-export type FState = 'idle' | 'move' | 'stun' | 'stagger' | 'down' | 'zapped' | 'ko';
-
+export type FState = 'idle' | 'move' | 'stun' | 'stagger' | 'down' | 'zapped' | 'ko' | 'clinch';
 export interface HitEvent {
   attacker: number;
   defender: number;

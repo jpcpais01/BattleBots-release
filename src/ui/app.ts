@@ -8,6 +8,7 @@ import { CUP_BY_ID, CUPS, type Cup } from '../meta/cups';
 import { Game, type Settlement } from '../meta/game';
 import { pauseMatch, quitMatch, startMatch, type MatchResult } from '../combat/matchApi';
 import { sfx } from '../combat/sfxEvents';
+import { isStyleId } from '../combat/styles';
 import { getPart } from '../bots/data/parts';
 import { SLOTS } from '../bots/data/types';
 import type { GameRenderer } from '../render/renderer';
@@ -254,7 +255,7 @@ export class App {
   }
 
   /** play one fight of a cup: wipe out, run the match, wipe in to the results */
-  async runFight(cup: Cup, fightIndex: number, autoplay = false): Promise<void> {
+  async runFight(cup: Cup, fightIndex: number): Promise<void> {
     if (this.busy || this.inMatch) return;
     this.busy = true;
     this.inMatch = true;
@@ -283,7 +284,8 @@ export class App {
           enemyName: opp.name,
           difficulty: opp.difficulty,
           theme: cup.theme,
-          autoplay,
+          playerStyle: isStyleId(this.game.d.playerStyle) ? this.game.d.playerStyle : 'balanced',
+          enemyStyle: opp.styleId,
           skipVsCards: false,
         },
       );

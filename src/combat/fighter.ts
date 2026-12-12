@@ -2,7 +2,7 @@ import { Box3, Vector3 } from 'three';
 import { Animator } from '../anim/animator';
 import { angleDiff, clamp, damp, hyp2, hyp3 } from '../anim/curves';
 import { MOVES } from '../anim/library';
-import { MoveRunner, rootAt, type CueDef, type HitSrc, type InputBtn, type PartTarget } from '../anim/moves';
+import { MoveRunner, rootAt, type CueDef, type HitSrc, type PartTarget } from '../anim/moves';
 import { Bot } from '../bots/assemble';
 import type { BotBuild, MakerId } from '../bots/data/types';
 import { Rng } from '../core/rng';
@@ -62,6 +62,21 @@ export class Fighter {
   /** runner serial of the last special that counted as landed */
   specialHitSerial = -1;
   dodges = 0;
+  /** per-match stats for the stat cards, commentary and sim tools */
+  thrown = 0;
+  landed = 0;
+  blocked = 0;
+  evaded = 0;
+  parried = 0;
+  knockdowns = 0;
+  clinches = 0;
+  /** referee's count: seconds on the floor, and the moment the body is allowed to get up (s on the floor) */
+  downT = 0;
+  getUpAt = 0;
+  countShown = 0;
+  /** clinch partner while locked up */
+  clinchWith: Fighter | null = null;
+  clinchT = 0;
   readonly makers: MakerId[];
   opp!: Fighter;
   rng: Rng;
@@ -125,8 +140,8 @@ export class Fighter {
     return this.runner.cm && !this.runner.done ? this.runner.cm.id : '';
   }
 
-  // input buffer
-  private buf: Array<{ btn: InputBtn; age: number }> = [];
+  // command buffer: the latest requested move id waits up to TUNE.inputBuffer seconds for its window (idle / combo cancel)
+  private cmd: { id: string; age: number } | null = null;
   private lastPosX = 0;
   private lastPosZ = 0;
   private velX = 0;
@@ -217,7 +232,7 @@ export class Fighter {
     this.lastPosX = x;
     this.lastPosZ = z;
     this.velX = this.velZ = 0;
-    this.buf.length = 0;
+    this.cmd = null;
     this.refreshSources(true);
     this.updateHurt();
   }
@@ -464,6 +479,9 @@ export class Fighter {
         this.zapT -= dt;
         if (this.zapT <= 0) this.toIdle();
         break;
+      case 'clinch':
+        this.clinchT += dt;
+        break;
       default:
         break;
     }
@@ -471,7 +489,7 @@ export class Fighter {
     // ---- input -> actions
     const live = this.fightLive && !this.locked && this.state !== 'ko';
     if (live) this.processInput(dt);
-    else this.buf.length = 0;
+    else this.cmd = null;
 
     // ---- move timeline
     const r = this.runner;
@@ -480,7 +498,13 @@ export class Fighter {
     if (r.cm && !r.done) {
       const cm = r.cm;
       if (cm.def.id === 'block') r.holdInput = this.input.block && this.energy > 0 && live;
+      else if (cm.def.id === 'cover') r.holdInput = this.input.cover && this.energy > 0 && live;
       else if (this.state === 'ko') r.holdInput = true;
+      else if (this.state === 'down') {
+        // the referee's count: the body stays on the floor until the count lets it up (then the get-up plays)
+        this.downT += dt;
+        r.holdInput = this.downT < this.getUpAt;
+      }
       const t0 = r.t;
       const fin = r.advance(dt, this.cueSink);
       const t1 = r.t;
@@ -539,86 +563,79 @@ export class Fighter {
     void kind;
   }
 
-  // ---- input handling -------------------------------------------------------------------------------
-
-  private pushBtn(btn: InputBtn): void {
-    this.buf.push({ btn, age: 0 });
-    if (this.buf.length > 4) this.buf.shift();
-  }
+  // ---- command handling -----------------------------------------------------------------------------
 
   private processInput(dt: number): void {
     const inp = this.input;
-    // buffer one-shot presses
-    if (inp.pressJab) this.pushBtn('jab');
-    if (inp.pressHeavy) this.pushBtn('heavy');
-    if (inp.pressKick) this.pushBtn('kick');
-    if (inp.pressSpecial) this.pushBtn('special');
-    if (inp.pressDodge) this.pushBtn('dodge');
-    inp.pressJab = inp.pressHeavy = inp.pressKick = inp.pressSpecial = inp.pressDodge = false;
-    for (let i = this.buf.length - 1; i >= 0; i--) {
-      this.buf[i].age += dt;
-      if (this.buf[i].age > TUNE.inputBuffer) this.buf.splice(i, 1);
+    if (inp.move) {
+      this.cmd = { id: inp.move, age: 0 };
+      inp.move = '';
     }
-    // block
-    if (inp.block && this.state === 'idle' && this.energy > 4 && (this.armUsable(0) || this.armUsable(1)) && this.buf.length === 0) {
-      this.startMove('block');
+    if (this.cmd) {
+      this.cmd.age += dt;
+      if (this.cmd.age > TUNE.inputBuffer) this.cmd = null;
     }
-    // consume the buffer
-    if (this.buf.length === 0) return;
-    for (let i = 0; i < this.buf.length; i++) {
-      const id = this.resolve(this.buf[i].btn);
-      if (id) {
-        this.buf.splice(i, 1);
-        this.startMove(id);
-        return;
-      }
+    // held guards
+    if (this.state === 'idle' && !this.cmd) {
+      if (inp.cover && this.energy > 4 && (this.armUsable(0) || this.armUsable(1))) this.startMove('cover');
+      else if (inp.block && this.energy > 4 && (this.armUsable(0) || this.armUsable(1))) this.startMove('block');
+    }
+    if (!this.cmd) return;
+    const id = this.resolveCmd(this.cmd.id);
+    if (id) {
+      this.cmd = null;
+      this.startMove(id);
     }
   }
 
-  private baseMove(btn: InputBtn): string | null {
-    const inp = this.input;
-    switch (btn) {
-      case 'jab': return 'jab';
-      case 'heavy': return inp.fwd > 0.45 || inp.up > 0.5 ? 'uppercut' : 'hook';
-      case 'kick':
-        if (inp.fwd > 0.45) return 'frontKick';
-        if (inp.fwd < -0.3 || Math.abs(inp.side) > 0.55) return 'lowKick';
-        return 'roundhouse';
-      case 'special': return 'special';
-      case 'dodge': return 'dodge';
-      default: return null;
-    }
-  }
-
-  private dodgeId(): string {
-    const inp = this.input;
-    if (inp.fwd < -0.35) return 'dodgeBack';
-    if (inp.side > 0.5) return 'dodgeL';
-    if (inp.side < -0.5) return 'dodgeR';
-    if (inp.fwd > 0.35) return 'dodgeSlip';
-    // no direction: step back if cornered less, otherwise slip
-    return this.opponentDist < 1.6 ? 'dodgeBack' : 'dodgeSlip';
-  }
-
-  /** map a button press to a concrete move id for the current state, or null when not allowed right now */
-  resolve(btn: InputBtn): string | null {
-    const inp = this.input;
-    let id: string | null = null;
+  /** the move a command turns into right now (idle, a combo cancel window, a guard that may be dropped), or null when it must wait */
+  resolveCmd(want: string): string | null {
+    const cm = MOVES[want];
+    if (!cm) return null;
     const r = this.runner;
+    const kind = cm.def.kind;
     if (this.state === 'move' && r.cm && !r.done) {
-      const c = r.cm.def.cancel;
-      if (!c) return null;
-      if (r.t < c.from || r.t > c.to) return null;
-      if (c.onHit && !r.hitConnected) return null;
-      id = btn === 'heavy' && c.heavyFwd && (inp.fwd > 0.45 || inp.up > 0.5) ? c.heavyFwd : (c.chain[btn] ?? null);
-    } else if (this.state === 'idle') {
-      id = this.baseMove(btn);
-    } else return null;
-    if (!id) return null;
-    if (id === 'dodge') id = this.dodgeId();
-    else if (id === 'special') id = this.specialId();
-    if (!id) return null;
-    return this.substitute(id);
+      const cur = r.cm.def;
+      if (cur.holdAfter !== undefined && cur.kind === 'defense') {
+        /* a held guard gives way to anything */
+      } else {
+        const c = cur.cancel;
+        if (!c || r.t < c.from || r.t > c.to) return null;
+        if (kind === 'defense' || kind === 'dodge') {
+          if (!('dodge' in c.chain)) return null;
+        } else if (kind === 'strike' || kind === 'special') {
+          const ok = want === c.heavyFwd || Object.values(c.chain).includes(want) || (c.also?.includes(want) ?? false);
+          if (!ok) return null;
+          if (c.onHit && !r.hitConnected) return null;
+        } else return null;
+      }
+    } else if (this.state !== 'idle') return null;
+    return this.substitute(want);
+  }
+
+  /** can a brand new action start right now? (idle, or the combo window of the current move is open) */
+  get canAct(): boolean {
+    if (this.state === 'idle') return true;
+    if (this.state !== 'move') return false;
+    const r = this.runner;
+    const c = r.cm?.def.cancel;
+    return !!c && !r.done && r.t >= c.from && r.t <= c.to;
+  }
+
+  /** seconds until the playing strike's hit window opens (0 when it is open / over, Infinity when not striking) */
+  get timeToActive(): number {
+    const r = this.runner;
+    const cm = r.cm;
+    if (this.state !== 'move' || !cm || r.done || !cm.def.hit) return Infinity;
+    if (r.t >= cm.actStart) return 0;
+    return (cm.actStart - r.t) / Math.max(0.5, r.speed);
+  }
+
+  /** the playing move's invulnerability window is open and it avoids attacker move `id` */
+  evades(id: string): boolean {
+    if (!this.invulnerable) return false;
+    const ev = this.runner.cm?.def.evades;
+    return !ev || ev.includes(id);
   }
 
   specialId(): string | null {
@@ -632,9 +649,7 @@ export class Fighter {
     const d = cm.def;
     if (d.energy !== undefined && this.energy < d.energy) return null;
     if (d.cooldown !== undefined && d.kind === 'special' && this.specialCd > 0) return null;
-    if (d.id === 'dodgeBack' || d.id === 'dodgeL' || d.id === 'dodgeR' || d.id === 'dodgeSlip') {
-      if (this.energy < TUNE.dodgeCost * 0.6) return null;
-    }
+    if (d.kind === 'dodge' && this.energy < TUNE.dodgeCost * 0.6) return null;
     if (d.arm !== undefined && !this.armUsable(d.arm)) {
       if (d.kind === 'strike' && !d.id.startsWith('shoulder')) return `shoulder${d.arm}`;
       return null;
@@ -663,11 +678,12 @@ export class Fighter {
       this.rootScale = clamp((this.opponentDist - gap) / d.lunge, 0.2, 1);
     }
     this.state = 'move';
-    if (d.id === 'dodgeBack' || d.id === 'dodgeL' || d.id === 'dodgeR' || d.id === 'dodgeSlip') this.energy = Math.max(0, this.energy - TUNE.dodgeCost);
+    if (d.kind === 'dodge') this.energy = Math.max(0, this.energy - TUNE.dodgeCost * (d.id.startsWith('slip') || d.id === 'duck' ? 0.5 : 1));
     if (d.energy !== undefined) this.energy = Math.max(0, this.energy - d.energy);
     if (d.cooldown !== undefined && (d.kind === 'special' || d.id === 'parry')) this.specialCd = d.cooldown;
     if (d.kind === 'special' || d.id === 'parry') this.specialUses++;
     else if (d.kind === 'dodge') this.dodges++;
+    if ((d.kind === 'strike' || d.kind === 'special') && d.hit && !d.hit.grab && !d.hit.push) this.thrown++;
     this.aimFlip = d.kind === 'strike' && !d.id.startsWith('kick') && this.rng.chance(0.6);
   }
 
@@ -785,16 +801,46 @@ export class Fighter {
     this.state = 'down';
     this.runner.start(front ? MOVES.knockFront : MOVES.knockBack, 1);
     this.poise = this.poiseMax * 0.6;
+    this.downT = 0;
+    this.getUpAt = 3;
+    this.knockdowns++;
+    this.clinchWith = null;
   }
 
   enterKO(_front: boolean): void {
+    const wasDown = this.state === 'down' && this.lieDir > 0 && this.runner.cm && !this.runner.done && this.runner.t >= this.runner.cm.segEnd[2] - 0.02;
     this.state = 'ko';
+    this.clinchWith = null;
+    this.cmd = null;
+    if (wasDown) {
+      // counted out: the body is already on its back, it simply stays there (the fall poses of knockBack and koBack are identical)
+      this.runner.holdInput = true;
+      return;
+    }
     this.lieDir = 1;
     this.fallSign = this.attackerSide() > 0 ? 1 : -1;
     // a knocked-out bot always ends up on its back: the stretcher stage lays it out supine
     this.runner.start(MOVES.koBack, 1);
     this.runner.holdInput = true;
-    this.buf.length = 0;
+  }
+
+  /** lock up with `p` (clinch): both bots hold each other until the World breaks it */
+  enterClinch(p: Fighter): void {
+    this.state = 'clinch';
+    this.clinchWith = p;
+    this.clinchT = 0;
+    this.clinches++;
+    this.cmd = null;
+    this.rootScale = 1;
+    this.runner.start(MOVES.clinchHold, 1);
+  }
+
+  leaveClinch(): void {
+    if (this.state !== 'clinch') return;
+    this.clinchWith = null;
+    this.state = 'idle';
+    this.runner.stop();
+    this.anim.interrupt(0.15);
   }
 
   enterZap(t: number): void {
@@ -869,7 +915,8 @@ export class Fighter {
     const lim = limbIsFoot ? idx - 2 : idx;
     // after contact (or once the active window is over) the limb stops chasing the recoiling victim: it keeps the last aim point
     // and the pose's own aim channel fades it out smoothly through the recovery (no sudden hand of the IK target)
-    if ((r.hitConnected && !h.multi) || r.t > cm.actEnd + 0.01) {
+    if ((r.hitConnected && !h.multi) || r.t > cm.actEnd + 0.01 || this.opp.evades(cm.id)) {
+      // (a defender who is slipping / ducking / sidestepping the strike makes it whiff: the limb stops chasing the head)
       if (this.aimSerial[idx] === r.serial) {
         if (limbIsFoot) {
           a.kickValid[lim] = true;

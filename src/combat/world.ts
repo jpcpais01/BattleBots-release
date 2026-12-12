@@ -30,6 +30,13 @@ export interface WorldSink {
   damaged?(f: Fighter, part: PartKey, frac: number): void;
   parry?(def: Fighter, atk: Fighter): void;
   zap?(def: Fighter): void;
+  /** the referee's count over a downed bot (n = 1..10) */
+  count?(f: Fighter, n: number): void;
+  /** the round clock ran out and both bots are on their feet: the scene runs the corner break (not sent after the last round: that is `ko` DECISION) */
+  roundEnd?(round: number): void;
+  clinch?(a: Fighter, d: Fighter): void;
+  /** `shover` pushed `victim` out of a clinch */
+  clinchBreak?(shover: Fighter, victim: Fighter): void;
 }
 
 export interface MatchOutcome {
@@ -59,8 +66,11 @@ export class World {
   /** global damage multiplier of the difficulty tier */
   tierDmg = 1;
   rng: Rng;
-  /** match clock (s), only runs while live */
+  /** round clock (s), only runs while live */
   time = 0;
+  /** 1-based round number and the total live time of the match (s) */
+  round = 1;
+  matchTime = 0;
   /** accepting hits and inputs */
   live = false;
   over = false;
@@ -99,9 +109,13 @@ export class World {
 
   update(dt: number): void {
     const [a, b] = this.f;
-    if (this.live && !this.over) this.time += dt;
+    if (this.live && !this.over) {
+      this.time += dt;
+      this.matchTime += dt;
+    }
     a.step(dt);
     b.step(dt);
+    this.updateClinch(dt);
     this.separate(dt);
     a.animate(dt);
     b.animate(dt);
@@ -114,7 +128,130 @@ export class World {
     }
     this.tickReactor(a, dt);
     this.tickReactor(b, dt);
-    if (this.live && !this.over && this.time >= TUNE.matchSeconds) this.decide();
+    this.tickCount(a);
+    this.tickCount(b);
+    if (this.live && !this.over && this.time >= TUNE.roundSeconds && a.state !== 'down' && b.state !== 'down' && a.state !== 'clinch' && b.state !== 'clinch' && !this.pendingExplosion()) this.endRound();
+  }
+
+  private pendingExplosion(): boolean {
+    return this.f[0].reactorT >= 0 || this.f[1].reactorT >= 0;
+  }
+
+  /** the bell: last round = judges' decision, otherwise the scene runs the corner break */
+  private endRound(): void {
+    if (this.round >= TUNE.rounds) {
+      this.decide();
+      return;
+    }
+    this.setLive(false);
+    this.sink.roundEnd?.(this.round);
+  }
+
+  /** start the next round: fresh round clock, fighters live again (the scene walks them back to the centre first) */
+  nextRound(): void {
+    this.round++;
+    this.time = 0;
+    for (const f of this.f) {
+      f.energy = f.energyMax;
+      f.poise = f.poiseMax;
+      f.specialCd = 0;
+    }
+  }
+
+  // ---- referee count ------------------------------------------------------------------------------------
+
+  /** decide how long a knocked-down bot takes to beat the count; badly hurt bots can stay down for the full ten */
+  private rollGetUp(f: Fighter): void {
+    const hp = f.hpPct();
+    const prior = Math.max(0, f.knockdowns - 1);
+    const stay = f.lieDir > 0 ? clamp((0.3 - hp) * 3.2 + prior * 0.12 - 0.04, 0, 0.8) : 0;
+    f.countShown = 0;
+    if (stay > 0 && this.rng.chance(stay)) f.getUpAt = Infinity;
+    else {
+      // healthy bots pop up on 3-5, hurt ones take until 6-8
+      const n = clamp(Math.round(3 + (1 - hp) * 3 + prior * 0.8 + this.rng.range(-0.8, 1.2)), 3, 8);
+      f.getUpAt = 0.5 + n * TUNE.countStep;
+    }
+  }
+
+  private tickCount(f: Fighter): void {
+    if (f.state !== 'down') return;
+    const t = f.downT - 0.5;
+    if (t < 0) return;
+    const n = Math.min(10, Math.floor(t / TUNE.countStep) + 1);
+    if (n !== f.countShown) {
+      f.countShown = n;
+      if (f.getUpAt === Infinity || n * TUNE.countStep + 0.5 <= f.getUpAt + TUNE.countStep) this.sink.count?.(f, n);
+    }
+    if (f.getUpAt === Infinity && t >= 10 * TUNE.countStep && !this.over) this.endMatch(f, f.opp, 'KO_COUNT', 0, 0);
+  }
+
+  // ---- clinch ----------------------------------------------------------------------------------------------
+
+  private clinchSpin = 0;
+
+  private tryClinch(a: Fighter, d: Fighter): boolean {
+    if (a.state === 'clinch' || d.state === 'clinch' || d.state === 'down' || d.state === 'ko' || d.state === 'zapped') return false;
+    if (d.state === 'move' && d.attacking) return false;
+    a.enterClinch(d);
+    d.enterClinch(a);
+    a.kbx = a.kbz = d.kbx = d.kbz = 0;
+    this.clinchSpin = this.rng.sign() * this.rng.range(0.5, 0.9);
+    this.sink.clinch?.(a, d);
+    return true;
+  }
+
+  private updateClinch(dt: number): void {
+    const [a, b] = this.f;
+    if (a.state !== 'clinch' && b.state !== 'clinch') return;
+    if (a.state !== 'clinch' || b.state !== 'clinch' || a.clinchWith !== b || b.clinchWith !== a || this.over) {
+      a.leaveClinch();
+      b.leaveClinch();
+      return;
+    }
+    // the director breaks it (a shove) when the moment has passed; this is the safety net
+    if (a.clinchT > 3.4) {
+      this.breakClinch(this.rng.chance(0.5) ? a : b);
+      return;
+    }
+    // hold each other at arm's length and wrestle round in a slow circle, drifting toward the middle of the ring
+    const want = a.radius + b.radius + 0.2;
+    let cx = (a.x + b.x) * 0.5;
+    let cz = (a.z + b.z) * 0.5;
+    const cr = hyp2(cx, cz);
+    if (cr > 2.2) {
+      const k = Math.min(0.5 * dt, cr - 2.2);
+      cx -= (cx / cr) * k;
+      cz -= (cz / cr) * k;
+    }
+    const ang = Math.atan2(b.z - a.z, b.x - a.x) + this.clinchSpin * dt * Math.min(1, a.clinchT * 2);
+    const nx = Math.cos(ang);
+    const nz = Math.sin(ang);
+    const k = 1 - Math.exp(-9 * dt);
+    a.x += (cx - nx * want * 0.5 - a.x) * k;
+    a.z += (cz - nz * want * 0.5 - a.z) * k;
+    b.x += (cx + nx * want * 0.5 - b.x) * k;
+    b.z += (cz + nz * want * 0.5 - b.z) * k;
+    // jostling: shoulders shove against each other
+    if (Math.floor(a.clinchT / 0.42) !== Math.floor((a.clinchT - dt) / 0.42)) {
+      const s = this.rng.sign();
+      for (const f of this.f) {
+        f.anim.react.kick(RS.chY, 2.4 * s * (f.idx ? -1 : 1));
+        f.anim.react.kick(RS.pvX, 0.5 * s);
+        f.anim.react.kick(RS.drop, 0.8);
+      }
+      this.sink.cue?.(a, { t: 0, type: 'stomp', arg: 0.3 });
+    }
+  }
+
+  /** end a clinch: `shover` throws a two-handed push, the other bot staggers back */
+  breakClinch(shover: Fighter): void {
+    const v = shover.opp;
+    if (shover.state !== 'clinch') return;
+    shover.leaveClinch();
+    v.leaveClinch();
+    shover.startMove('shove');
+    this.sink.clinchBreak?.(shover, v);
   }
 
   // ---- collisions ------------------------------------------------------------------------------------
@@ -302,9 +439,10 @@ export class World {
       }
     }
     if (!best) return;
-    if (d.invulnerable) {
+    if (d.evades(cm.id)) {
       if (this.lastEvade[a.idx] !== r.serial) {
         this.lastEvade[a.idx] = r.serial;
+        d.evaded++;
         this.sink.evade?.(d, a);
       }
       return;
@@ -355,20 +493,57 @@ export class World {
     const front = (toAx * sy + toAz * cy) / tl > HALF_ARC;
     const isFist = h.src.startsWith('fist') || h.src.startsWith('shoulder');
 
-    // ---- parry (Bulwark)
+    // ---- grab (clinch) and shove
+    if (h.grab) {
+      if (!this.tryClinch(a, d)) {
+        // stuffed: the grab is shrugged off
+        a.enterStun(0.25);
+      }
+      return;
+    }
+    if (h.push) {
+      ev.blocked = false;
+      ev.parried = false;
+      this.fillEvent(a, d, h, w, dx, dy, dz, 0, 0, false);
+      ev.part = 'chest';
+      this.sink.hit?.(ev, a, d);
+      d.noteHit();
+      d.anim.react.hit('chest', lx, 0.1, lz, 0.9, 0, 0);
+      d.kbx += dx * h.kb;
+      d.kbz += dz * h.kb;
+      d.poise = Math.min(d.poise, d.poiseMax * 0.2);
+      d.enterStagger();
+      return;
+    }
+
+    // ---- parry (Bulwark special / the hand-slap deflect)
     if (d.parrying && front && h.height !== 'low') {
+      const special = d.runner.cm?.def.id === 'parry';
       ev.blocked = true;
       ev.parried = true;
       this.fillEvent(a, d, h, w, dx, dy, dz, 0, 0, false);
       this.sink.hit?.(ev, a, d);
       this.sink.parry?.(d, a);
-      this.sink.callout?.('PARRY!', 'block', d);
-      a.poise = Math.min(a.poise, 0);
-      a.enterStagger();
-      a.kbx += dx * -2.4;
-      a.kbz += dz * -2.4;
-      d.startMove('parryCounter', 1.1);
-      d.energy = Math.min(d.energyMax, d.energy + 10);
+      d.parried++;
+      if (special) {
+        this.sink.callout?.('PARRY!', 'block', d);
+        a.poise = Math.min(a.poise, 0);
+        a.enterStagger();
+        a.kbx += dx * -2.4;
+        a.kbz += dz * -2.4;
+        d.startMove('parryCounter', 1.1);
+        d.energy = Math.min(d.energyMax, d.energy + 10);
+      } else {
+        // the strike is slapped wide: the attacker stumbles through its own punch, the defender is already set to counter
+        a.kbx += dx * -1.5;
+        a.kbz += dz * -1.5;
+        a.poise -= 14;
+        a.anim.react.hit('chest', 0, 0, 0.4, 0.8, 0, h.src === 'fist0' ? 1 : -1);
+        a.enterStun(0.5, h.src === 'fist0' ? 'hitHeavyA' : 'hitHeavyB');
+        d.energy = Math.min(d.energyMax, d.energy + 5);
+        d.kbx += dx * 0.5;
+        d.kbz += dz * 0.5;
+      }
       return;
     }
 
@@ -384,8 +559,10 @@ export class World {
 
     const blocked = d.blocking && front && h.height !== 'low' && d.energy > 0;
     if (blocked) {
-      const through = dmg * TUNE.blockChip * d.stats.blockChip;
-      const drain = dmg * TUNE.blockEnergy * (0.6 + h.force * 0.5);
+      const bm = d.runner.cm?.def.blockMul ?? 1;
+      const through = dmg * TUNE.blockChip * d.stats.blockChip * bm;
+      const drain = dmg * TUNE.blockEnergy * (0.6 + h.force * 0.5) * (0.5 + 0.5 * bm);
+      d.blocked++;
       d.energy = Math.max(0, d.energy - drain);
       const broke = d.energy <= 0;
       // chip damage lands on the forearms
@@ -417,6 +594,7 @@ export class World {
     // ---- clean hit
     d.noteHit();
     a.noteHit();
+    a.landed++;
     const part = w.part === 'fistL' ? 'armL' : w.part === 'fistR' ? 'armR' : w.part;
     ev.blocked = false;
     ev.parried = false;
@@ -485,6 +663,7 @@ export class World {
     else if (knock) {
       // hit from the front (lz < 0) -> topple onto the back, away from the attacker; hit from behind -> face down, still away
       d.enterDown(lz > 0);
+      this.rollGetUp(d);
       this.sink.fall?.(d, h.force);
       this.sink.callout?.('KNOCKDOWN', 'info', d);
     } else if (stagger) d.enterStagger();
@@ -651,7 +830,7 @@ export class World {
   private endMatch(loser: Fighter, winner: Fighter, method: LossMethod, dx: number, dz: number): void {
     if (this.over) return;
     this.over = true;
-    this.outcome = { winner: winner.idx, loser: loser.idx, method, time: this.time };
+    this.outcome = { winner: winner.idx, loser: loser.idx, method, time: this.matchTime };
     loser.locked = true;
     winner.locked = true;
     winner.input.block = false;
@@ -668,7 +847,7 @@ export class World {
     this.sink.callout?.(method === 'DECISION' ? 'DECISION' : 'K.O.!', 'ko', winner);
   }
 
-  /** time-out: higher remaining total HP% wins; a draw goes to the player (fighter 0) */
+  /** after round 3: higher remaining total HP% wins; a draw goes to the player's bot (fighter 0) */
   decide(): void {
     if (this.over) return;
     const p0 = this.f[0].hpPct();
@@ -676,7 +855,7 @@ export class World {
     const w = p1 > p0 + 1e-3 ? this.f[1] : this.f[0];
     const l = w === this.f[0] ? this.f[1] : this.f[0];
     this.over = true;
-    this.outcome = { winner: w.idx, loser: l.idx, method: 'DECISION', time: this.time };
+    this.outcome = { winner: w.idx, loser: l.idx, method: 'DECISION', time: this.matchTime };
     for (const f of this.f) {
       f.locked = true;
       f.input.block = false;

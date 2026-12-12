@@ -42,7 +42,7 @@ add({
   ],
   hit: { src: 'fist0', dmg: 15, force: 0.35, kb: 1.4, poise: 7, stun: 0.17, height: 'high', aim: ['head', 'chest'] },
   root: [{ t0: 0.05, t1: 0.26, z: 0.24, ease: E.out2 }, { t0: 0.27, t1: 0.48, z: -0.06, ease: E.io2 }],
-  cancel: { from: 0.22, to: 0.48, chain: { jab: 'cross', heavy: 'hook', kick: 'frontKick', dodge: 'dodge', block: 'block' }, heavyFwd: 'uppercut' },
+  cancel: { from: 0.22, to: 0.48, chain: { jab: 'cross', heavy: 'hook', kick: 'frontKick', dodge: 'dodge', block: 'block' }, heavyFwd: 'uppercut', also: ['jab', 'lowKick', 'roundhouse', 'clinchIn'] },
   cues: strikeCues(0.1),
 });
 
@@ -57,7 +57,7 @@ add({
   ],
   hit: { src: 'fist1', dmg: 26, force: 0.6, kb: 2.4, poise: 13, stun: 0.22, height: 'high', aim: ['head', 'chest'] },
   root: [{ t0: 0.1, t1: 0.29, z: 0.3, ease: E.out2 }, { t0: 0.31, t1: 0.53, z: -0.08, ease: E.io2 }],
-  cancel: { from: 0.26, to: 0.53, chain: { jab: 'jab', heavy: 'hook', kick: 'roundhouse', dodge: 'dodge', block: 'block' }, heavyFwd: 'uppercut' },
+  cancel: { from: 0.26, to: 0.53, chain: { jab: 'jab', heavy: 'hook', kick: 'roundhouse', dodge: 'dodge', block: 'block' }, heavyFwd: 'uppercut', also: ['lowKick', 'frontKick', 'clinchIn'] },
   cues: strikeCues(0.12),
 });
 
@@ -72,7 +72,7 @@ add({
   ],
   hit: { src: 'fist0', dmg: 38, force: 0.9, kb: 3.6, poise: 26, stun: 0.32, height: 'high', aim: ['head', 'chest'], knock: 0.25 },
   root: [{ t0: 0.23, t1: 0.45, z: 0.32, ease: E.out2 }, { t0: 0.5, t1: 0.82, z: -0.1, ease: E.io2 }],
-  cancel: { from: 0.51, to: 0.82, chain: { jab: 'cross', heavy: 'uppercut', kick: 'lowKick', dodge: 'dodge', block: 'block' }, onHit: true },
+  cancel: { from: 0.51, to: 0.82, chain: { jab: 'cross', heavy: 'uppercut', kick: 'lowKick', dodge: 'dodge', block: 'block' }, also: ['jab', 'roundhouse'], onHit: true },
   cues: strikeCues(0.25, true),
 });
 
@@ -87,7 +87,7 @@ add({
   ],
   hit: { src: 'fist1', dmg: 42, force: 1.0, kb: 3.2, poise: 30, stun: 0.36, height: 'high', aim: ['head', 'chest'], knock: 0.35, headBonus: 1.25 },
   root: [{ t0: 0.23, t1: 0.45, z: 0.24, ease: E.out2 }, { t0: 0.5, t1: 0.82, z: -0.08, ease: E.io2 }],
-  cancel: { from: 0.53, to: 0.82, chain: { jab: 'jab', heavy: 'hook', kick: 'roundhouse', dodge: 'dodge', block: 'block' }, onHit: true },
+  cancel: { from: 0.53, to: 0.82, chain: { jab: 'jab', heavy: 'hook', kick: 'roundhouse', dodge: 'dodge', block: 'block' }, also: ['cross', 'lowKick'], onHit: true },
   cues: strikeCues(0.25, true),
 });
 
@@ -102,7 +102,7 @@ add({
   ],
   hit: { src: 'foot1', dmg: 28, force: 0.75, kb: 5.2, poise: 22, stun: 0.3, height: 'mid', aim: ['chest', 'core'], knock: 0.2, radius: 1.7 },
   root: [{ t0: 0.1, t1: 0.38, z: 0.45, ease: E.out2 }, { t0: 0.42, t1: 0.8, z: -0.18, ease: E.io2 }],
-  cancel: { from: 0.44, to: 0.8, chain: { jab: 'jab', heavy: 'hook', dodge: 'dodge', block: 'block' }, onHit: true },
+  cancel: { from: 0.44, to: 0.8, chain: { jab: 'jab', heavy: 'hook', dodge: 'dodge', block: 'block' }, also: ['cross', 'uppercut'], onHit: true },
   cues: strikeCues(0.17, true),
 });
 
@@ -117,7 +117,7 @@ add({
   ],
   hit: { src: 'foot1', dmg: 38, force: 0.9, kb: 3.6, poise: 28, stun: 0.34, height: 'mid', aim: ['head', 'chest'], knock: 0.3, radius: 1.9 },
   root: [{ t0: 0.22, t1: 0.54, z: 0.55, ease: E.out2 }],
-  cancel: { from: 0.58, to: 0.9, chain: { jab: 'jab', dodge: 'dodge', block: 'block' }, onHit: true },
+  cancel: { from: 0.58, to: 0.9, chain: { jab: 'jab', dodge: 'dodge', block: 'block' }, also: ['cross'], onHit: true },
   cues: strikeCues(0.26, true),
 });
 
@@ -132,7 +132,7 @@ add({
   ],
   hit: { src: 'foot0', dmg: 17, force: 0.45, kb: 1.0, poise: 12, stun: 0.2, height: 'low', aim: ['legs'], knock: 0.1, radius: 1.8 },
   root: [{ t0: 0.08, t1: 0.28, z: 0.38, ease: E.out2 }, { t0: 0.36, t1: 0.56, z: -0.1, ease: E.io2 }],
-  cancel: { from: 0.3, to: 0.56, chain: { jab: 'jab', heavy: 'hook', kick: 'roundhouse', dodge: 'dodge', block: 'block' } },
+  cancel: { from: 0.3, to: 0.56, chain: { jab: 'jab', heavy: 'hook', kick: 'roundhouse', dodge: 'dodge', block: 'block' }, also: ['cross', 'lowKick', 'frontKick'] },
   cues: strikeCues(0.12),
 });
 

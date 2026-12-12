@@ -10,7 +10,7 @@ import { music } from '../../audio/music';
 import { SLOT_ICON } from './garage';
 
 const METHOD: Record<string, string> = {
-  KO_HEAD: 'HEAD KNOCKED OFF', KO_ARMS: 'BOTH ARMS GONE', KO_LEGS: 'BOTH LEGS GONE', CHEST_EXPLODED: 'REACTOR OVERLOAD', CORE_COLLAPSE: 'CORE COLLAPSE', DECISION: 'JUDGES’ DECISION',
+  KO_HEAD: 'HEAD KNOCKED OFF', KO_ARMS: 'BOTH ARMS GONE', KO_LEGS: 'BOTH LEGS GONE', CHEST_EXPLODED: 'REACTOR OVERLOAD', CORE_COLLAPSE: 'CORE COLLAPSE', KO_COUNT: 'COUNTED OUT', DECISION: 'JUDGES’ DECISION',
 };
 
 const mmss = (t: number): string => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;

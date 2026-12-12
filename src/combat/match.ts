@@ -1,4 +1,6 @@
 import type { BotBuild } from '../bots/data/types';
+import type { StyleId } from './styles';
+import type { LossMethod } from './types';
 import type { GameLoop } from '../core/loop';
 import type { GameRenderer } from '../render/renderer';
 import { setBotTime } from '../render/materials/botMaterial';
@@ -14,14 +16,16 @@ export interface MatchOptions {
   difficulty: 1 | 2 | 3 | 4 | 5;
   theme: string;
   seed?: number;
-  autoplay?: boolean;
+  /** fighting styles (DESIGN 7.1): the player's pick on the VS screen, and the opponent's own */
+  playerStyle?: StyleId;
+  enemyStyle?: StyleId;
   /** the menu VS screen already introduced the fighters: hide the in-arena name cards */
   skipVsCards?: boolean;
 }
 
 export interface MatchResult {
   winner: 'player' | 'enemy';
-  method: 'KO_HEAD' | 'KO_ARMS' | 'KO_LEGS' | 'CHEST_EXPLODED' | 'CORE_COLLAPSE' | 'DECISION';
+  method: LossMethod;
   time: number;
   detachedByPlayer: number;
   damageDealt: number;

@@ -2,11 +2,12 @@ import { PerspectiveCamera, Vector3, type Group, type Scene } from 'three';
 import { clamp, lerp, smoothstep, hyp3 } from '../anim/curves';
 import { MOVES } from '../anim/library';
 import type { BotBuild } from '../bots/data/types';
-import { AIController } from '../combat/ai';
+import { Brain } from '../combat/brain';
+import { FightDirector } from '../combat/director';
+import { isStyleId, MAKER_STYLE, type StyleId } from '../combat/styles';
 import { Fighter } from '../combat/fighter';
-import { PlayerControls } from '../combat/input';
 import type { MatchOptions, MatchResult } from '../combat/match';
-import { sfx } from '../combat/sfxEvents';
+import { muteSfx, sfx } from '../combat/sfxEvents';
 import { TUNE, DIFFICULTY } from '../combat/tuning';
 import type { HitEvent, LossMethod, PartKey } from '../combat/types';
 import { slotOf } from '../combat/types';
@@ -26,7 +27,7 @@ import type { GameScene, SceneContext } from './types';
 import { VictoryStage } from './victory';
 
 const _koV = new Vector3();
-export type Phase = 'intro' | 'countdown' | 'fight' | 'ko' | 'victory' | 'stretcher' | 'done';
+export type Phase = 'intro' | 'countdown' | 'fight' | 'roundEnd' | 'break' | 'ko' | 'victory' | 'stretcher' | 'done';
 
 export interface FightInit {
   match?: MatchOptions;
@@ -37,6 +38,8 @@ export interface FightInit {
 }
 
 const START_X = 1.55;
+const CORNER_X = 3.55;
+const CORNER_Z = -1.35;
 const _v = new Vector3();
 const _w = new Vector3();
 
@@ -54,12 +57,12 @@ export class FightScene implements GameScene {
   readonly tone: 'agx' | 'aces';
   readonly world: World;
   readonly fighters: [Fighter, Fighter];
-  readonly ai: [AIController | null, AIController | null] = [null, null];
+  readonly director: FightDirector;
+  readonly styles: [StyleId, StyleId];
   readonly particles: Particles;
   readonly trails: MotionTrails;
   readonly cam: FightCamera;
   readonly hud: FightHud;
-  readonly controls: PlayerControls;
   readonly victory: VictoryStage;
   readonly stretcher: StretcherStage;
   readonly debris: DebrisField;
@@ -71,8 +74,11 @@ export class FightScene implements GameScene {
   userTimeScale = 1;
   onFinish: ((r: MatchResult) => void) | null;
   result: MatchResult | null = null;
-  autoplay: boolean;
   difficulty: number;
+  /** current round (1-based) */
+  round = 1;
+  /** fast-forwarding to the end of the match (spectator Skip): effects are muted */
+  skipping = false;
   seed: number;
   readonly root: HTMLElement;
   private ownsRoot: boolean;
@@ -105,7 +111,6 @@ export class FightScene implements GameScene {
     }
     this.seed = mo?.seed ?? Number(o.seed ?? 1);
     this.difficulty = clamp(Math.round(mo?.difficulty ?? Number(o.difficulty ?? 3)), 1, 5);
-    this.autoplay = mo?.autoplay ?? (o.autoplay === '1' || o.autoplay === 'true');
     this.names = [mo?.playerName ?? 'PLAYER', mo?.enemyName ?? 'CHALLENGER'];
     this.gl = ctx.gl;
     this.loop = init.loop ?? ctx.loop ?? null;
@@ -137,8 +142,14 @@ export class FightScene implements GameScene {
     }
     fb.dmgMul = DIFFICULTY.dmgMul[this.difficulty - 1];
     this.world.tierDmg = DIFFICULTY.tierDmg[this.difficulty - 1];
-    this.ai[1] = new AIController(fb, this.difficulty, this.rng.fork('ai1'));
-    if (this.autoplay) this.ai[0] = new AIController(fa, clamp(this.difficulty + 0, 1, 5), this.rng.fork('ai0'));
+    // fighting styles: the player's pick from the VS screen, the opponent's own; URL / dev matches fall back to the makers' habits
+    const sa = mo?.playerStyle ?? o.styleA;
+    const sb = mo?.enemyStyle ?? o.styleB;
+    this.styles = [isStyleId(sa) ? sa : MAKER_STYLE[fa.dominantMaker()], isStyleId(sb) ? sb : MAKER_STYLE[fb.dominantMaker()]];
+    // the player's bot fights as well as its Head lets it (reaction stat), the opponent at the cup's difficulty
+    const react = fa.stats.reaction;
+    const skillA = clamp(this.difficulty + (react < 185 ? 1 : react > 250 ? -1 : 0), 1, 5);
+    this.director = new FightDirector(this.world, fa, fb, this.styles, [skillA, this.difficulty], this.rng.fork('dir'));
     this.world.sink = {
       hit: (e, a, d) => this.onHit(e, a, d),
       detach: (d, p, h, vx, vy, vz, force) => this.onDetach(d, p, h, vx, vy, vz, force),
@@ -150,7 +161,13 @@ export class FightScene implements GameScene {
       cue: (f, c) => this.onCue(f, c),
       evade: (f, a) => this.onEvade(f, a),
       wall: (f, s, x, z) => this.onWall(f, s, x, z),
-      callout: (t, k, f) => this.hud.callout(t, k, f.idx === this.playerIdx),
+      callout: (t, k, f) => {
+        if (!this.skipping) this.hud.callout(t, k, f.idx === this.playerIdx);
+      },
+      count: (f, n) => this.onCount(f, n),
+      roundEnd: (r) => this.beginRoundEnd(r),
+      clinch: (a, d) => this.onClinch(a, d),
+      clinchBreak: (s, v) => this.onClinchBreak(s, v),
       step: (f, foot, heavy) => this.onStep(f, foot, heavy),
       parry: (d) => {
         sfx('sfx:block', { fighter: d.idx, force: 1, parry: true });
@@ -172,9 +189,6 @@ export class FightScene implements GameScene {
     this.root.dataset.bb = 'fight-root';
     host.appendChild(this.root);
     this.hud = new FightHud(this.root, this.fighters, this.names, this.playerIdx, this.camera);
-    this.controls = new PlayerControls(this.root, fa.input, this.hud);
-    this.controls.bind(fa);
-    this.controls.enabled = !this.autoplay;
     this.victory = new VictoryStage(this);
     this.stretcher = new StretcherStage(this);
     this.cam.a.set(fa.x, 0, fa.z);
@@ -184,45 +198,64 @@ export class FightScene implements GameScene {
     this.cam.snap();
     this.hud.setPhaseVisible(false);
     if (!mo?.skipVsCards) this.hud.showVS(this.names, this.fighters.map((f) => f.dominantMaker()) as [never, never]);
-    this.setupPause(init.onPause);
+    this.buildSpectator(init.onPause);
     this.syncOverlays();
     sfx('sfx:crowd', { kind: 'chant', intensity: 0.6 });
     this.arena.fitCamera();
   }
 
-  // ---- pause ---------------------------------------------------------------------------------------
+  // ---- spectator controls (1x / 2x, Skip, Pause) -------------------------------------------------------------
 
   paused = false;
-  private pauseBtn: HTMLElement | null = null;
+  private specEl: HTMLElement | null = null;
+  private speedBtn: HTMLElement | null = null;
   private onKey = (e: KeyboardEvent): void => {
     if (e.code === 'Escape' || e.code === 'KeyP') this.requestPause?.();
+    else if (e.code === 'KeyS') this.skipToResult();
+    else if (e.code === 'KeyF') this.cycleSpeed();
   };
   private requestPause: (() => void) | undefined;
 
-  private setupPause(cb?: () => void): void {
-    if (!cb) return;
+  private buildSpectator(cb?: () => void): void {
     this.requestPause = cb;
-    const b = document.createElement('button');
-    b.className = 'bb-pause';
-    b.type = 'button';
-    b.setAttribute('aria-label', 'Pause');
-    b.innerHTML = '<i></i><i></i>';
-    b.addEventListener('pointerdown', (e) => e.stopPropagation());
-    b.addEventListener('click', () => {
+    const box = document.createElement('div');
+    box.className = 'bb-spec';
+    const mk = (cls: string, label: string, aria: string, fn: () => void): HTMLElement => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = `bb-sb ${cls}`;
+      b.setAttribute('aria-label', aria);
+      b.innerHTML = label;
+      b.addEventListener('pointerdown', (e) => e.stopPropagation());
+      b.addEventListener('click', () => fn());
+      box.appendChild(b);
+      return b;
+    };
+    this.speedBtn = mk('speed', '1x', 'Playback speed', () => this.cycleSpeed());
+    mk('skip', 'SKIP<i></i>', 'Skip to the result', () => this.skipToResult());
+    if (cb) mk('pause', '<u></u><u></u>', 'Pause', () => {
       if (!this.paused && this.phase !== 'done') cb();
     });
-    this.root.appendChild(b);
-    this.pauseBtn = b;
+    this.root.appendChild(box);
+    this.specEl = box;
     window.addEventListener('keydown', this.onKey);
   }
+
+  /** 1x <-> 2x */
+  cycleSpeed(): void {
+    this.speed = this.speed === 1 ? 2 : 1;
+    if (this.speedBtn) this.speedBtn.textContent = `${this.speed}x`;
+    this.specEl?.classList.toggle('fast', this.speed > 1);
+    if (!this.paused) this.setUserTimeScale(this.speed);
+  }
+  speed = 1;
 
   /** stop / resume sim time (the pause menu is drawn by the UI layer) */
   setPaused(on: boolean): void {
     if (this.paused === on) return;
     this.paused = on;
-    this.setUserTimeScale(on ? 0 : 1);
-    this.controls.enabled = !on && !this.autoplay;
-    if (this.pauseBtn) this.pauseBtn.style.visibility = on ? 'hidden' : '';
+    this.setUserTimeScale(on ? 0 : this.speed);
+    if (this.specEl) this.specEl.style.visibility = on ? 'hidden' : '';
   }
 
   /** leave the match early (pause menu > quit); the result is flagged `quit` */
@@ -233,8 +266,29 @@ export class FightScene implements GameScene {
     this.setPhase('done');
     const p = this.fighters[this.playerIdx];
     const e = this.fighters[1 - this.playerIdx];
-    this.result = { winner: 'enemy', method: 'DECISION', time: +this.world.time.toFixed(2), detachedByPlayer: this.detachedByPlayer, damageDealt: Math.round(p.damageDealt), damageTaken: Math.round(e.damageDealt), quit: true };
+    this.result = { winner: 'enemy', method: 'DECISION', time: +this.world.matchTime.toFixed(2), detachedByPlayer: this.detachedByPlayer, damageDealt: Math.round(p.damageDealt), damageTaken: Math.round(e.damageDealt), quit: true };
     this.onFinish?.(this.result);
+  }
+
+  /** fast-forward the simulation to the end of the fight (effects muted), then the normal KO / victory / stretcher flow plays */
+  skipToResult(): void {
+    if (this.world.over || this.skipping) return;
+    if (this.phase === 'intro' || this.phase === 'countdown') this.skipIntro();
+    if (this.phase !== 'fight' && this.phase !== 'roundEnd' && this.phase !== 'break') return;
+    this.skipping = true;
+    this.skipFrameStart = performance.now();
+    this.hud.setSkipping(true);
+    muteSfx(true);
+    this.particles.clear();
+    this.slowT = 0;
+  }
+  private skipFrameStart = 0;
+  private endSkip(): void {
+    if (!this.skipping) return;
+    this.skipping = false;
+    this.hud.setSkipping(false);
+    muteSfx(false);
+    this.particles.clear();
   }
 
   // ---- GameScene -------------------------------------------------------------------------------------
@@ -246,14 +300,28 @@ export class FightScene implements GameScene {
 
   update(dt: number): void {
     if (this.disposed) return;
+    if (this.skipping) {
+      // spectator Skip: run sim steps back to back until the budget of this frame is used or the fight is over
+      let n = 0;
+      while (this.skipping && n < 900 && performance.now() - this.skipFrameStart < 11) {
+        this.simStep(dt);
+        n++;
+      }
+      return;
+    }
+    this.simStep(dt);
+  }
+
+  /** brains of both fighters (tools / tests can pause them: `scene.ai[1].paused = true`) */
+  get ai(): [Brain, Brain] {
+    return this.director.brains;
+  }
+
+  private simStep(dt: number): void {
     this.simT += dt;
     this.phaseT += dt;
-    this.controls.poll();
     this.stepPhase(dt);
-    if (this.phase === 'fight' || this.phase === 'ko') {
-      if (this.ai[0]) this.ai[0].update(dt);
-      if (this.ai[1]) this.ai[1].update(dt);
-    }
+    this.director.update(dt);
     this.world.update(dt);
     this.debris.update(dt);
     if (this.phase === 'victory') this.victory.update(dt);
@@ -303,9 +371,7 @@ export class FightScene implements GameScene {
     }
     if (this.phase === 'victory') this.victory.render(frameDt);
     if (this.phase === 'stretcher') this.stretcher.render(frameDt);
-    this.controls.camAz = this.cam.azimuth;
-    const pf = this.fighters[this.playerIdx];
-    this.controls.sync(pf.energy / pf.energyMax, pf.energy >= 50 && pf.specialCd <= 0 && pf.specialId() !== null);
+    this.skipFrameStart = performance.now();
     this.cam.update(frameDt);
     this.particles.flush();
     this.hud.update(frameDt, this.world, this.phase);
@@ -352,24 +418,10 @@ export class FightScene implements GameScene {
     this.syncOverlays();
   }
 
-  /** first two touch matches: say how the uppercut works (the stick direction is camera-relative, so 'forward' is not obvious) */
-  private upperTip(): void {
-    if (!this.controls.isTouch || this.autoplay) return;
-    try {
-      const n = Number(localStorage.getItem('bb.tip.upper') ?? '0');
-      if (n >= 2) return;
-      localStorage.setItem('bb.tip.upper', String(n + 1));
-    } catch {
-      return;
-    }
-    window.setTimeout(() => this.hud.caption('STICK UP + HEAVY = UPPERCUT'), 1400);
-  }
-
-  /** touch controls + keyboard hint only while a player can act; the pause button also stays out of the intro / victory / stretcher shots */
+  /** the spectator cluster is visible while there is a fight to watch (not during the intro cards, victory or stretcher shots) */
   private syncOverlays(): void {
-    const live = this.phase === 'countdown' || this.phase === 'fight';
-    this.controls.setVisible(live);
-    if (this.pauseBtn) this.pauseBtn.style.display = live || this.phase === 'ko' ? '' : 'none';
+    const on = this.phase === 'countdown' || this.phase === 'fight' || this.phase === 'roundEnd' || this.phase === 'break' || this.phase === 'ko';
+    if (this.specEl) this.specEl.style.display = on ? '' : 'none';
   }
 
   private stepPhase(dt: number): void {
@@ -392,6 +444,17 @@ export class FightScene implements GameScene {
         break;
       }
       case 'countdown': {
+        if (this.round > 1) {
+          // later rounds: "ROUND n" then FIGHT (the bots are already back in the middle)
+          if (this.countN === 4) {
+            this.countN = 3;
+            this.hud.countdown(`ROUND ${this.round}`);
+            sfx('sfx:countdown', { n: 2 });
+          }
+          if (this.phaseT >= 1.15 && this.countN !== 0) this.fightBell();
+          if (this.phaseT > 1.8) this.setPhase('fight');
+          break;
+        }
         const n = 3 - Math.floor(this.phaseT / 0.75);
         if (n !== this.countN && n >= 1) {
           this.countN = n;
@@ -399,20 +462,35 @@ export class FightScene implements GameScene {
           sfx('sfx:countdown', { n });
           haptics.play('light', 0.6);
         }
-        if (this.phaseT >= 2.25 && this.countN !== 0) {
-          this.countN = 0;
-          this.hud.countdown('FIGHT!');
-          sfx('sfx:countdown', { n: 0 });
-          sfx('sfx:crowd', { kind: 'roar', intensity: 0.9 });
-          haptics.play('heavy', 1);
-          this.beginFight();
-          this.upperTip();
-        }
+        if (this.phaseT >= 2.25 && this.countN !== 0) this.fightBell();
         if (this.phaseT > 3.0) this.setPhase('fight');
         break;
       }
       case 'fight':
         break;
+      case 'roundEnd':
+        if (this.phaseT > 0.9) {
+          this.setPhase('break');
+          this.hud.showRoundCard(this.round, this.fighters, this.names, this.world.round);
+        }
+        break;
+      case 'break': {
+        const t = this.phaseT;
+        if (!this.breakWalk && t > TUNE.breakSeconds - 1.9) {
+          this.breakWalk = true;
+          fa.walkTo = { x: -START_X, z: 0, speed: 0.95 };
+          fb.walkTo = { x: START_X, z: 0, speed: 0.95 };
+          this.hud.hideRoundCard();
+        }
+        if (t >= TUNE.breakSeconds) {
+          this.world.nextRound();
+          this.round = this.world.round;
+          this.hud.setRound(this.round);
+          this.countN = 4;
+          this.setPhase('countdown');
+        }
+        break;
+      }
       case 'ko': {
         // slow-mo handled in applyTimeScale; go to the victory scene once the fall has played out
         const need = this.world.outcome?.method === 'DECISION' ? 1.2 : 1.35;
@@ -430,6 +508,18 @@ export class FightScene implements GameScene {
     }
   }
 
+  private breakWalk = false;
+
+  /** the bell: FIGHT! and the director starts the round */
+  private fightBell(): void {
+    this.countN = 0;
+    this.hud.countdown('FIGHT!');
+    sfx('sfx:countdown', { n: 0 });
+    sfx('sfx:crowd', { kind: 'roar', intensity: 0.9 });
+    haptics.play('heavy', 1);
+    this.beginFight();
+  }
+
   private beginFight(): void {
     for (const f of this.fighters) {
       f.locked = false;
@@ -438,7 +528,45 @@ export class FightScene implements GameScene {
     }
     this.world.setLive(true);
     this.world.time = 0;
-    this.ai[1]?.setDifficulty(this.difficulty);
+    this.director.startRound(this.world.round);
+    this.hud.setRound(this.world.round);
+  }
+
+  /** the bell for the end of a round (World: the clock ran out with both bots on their feet): bots go to their corners, stat card, next round */
+  private beginRoundEnd(r: number): void {
+    this.round = r;
+    this.breakWalk = false;
+    this.director.phase = 'break';
+    for (const f of this.fighters) {
+      f.locked = true;
+      f.input.block = false;
+      f.input.cover = false;
+      f.input.move = '';
+    }
+    this.fighters[0].walkTo = { x: -CORNER_X, z: CORNER_Z, speed: 0.85 };
+    this.fighters[1].walkTo = { x: CORNER_X, z: CORNER_Z, speed: 0.85 };
+    this.setPhase('roundEnd');
+    this.excite = 0.8;
+    sfx('sfx:bell', { kind: 'end' });
+    sfx('sfx:crowd', { kind: 'cheer', intensity: 0.9 });
+    if (!this.skipping) this.hud.callout(`END OF ROUND ${r}`, 'info', false);
+  }
+
+  private onCount(f: Fighter, n: number): void {
+    if (this.skipping) return;
+    this.hud.count(f.idx, n, f.getUpAt === Infinity || n >= 10);
+    sfx('sfx:countdown', { n: n >= 10 ? 0 : 3 });
+  }
+
+  private onClinch(a: Fighter, d: Fighter): void {
+    this.director.onClinch();
+    void a;
+    void d;
+  }
+
+  private onClinchBreak(s: Fighter, v: Fighter): void {
+    this.director.onClinchBreak(s);
+    void v;
   }
 
   skipIntro(): void {
@@ -449,6 +577,7 @@ export class FightScene implements GameScene {
       this.cam.setMode('fight', true);
       this.beginFight();
       this.setPhase('fight');
+      this.round = 1;
     }
   }
 
@@ -538,6 +667,8 @@ export class FightScene implements GameScene {
   // ---- combat presentation ---------------------------------------------------------------------------
 
   private onHit(e: HitEvent, a: Fighter, d: Fighter): void {
+    this.director.onHit(e, a, d);
+    if (this.skipping) return;
     const P = this.particles;
     const force = e.force;
     const mine = a.idx === this.playerIdx || d.idx === this.playerIdx;
@@ -586,6 +717,7 @@ export class FightScene implements GameScene {
   }
 
   private requestHitStop(ms: number): void {
+    if (this.skipping) return;
     if (this.world.over && this.phase === 'fight') ms += 80;
     this.loop?.hitStop(ms);
   }
@@ -594,6 +726,8 @@ export class FightScene implements GameScene {
     this.debris.add(holder, { vel: _v.set(vx, vy, vz), spin: _w.set(this.fxRng.range(-9, 9), this.fxRng.range(-6, 6), this.fxRng.range(-9, 9)) });
     this.lostParts.push({ f: d, part, holder });
     if (d.opp.idx === this.playerIdx) this.detachedByPlayer++;
+    this.stumps.push({ f: d, part, t: 6 });
+    if (this.skipping) return;
     // sparks + oil fountain from the stump, camera punch-in and a slice of slow motion
     const { slot, side } = slotOf(part);
     const J = d.bot.joints;
@@ -603,7 +737,6 @@ export class FightScene implements GameScene {
     this.particles.oil(_v.x, _v.y, _v.z, 0, 0.6, 0, 18);
     this.particles.impactFlash(_v.x, _v.y, _v.z, 1.1);
     this.particles.smoke(_v.x, _v.y, _v.z, 3, 0.3, 1.4, 0.8, 0.2);
-    this.stumps.push({ f: d, part, t: 6 });
     this.cam.addTrauma(0.6);
     this.cam.hitPunch(1.2, 0);
     this.requestHitStop(180);
@@ -616,12 +749,14 @@ export class FightScene implements GameScene {
   }
 
   private onFall(f: Fighter, force: number): void {
+    if (this.skipping) return;
     this.particles.dust(f.x, f.z, 8, 0.5, 1.2);
     this.cam.addTrauma(0.25 + force * 0.15);
     sfx('sfx:fall', { fighter: f.idx, force });
   }
 
   private onKO(l: Fighter, w: Fighter, m: LossMethod): void {
+    this.endSkip();
     this.koTarget = l.idx;
     this.cam.koSide = this.fxRng.sign();
     sfx('sfx:ko', { fighter: l.idx, method: m });
@@ -641,6 +776,10 @@ export class FightScene implements GameScene {
   }
 
   private onReactor(f: Fighter): void {
+    if (this.skipping) {
+      f.input.block = false;
+      return;
+    }
     this.reactorFlicker = 1.6;
     this.slowmo(0.55, 0.5);
     this.cam.addTrauma(0.35);
@@ -649,6 +788,11 @@ export class FightScene implements GameScene {
   }
 
   private onExplosion(f: Fighter, x: number, y: number, z: number): void {
+    if (this.skipping) {
+      f.bot.hitPart('chest', 'C', 1, _v.set(x, y, z));
+      f.bot.setPartDamage('chest', 'C', 1);
+      return;
+    }
     this.particles.explosion(x, y, z, 1.25);
     this.cam.addTrauma(1);
     this.cam.hitPunch(1.5, 1);
@@ -665,14 +809,14 @@ export class FightScene implements GameScene {
 
   private onEvade(f: Fighter, a: Fighter): void {
     void a;
-    this.slowmo(0.5, 0.22);
-    this.hud.callout('DODGE!', 'info', f.idx === this.playerIdx);
+    if (this.skipping) return;
     f.energy = Math.min(f.energyMax, f.energy + 8);
     sfx('sfx:whoosh', { speed: 1.2, fighter: f.idx, x: f.x, y: 1.2, z: f.z });
     this.particles.dust(f.x, f.z, 3, 0.3, 0.7);
   }
 
   private onWall(f: Fighter, speed: number, x: number, z: number): void {
+    if (this.skipping) return;
     this.particles.sparks(x, 1.0, z, -x * 0.1, 0.4, -z * 0.1, 10, 3);
     this.cam.addTrauma(clamp(speed * 0.06, 0.1, 0.4));
     sfx('sfx:impact', { force: clamp(speed / 6, 0.2, 1), material: 'metal', part: 'wall', x, y: 1, z, crit: false, fighter: f.idx });
@@ -680,6 +824,7 @@ export class FightScene implements GameScene {
   }
 
   private onStep(f: Fighter, foot: number, heavy: number): void {
+    if (this.skipping) return;
     void foot;
     sfx('sfx:step', { mass: f.massN, fighter: f.idx, x: f.x, z: f.z });
     if (heavy > 0.6 && this.phase !== 'stretcher') {
@@ -692,6 +837,7 @@ export class FightScene implements GameScene {
   }
 
   private onCue(f: Fighter, c: { type: string; arg?: number; name?: string }): void {
+    if (this.skipping) return;
     switch (c.type) {
       case 'whoosh':
         sfx('sfx:whoosh', { speed: c.arg ?? 1, fighter: f.idx, x: f.x, y: 1.3, z: f.z });
@@ -745,6 +891,7 @@ export class FightScene implements GameScene {
   }
 
   private onDebrisImpact(x: number, y: number, z: number, speed: number): void {
+    if (this.skipping) return;
     this.particles.sparks(x, y, z, 0, 1, 0, 6, 2 + speed * 0.3);
     if (speed > 3) {
       this.particles.dust(x, z, 3, 0.25, 0.8);
@@ -754,7 +901,7 @@ export class FightScene implements GameScene {
 
   /** damage thresholds: smoke wisps (40%), sparks (65%), heavy smoke + fire (85%), stump sparks, reactor flicker */
   private damageFx(frameDt: number): void {
-    if (this.phase === 'intro' || frameDt <= 0) return;
+    if (this.phase === 'intro' || frameDt <= 0 || this.skipping) return;
     const P = this.particles;
     const dt = Math.min(frameDt, 0.05);
     for (let fi = 0; fi < 2; fi++) {
@@ -814,14 +961,6 @@ export class FightScene implements GameScene {
     return this.arena.builds;
   }
 
-  setPlayerAuto(v: boolean): void {
-    this.autoplay = v;
-    if (v) {
-      this.ai[0] = this.ai[0] ?? new AIController(this.fighters[0], this.difficulty, this.rng.fork('ai0'));
-    } else this.ai[0] = null;
-    this.controls.enabled = !v;
-  }
-
   debugDamage(i: number, part: PartKey, dmg: number): void {
     this.world.debugDamage(i, part, dmg);
   }
@@ -848,14 +987,29 @@ export class FightScene implements GameScene {
         maxCombo: f.maxCombo,
         specials: [f.specialUses, f.specialHits],
         dodges: f.dodges,
+        thrown: f.thrown,
+        landed: f.landed,
+        blocked: f.blocked,
+        evaded: f.evaded,
+        parried: f.parried,
+        knockdowns: f.knockdowns,
+        clinches: f.clinches,
+        moves: this.director.brains[f.idx].tele.moves,
+        defenses: this.director.brains[f.idx].tele.defenses,
       };
     };
     return {
       phase: this.phase,
       phaseT: +this.phaseT.toFixed(2),
-      timer: +Math.max(0, TUNE.matchSeconds - this.world.time).toFixed(1),
+      round: this.world.round,
+      director: this.director.summary(),
+      styles: this.styles,
+      speed: this.speed,
+      skipping: this.skipping,
+      shot: this.cam.shotName,
+      replay: false,
+      timer: +Math.max(0, TUNE.roundSeconds - this.world.time).toFixed(1),
       time: +this.world.time.toFixed(2),
-      autoplay: this.autoplay,
       difficulty: this.difficulty,
       seed: this.seed,
       outcome: this.world.outcome,
@@ -871,7 +1025,7 @@ export class FightScene implements GameScene {
     if (this.disposed) return;
     this.disposed = true;
     window.removeEventListener('keydown', this.onKey);
-    this.controls.dispose();
+    this.specEl?.remove();
     this.hud.dispose();
     this.root.remove();
     this.victory.dispose();

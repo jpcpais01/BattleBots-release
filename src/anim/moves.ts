@@ -55,6 +55,10 @@ export interface HitDef {
   special?: string;
   /** pushes the victim hard (piston) */
   slam?: boolean;
+  /** a two-handed shove: no real damage, the victim always staggers back (clinch break) */
+  push?: boolean;
+  /** grabs the victim (clinch): both fighters lock up instead of the victim taking damage */
+  grab?: boolean;
 }
 
 export interface RootKey {
@@ -74,6 +78,8 @@ export interface CancelDef {
   heavyFwd?: string;
   /** only when the move connected */
   onHit?: boolean;
+  /** extra move ids the brain may chain into inside the window (on top of `chain`) */
+  also?: string[];
 }
 
 export interface CueDef {
@@ -108,8 +114,14 @@ export interface MoveDef {
   iframes?: [number, number];
   /** blocking window (base seconds from move start) */
   guard?: [number, number];
-  /** parry window (Bulwark) */
+  /** parry window (Bulwark special, or the hand-slap deflect) */
   parry?: [number, number];
+  /** attacker move ids this move's invulnerability window avoids (slip: straight punches, duck: hooks / kicks); undefined = everything */
+  evades?: string[];
+  /** fraction of the normal chip damage that goes through while this guard is up (cover-up absorbs more) */
+  blockMul?: number;
+  /** looks like a strike to the opponent's brain but never hits (feint) */
+  feint?: boolean;
   /** locomotion speed multiplier while playing */
   moveMul?: number;
   /** root-motion z of this dash move is scaled at start so it ends at fist range of the opponent (value = the authored full travel in metres) */

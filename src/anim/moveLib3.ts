@@ -1,0 +1,175 @@
+/**
+ * Move library part 3: the choreography moves of the spectator fights (DESIGN 7.1b): slips and ducks that make strikes whiff,
+ * the hand-slap deflect, the corner cover-up, the clinch (reach, hold, shove), feints and extra taunts.
+ */
+import { E } from './curves';
+import { _add as add, ACT, ANT, REC, S as seg } from './moveLib';
+import type { MoveDef } from './moves';
+
+const STRAIGHT = ['jab', 'cross', 'uppercut', 'piston', 'tesla', 'jet', 'buzzsaw', 'parryCounter', 'shoulder0', 'shoulder1'];
+const SWINGS = ['hook', 'roundhouse', 'haymaker', 'jab', 'cross', 'buzzsaw'];
+
+/** a counter is allowed out of the back half of every evasive move */
+const COUNTER_CANCEL = (from: number, to: number): MoveDef['cancel'] => ({
+  from, to, chain: { jab: 'jab', heavy: 'hook', kick: 'frontKick', dodge: 'dodge', block: 'block' }, heavyFwd: 'uppercut', also: ['cross', 'lowKick', 'roundhouse'],
+});
+
+// ---- slips: the head slides off the punch line while the feet stay planted --------------------------------------------------
+for (const dir of [1, -1] as const) {
+  const hands = { ay0: 0.22, az0: 0.36, ay1: 0.22, az1: 0.3 };
+  add({
+    id: dir === 1 ? 'slipL' : 'slipR', kind: 'dodge', blendIn: 0.035,
+    segs: [
+      seg(ANT, 0.045, E.out2, { pDrop: 0.1, sRoll: 0.08 * dir, ...hands }),
+      seg(ACT, 0.12, E.sinIO, { pDrop: 0.2, sRoll: -0.42 * dir, pRoll: 0.1 * dir, pX: 0.13 * dir, sPitch: 0.26, nRoll: 0.28 * dir, sYaw: -0.32, nPitch: 0.1, pYaw: -0.12, ...hands }),
+      seg(ACT, 0.08, E.lin, { pDrop: 0.2, sRoll: -0.42 * dir, pRoll: 0.1 * dir, pX: 0.13 * dir, sPitch: 0.26, nRoll: 0.28 * dir, sYaw: -0.32, nPitch: 0.1, pYaw: -0.12, ...hands }),
+      seg(REC, 0.2, E.sinIO),
+    ],
+    iframes: [0.03, 0.2], evades: STRAIGHT, moveMul: 0.25,
+    cues: [{ t: 0.02, type: 'whoosh', arg: 0.35 }],
+    cancel: COUNTER_CANCEL(0.2, 0.42),
+  });
+}
+
+// ---- duck / bob: deep knee bend under a swinging strike ---------------------------------------------------------------------
+add({
+  id: 'duck', kind: 'dodge', blendIn: 0.04,
+  segs: [
+    seg(ANT, 0.05, E.out2, { pDrop: 0.16, sPitch: 0.22, ay0: 0.3, az0: 0.32, ay1: 0.32, az1: 0.28 }),
+    seg(ACT, 0.13, E.sinIO, { pDrop: 0.44, sPitch: 0.5, cPitch: 0.1, nPitch: 0.12, pZ: 0.02, sYaw: -0.1, ay0: 0.36, az0: 0.3, aex0: 0.5, ay1: 0.38, az1: 0.26, aex1: 0.4 }),
+    seg(ACT, 0.12, E.lin, { pDrop: 0.44, sPitch: 0.5, cPitch: 0.1, nPitch: 0.12, pZ: 0.02, sYaw: -0.1, ay0: 0.36, az0: 0.3, aex0: 0.5, ay1: 0.38, az1: 0.26, aex1: 0.4 }),
+    seg(REC, 0.22, E.sinIO),
+  ],
+  iframes: [0.04, 0.3], evades: SWINGS, moveMul: 0.25,
+  cues: [{ t: 0.02, type: 'whoosh', arg: 0.3 }],
+  cancel: COUNTER_CANCEL(0.3, 0.5),
+});
+
+// ---- deflect: the lead hand slaps the incoming arm aside and the body pushes off it ----------------------------------------
+add({
+  id: 'deflect', kind: 'defense', blendIn: 0.035,
+  segs: [
+    seg(ANT, 0.045, E.out2, { ax0: 0.16, ay0: 0.26, az0: 0.52, aex0: 0.4, aey0: -1, awp0: -0.3, ay1: 0.22, az1: 0.3, pDrop: 0.1, sPitch: 0.16, nPitch: 0.14 }),
+    seg(ACT, 0.13, E.snap, { ax0: 0.62, ay0: 0.2, az0: 0.6, aex0: 0.7, aey0: -0.6, awr0: -0.7, ay1: 0.24, az1: 0.32, pDrop: 0.12, pYaw: 0.18, sYaw: 0.05, sPitch: 0.16, nPitch: 0.14, pZ: 0.03 }),
+    seg(REC, 0.22, E.sinIO),
+  ],
+  parry: [0.03, 0.19], moveMul: 0.2,
+  cues: [{ t: 0.04, type: 'whoosh', arg: 0.4 }],
+  cancel: COUNTER_CANCEL(0.17, 0.46),
+});
+
+// ---- cover-up: forearms up over the face, elbows tucked, hunched: soaks hits with a fraction of the chip ------------------
+add({
+  id: 'cover', kind: 'defense', holdAfter: 0, blendIn: 0.06,
+  segs: [
+    seg(ANT, 0.09, E.out2, {
+      ax0: 0.1, ay0: 0.52, az0: 0.3, aex0: 0.15, aey0: -1, awp0: -0.8, awr0: 0.3,
+      ax1: 0.06, ay1: 0.54, az1: 0.26, aex1: 0.1, aey1: -1, awp1: -0.8, awr1: -0.3,
+      pDrop: 0.24, sPitch: 0.34, nPitch: 0.3, cPitch: 0.08, sYaw: -0.1, pYaw: -0.12,
+    }),
+    seg(REC, 0.12, E.io2),
+  ],
+  guard: [0.04, 99], blockMul: 0.42, moveMul: 0.35,
+  cancel: { from: 0.05, to: 99, chain: { jab: 'jab', heavy: 'hook', kick: 'roundhouse', dodge: 'dodge', block: 'block' }, heavyFwd: 'uppercut', also: ['cross', 'lowKick', 'clinchIn'] },
+});
+
+// ---- clinch: reach, hold (looping), shove-off ----------------------------------------------------------------------------------
+add({
+  id: 'clinchIn', kind: 'strike', arm: 0, blendIn: 0.05,
+  segs: [
+    seg(ANT, 0.11, E.swing, { ax0: 0.3, ay0: 0.12, az0: 0.34, ax1: 0.28, ay1: 0.14, az1: 0.3, aex0: 0.6, aex1: 0.6, pDrop: 0.14, sPitch: 0.2, pYaw: -0.3, sYaw: -0.1 }),
+    seg(ACT, 0.17, E.ext, { ax0: 0.3, ay0: 0.16, az0: 0.86, aim0: 1, ax1: 0.3, ay1: 0.18, az1: 0.8, aim1: 0.8, aex0: 0.7, aex1: 0.7, hand0: 1, hand1: 1, pDrop: 0.16, sPitch: 0.3, pYaw: 0.0, sYaw: -0.05, pZ: 0.1, nPitch: 0.12 }),
+    seg(ACT, 0.05, E.out2, { ax0: 0.3, ay0: 0.16, az0: 0.88, aim0: 1, ax1: 0.3, ay1: 0.18, az1: 0.82, aim1: 0.8, aex0: 0.7, aex1: 0.7, hand0: 1, hand1: 1, pDrop: 0.16, sPitch: 0.3, pZ: 0.12, nPitch: 0.12 }),
+    seg(REC, 0.14, E.spline, { ax0: 0.26, ay0: 0.12, az0: 0.5, ax1: 0.26, ay1: 0.14, az1: 0.46, pDrop: 0.1, sPitch: 0.2 }),
+    seg(REC, 0.16, E.spline),
+  ],
+  hit: { src: 'fist0', dmg: 0, force: 0.15, kb: 0, poise: 0, stun: 0, height: 'mid', aim: ['chest'], grab: true, radius: 2.0 },
+  root: [{ t0: 0.1, t1: 0.3, z: 0.4, ease: E.out2 }],
+  cues: [{ t: 0.0, type: 'servo', arg: 0.7 }],
+});
+
+const hold = (a: number, b: number) => ({
+  ax0: 0.3, ay0: 0.2 + a, az0: 0.78, aim0: 0.85, aex0: 0.9, aey0: 0.2, ax1: 0.3, ay1: 0.22 + b, az1: 0.74, aim1: 0.85, aex1: 0.9, aey1: 0.2,
+  hand0: 1, hand1: 1, pDrop: 0.14 + 0.02 * a, sPitch: 0.3, nPitch: 0.32, nRoll: 0.1 * (a - b) * 4, sRoll: 0.05 * (a - b) * 3, pYaw: -0.05, sYaw: -0.05, look: 0.3,
+});
+add({
+  id: 'clinchHold', kind: 'misc', loop: true, seamless: true, blendIn: 0.12,
+  segs: [
+    seg(REC, 0.35, E.sinIO, hold(0.03, -0.02)),
+    seg(REC, 0.35, E.sinIO, hold(-0.03, 0.03)),
+  ],
+  cues: [{ t: 0.3, type: 'servo', arg: 0.3 }],
+});
+
+add({
+  id: 'shove', kind: 'strike', blendIn: 0.04,
+  segs: [
+    seg(ANT, 0.09, E.swing, { ax0: 0.22, ay0: 0.08, az0: 0.38, ax1: 0.22, ay1: 0.1, az1: 0.34, aex0: 0.8, aex1: 0.8, pDrop: 0.2, sPitch: 0.1, nPitch: 0.1, pZ: -0.05 }),
+    seg(ACT, 0.12, E.ext, { ax0: 0.24, ay0: 0.22, az0: 0.95, aim0: 1, ax1: 0.24, ay1: 0.24, az1: 0.92, aim1: 0.6, aex0: 0.6, aex1: 0.6, hand0: 1, hand1: 1, pDrop: 0.14, sPitch: 0.3, pZ: 0.12, nPitch: 0.15 }),
+    seg(ACT, 0.04, E.out2, { ax0: 0.24, ay0: 0.22, az0: 0.97, aim0: 1, ax1: 0.24, ay1: 0.24, az1: 0.94, aim1: 0.6, aex0: 0.6, aex1: 0.6, hand0: 1, hand1: 1, pDrop: 0.14, sPitch: 0.32, pZ: 0.14, nPitch: 0.15 }),
+    seg(REC, 0.16, E.spline, { ax0: 0.24, ay0: 0.18, az0: 0.6, ax1: 0.24, ay1: 0.2, az1: 0.56, pDrop: 0.1, sPitch: 0.22 }),
+    seg(REC, 0.16, E.spline),
+  ],
+  hit: { src: 'fist0', dmg: 3, force: 0.55, kb: 6.2, poise: 80, stun: 0.3, height: 'mid', aim: ['chest'], push: true, radius: 2.1 },
+  root: [{ t0: 0.08, t1: 0.3, z: 0.26, ease: E.out2 }, { t0: 0.34, t1: 0.52, z: -0.12, ease: E.io2 }],
+  cues: [{ t: 0.0, type: 'servo', arg: 0.9 }, { t: 0.08, type: 'whoosh', arg: 0.9 }],
+});
+
+// ---- feint: the first half of a jab (it reads as a strike to the opponent, but never hits) ----------------------------------
+add({
+  id: 'feintJab', kind: 'misc', feint: true, arm: 0, blendIn: 0.04,
+  segs: [
+    seg(ANT, 0.08, E.swing, { ax0: 0.26, ay0: 0.05, az0: 0.34, pDrop: 0.1, pYaw: -0.27, sYaw: -0.24, sPitch: 0.14, pZ: -0.02 }),
+    seg(ACT, 0.09, E.ext, { ax0: 0.2, ay0: 0.08, az0: 0.72, aex0: 0.15, pDrop: 0.08, pYaw: -0.12, sYaw: -0.14, sPitch: 0.18, pZ: 0.05, awr0: 0.9, ay1: 0.19, az1: 0.27 }),
+    seg(REC, 0.1, E.spline, { ax0: 0.22, ay0: 0.09, az0: 0.5, pDrop: 0.07, sPitch: 0.15 }),
+    seg(REC, 0.12, E.spline),
+  ],
+  root: [{ t0: 0.05, t1: 0.2, z: 0.12, ease: E.out2 }, { t0: 0.22, t1: 0.36, z: -0.08, ease: E.io2 }],
+  cancel: { from: 0.16, to: 0.36, chain: { jab: 'jab', heavy: 'hook', kick: 'frontKick', dodge: 'dodge', block: 'block' }, heavyFwd: 'uppercut', also: ['cross', 'lowKick'] },
+  cues: [{ t: 0.0, type: 'servo', arg: 0.4 }],
+});
+
+// ---- extra taunts / reactions ---------------------------------------------------------------------------------------------------
+add({
+  id: 'tauntChest', kind: 'taunt', blendIn: 0.1, turnMul: 0.5,
+  segs: [
+    seg(REC, 0.16, E.out2, { ax0: 0.12, ay0: -0.05, az0: 0.34, aex0: 0.9, aey0: -0.2, ax1: 0.12, ay1: -0.05, az1: 0.34, aex1: 0.9, aey1: -0.2, sPitch: -0.04, cPitch: -0.14, nPitch: -0.2, pDrop: 0.02 }),
+    seg(REC, 0.1, E.in2, { ax0: 0.05, ay0: -0.12, az0: 0.3, aex0: 0.9, aey0: -0.2, ax1: 0.12, ay1: -0.05, az1: 0.34, aex1: 0.9, aey1: -0.2, sPitch: -0.02, cPitch: -0.1, nPitch: -0.2, pDrop: 0.04 }),
+    seg(REC, 0.14, E.out2, { ax0: 0.12, ay0: -0.05, az0: 0.34, aex0: 0.9, aey0: -0.2, ax1: 0.12, ay1: -0.05, az1: 0.34, aex1: 0.9, aey1: -0.2, sPitch: -0.04, cPitch: -0.14, nPitch: -0.2 }),
+    seg(REC, 0.1, E.in2, { ax1: 0.05, ay1: -0.12, az1: 0.3, aex0: 0.9, aey0: -0.2, ax0: 0.12, ay0: -0.05, az0: 0.34, aex1: 0.9, aey1: -0.2, sPitch: -0.02, cPitch: -0.1, nPitch: -0.2, pDrop: 0.04 }),
+    seg(REC, 0.2, E.io2),
+  ],
+  cues: [{ t: 0.24, type: 'stomp', arg: 0.4 }, { t: 0.48, type: 'stomp', arg: 0.4 }],
+});
+
+add({
+  id: 'tauntShake', kind: 'taunt', blendIn: 0.1, turnMul: 0.5,
+  segs: [
+    seg(REC, 0.18, E.out2, { ax0: 0.5, ay0: -0.12, az0: 0.2, aex0: 0.9, aey0: -0.6, ax1: 0.5, ay1: -0.12, az1: 0.2, aex1: 0.9, aey1: -0.6, hand0: 1, hand1: 1, nYaw: 0.5, nRoll: 0.1, sPitch: 0.0, look: 0.4, pDrop: 0.02 }),
+    seg(REC, 0.2, E.io2, { ax0: 0.5, ay0: -0.12, az0: 0.2, aex0: 0.9, aey0: -0.6, ax1: 0.5, ay1: -0.12, az1: 0.2, aex1: 0.9, aey1: -0.6, hand0: 1, hand1: 1, nYaw: -0.5, nRoll: -0.1, sPitch: 0.0, look: 0.4, pDrop: 0.02 }),
+    seg(REC, 0.2, E.io2, { ax0: 0.5, ay0: -0.12, az0: 0.2, aex0: 0.9, aey0: -0.6, ax1: 0.5, ay1: -0.12, az1: 0.2, aex1: 0.9, aey1: -0.6, hand0: 1, hand1: 1, nYaw: 0.5, nRoll: 0.1, sPitch: 0.0, look: 0.4, pDrop: 0.02 }),
+    seg(REC, 0.2, E.io2, { ax0: 0.5, ay0: -0.12, az0: 0.2, aex0: 0.9, aey0: -0.6, ax1: 0.5, ay1: -0.12, az1: 0.2, aex1: 0.9, aey1: -0.6, hand0: 1, hand1: 1, nYaw: -0.5, nRoll: -0.1, sPitch: 0.0, look: 0.4, pDrop: 0.02 }),
+    seg(REC, 0.25, E.io2),
+  ],
+});
+
+add({
+  id: 'shakeOff', kind: 'taunt', blendIn: 0.08, turnMul: 0.6,
+  segs: [
+    seg(REC, 0.14, E.out2, { sRoll: 0.18, cYaw: 0.25, nYaw: -0.3, nRoll: 0.2, pDrop: 0.08, ax0: 0.4, ay0: 0.05, az0: 0.3, aex0: 0.8, ax1: 0.38, ay1: 0.08, az1: 0.26, aex1: 0.8, look: 0.5 }),
+    seg(REC, 0.16, E.io2, { sRoll: -0.18, cYaw: -0.25, nYaw: 0.3, nRoll: -0.2, pDrop: 0.06, ax0: 0.4, ay0: 0.05, az0: 0.3, aex0: 0.8, ax1: 0.38, ay1: 0.08, az1: 0.26, aex1: 0.8, look: 0.5 }),
+    seg(REC, 0.16, E.io2, { sRoll: 0.12, cYaw: 0.18, nYaw: -0.2, nRoll: 0.14, pDrop: 0.04, look: 0.6 }),
+    seg(REC, 0.22, E.io2),
+  ],
+  cues: [{ t: 0.05, type: 'servo', arg: 0.5 }],
+});
+
+add({
+  id: 'tauntPoint', kind: 'taunt', blendIn: 0.1, turnMul: 0.5,
+  segs: [
+    seg(REC, 0.2, E.out2, { ax0: 0.12, ay0: 0.2, az0: 0.95, aex0: 0.3, aey0: -1, hand0: 2, awr0: 0.2, nPitch: -0.12, sYaw: 0.05, pDrop: 0.02 }),
+    seg(REC, 0.24, E.io2, { ax0: 0.12, ay0: 0.26, az0: 0.95, aex0: 0.3, aey0: -1, hand0: 2, awr0: 0.2, nPitch: -0.12, sYaw: 0.05, pDrop: 0.02 }),
+    seg(REC, 0.2, E.io2, { ax0: 0.12, ay0: 0.2, az0: 0.95, aex0: 0.3, aey0: -1, hand0: 2, awr0: 0.2, nPitch: -0.12, sYaw: 0.05, pDrop: 0.02 }),
+    seg(REC, 0.26, E.io2),
+  ],
+});

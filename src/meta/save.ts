@@ -109,7 +109,7 @@ export interface Stats {
   playSeconds: number;
 }
 
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 
 export interface SaveData {
   version: number;
@@ -118,6 +118,8 @@ export interface SaveData {
   /** owned part ids */
   owned: string[];
   build: BotBuild;
+  /** fighting style the bot fights with (picked on the VS screen, DESIGN 7.1) */
+  playerStyle: string;
   cups: Record<string, CupProgress>;
   settings: Settings;
   stats: Stats;
@@ -137,6 +139,7 @@ export function freshSave(): SaveData {
     credits: 1000,
     owned: Object.values(scrap),
     build: { ...scrap },
+    playerStyle: 'balanced',
     cups: {},
     settings: { ...DEFAULT_SETTINGS },
     stats: { fights: 0, wins: 0, losses: 0, detaches: 0, creditsEarned: 0, cupsWon: 0, playSeconds: 0 },
@@ -152,6 +155,11 @@ const MIGRATIONS: Record<number, (d: Record<string, unknown>) => Record<string, 
     d.fresh = [];
     const cups = (d.cups ?? {}) as Record<string, Record<string, unknown>>;
     for (const k of Object.keys(cups)) cups[k].stars ??= 0;
+    return d;
+  },
+  // v3: fights are spectator matches; the player picks a fighting style
+  3: (d) => {
+    d.playerStyle = 'balanced';
     return d;
   },
 };

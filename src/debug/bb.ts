@@ -7,11 +7,22 @@ import type { SceneRouter } from '../scenes/router';
 import { startMatch, type MatchOptions, type MatchResult } from '../combat/matchApi';
 import type { FightScene } from '../scenes/fight';
 import { parseBuild } from '../bots/data/parts';
+import { isStyleId } from '../combat/styles';
 import { SCENE_NAMES } from '../scenes/router';
 import type { App } from '../ui/app';
 import { SCREEN_IDS } from '../ui/app';
 
 /** Test hooks for automated review (DESIGN §13). Exposed as window.__bb. */
+export interface QuickMatchArgs {
+  a?: string;
+  b?: string;
+  styleA?: string;
+  styleB?: string;
+  difficulty?: number;
+  seed?: number;
+  theme?: string;
+}
+
 export interface BBApi {
   ready: boolean;
   scenes: string[];
@@ -31,12 +42,14 @@ export interface BBApi {
   /** current scene object (dev / tests) */
   scene(): unknown;
   /**
-   * Start a complete match (intro .. stretcher) between two build specs (maker id, "slot:maker,..." or JSON). Resolves with the result.
-   * `autoplay` hands the player's bot to the AI; `seed` makes it deterministic.
+   * Start a complete spectator match (intro .. stretcher) between two build specs (maker id, "slot:maker,..." or JSON). Resolves with the
+   * result. Either `quickMatch('kodiak', 'zephyr', { seed })` or `quickMatch({ a, b, styleA, styleB, difficulty, seed })`.
    */
-  quickMatch(playerBuild?: string, enemyBuild?: string, opts?: Partial<Omit<MatchOptions, 'player' | 'enemy'>>): Promise<MatchResult>;
-  /** drive the player's fighter with the AI */
-  setAutoPlay(on: boolean): void;
+  quickMatch(playerBuild?: string | QuickMatchArgs, enemyBuild?: string, opts?: Partial<Omit<MatchOptions, 'player' | 'enemy'>>): Promise<MatchResult>;
+  /** spectator speed (1 or 2) */
+  setSpeed(x: number): void;
+  /** fast-forward to the end of the fight (what the Skip button does) */
+  skipResult(): void;
   /** tear a part off a fighter in the running fight: forceDetach(1, 'armL') */
   forceDetach(fighter: 0 | 1, part: string): void;
   /** dev: raw damage to a part of a fighter in the running fight */
@@ -145,8 +158,21 @@ export function installBB(router: SceneRouter, gl: GameRenderer, loop: GameLoop,
       (router.current as Partial<FightScene> | null)?.setUserTimeScale?.(x);
     },
     lastResult: null,
-    async quickMatch(playerBuild = 'kodiak', enemyBuild = 'zephyr', opts = {}) {
+    async quickMatch(playerBuild: string | QuickMatchArgs = 'kodiak', enemyBuild = 'zephyr', opts = {}) {
       api.ready = false;
+      if (typeof playerBuild === 'object') {
+        const q = playerBuild;
+        playerBuild = q.a ?? 'kodiak';
+        enemyBuild = q.b ?? 'zephyr';
+        opts = {
+          ...(q.styleA && isStyleId(q.styleA) ? { playerStyle: q.styleA } : {}),
+          ...(q.styleB && isStyleId(q.styleB) ? { enemyStyle: q.styleB } : {}),
+          ...(q.difficulty ? { difficulty: Math.max(1, Math.min(5, Math.round(q.difficulty))) as 1 | 2 | 3 | 4 | 5 } : {}),
+          ...(q.seed !== undefined ? { seed: q.seed } : {}),
+          ...(q.theme ? { theme: q.theme } : {}),
+          ...opts,
+        };
+      }
       const container = document.getElementById('app')!;
       const p = startMatch(
         { gl, loop, container, router, onPause: () => window.__bb?.app?.openPause?.() },
@@ -165,8 +191,12 @@ export function installBB(router: SceneRouter, gl: GameRenderer, loop: GameLoop,
       api.lastResult = r;
       return r;
     },
-    setAutoPlay(on) {
-      (router.current as Partial<FightScene> | null)?.setPlayerAuto?.(on);
+    setSpeed(x) {
+      const cur = router.current as Partial<FightScene> | null;
+      if (cur?.speed !== undefined && cur.cycleSpeed && cur.speed !== x) cur.cycleSpeed();
+    },
+    skipResult() {
+      (router.current as Partial<FightScene> | null)?.skipToResult?.();
     },
     forceDetach(fighter, part) {
       (router.current as Partial<FightScene> | null)?.forceDetach?.(fighter, part as never);

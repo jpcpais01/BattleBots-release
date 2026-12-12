@@ -400,7 +400,6 @@ export class StretcherStage {
     }
     host.hud.setPhaseVisible(false);
     host.hud.hideCaption();
-    host.controls.setVisible(false);
     host.cam.focus.set(this.bodyCenter.x, 0.8, this.bodyCenter.z);
     host.cam.travel.set(this.doorSide, 0, 0);
     sfx('sfx:hover', { gain: 0.8 });
