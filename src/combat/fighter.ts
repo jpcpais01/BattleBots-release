@@ -574,7 +574,9 @@ export class Fighter {
       }
     }
     this.stepSpring(dt);
-    const kbk = Math.exp(-dt * (3.2 + 2.2 * this.massN));
+    // on the floor the body scrapes to a stop (friction), standing it slides on its feet
+    // a stumbling bot digs its feet in (a stagger is two or three steps, not a 2.5 m skate)
+    const kbk = Math.exp(-dt * (3.2 + 2.2 * this.massN + (this.state === 'down' ? 5 : this.state === 'stagger' || this.state === 'stun' ? 2.4 : 0)));
     this.kbx *= kbk;
     this.kbz *= kbk;
     if (Math.abs(this.kbx) < 0.01) this.kbx = 0;
@@ -758,6 +760,14 @@ export class Fighter {
       // the dash ends where the fist reaches the target: gap to stand at (never closer than the bodies' radii) is subtracted from the distance
       const gap = Math.max(this.radius + this.opp.radius + 0.12, 1.15);
       this.rootScale = clamp((this.opponentDist - gap) / d.lunge, 0.2, 1);
+    } else if (d.kind === 'strike' && d.leg !== undefined && d.root) {
+      // a kick is thrown from range: the step-in stops where the shin reaches the target, the kicker does not drift into the other bot
+      let fwd = 0;
+      for (const r of d.root) if ((r.z ?? 0) > 0) fwd += r.z!;
+      if (fwd > 0.05) {
+        const gap = Math.max(this.radius + this.opp.radius + 0.3, 1.3);
+        this.rootScale = clamp((this.opponentDist - gap) / fwd, 0.25, 1);
+      }
     }
     this.state = 'move';
     if (d.kind === 'dodge') this.energy = Math.max(0, this.energy - TUNE.dodgeCost * (d.id.startsWith('slip') || d.id === 'duck' ? 0.5 : 1));
@@ -796,6 +806,14 @@ export class Fighter {
     } else if (moving && this.fightLive && !this.locked) {
       fwd = inp.fwd;
       side = inp.side;
+      // nobody stands flat-footed in range: with no footwork asked for, the bot rocks in and out and drifts on its feet (a slow
+      // rhythm a few cm each way; heavy bots less), so the feet keep re-setting between exchanges
+      if (this.state === 'idle' && hyp2(fwd, side) < 0.12) {
+        const w = 1 - 0.45 * this.massN;
+        const ph = this.idx * 2.1;
+        fwd += 0.2 * w * Math.sin(this.t * 3.7 + ph) + 0.08 * w * Math.sin(this.t * 1.3 + ph * 1.7);
+        side += 0.16 * w * Math.sin(this.t * 2.1 + ph * 0.6);
+      }
     }
     if (this.state === 'move' && r.cm) speedMul = r.cm.def.moveMul ?? (r.cm.def.kind === 'strike' || r.cm.def.kind === 'special' ? 0.12 : r.cm.def.kind === 'taunt' || r.cm.def.kind === 'victory' ? 0 : 0.1);
     else if (this.state !== 'idle') speedMul = 0;
