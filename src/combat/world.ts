@@ -8,7 +8,7 @@ import { GrappleSystem } from './grapple';
 import './grappleLib';
 import { newSegHit, segSegDistSq, visR } from './geometry';
 import { TUNE } from './tuning';
-import { slotOf, type HitEvent, type LossMethod, type PartKey } from './types';
+import { PART_KEYS, slotOf, type HitEvent, type LossMethod, type PartKey } from './types';
 
 export type CalloutKind = 'crit' | 'detach' | 'warn' | 'info' | 'ko' | 'block';
 
@@ -189,8 +189,8 @@ export class World {
     f.countShown = 0;
     if (stay > 0 && this.rng.chance(stay)) f.getUpAt = Infinity;
     else {
-      // healthy bots pop up on 3-5, hurt ones take until 6-8
-      const n = clamp(Math.round(3 + (1 - hp) * 3 + prior * 0.8 + this.rng.range(-0.8, 1.2)), 3, 8);
+      // healthy bots pop up on 2-4, hurt ones take until 5-8 (the count is a beat of the fight, not a break in it)
+      const n = clamp(Math.round(1.3 + (1 - hp) * 3 + prior * 0.7 + this.rng.range(-0.6, 0.9)), 2, 8);
       f.getUpAt = 0.5 + n * TUNE.countStep;
     }
   }
@@ -690,16 +690,21 @@ export class World {
     let dmg = h.dmg * pw * TUNE.dmgScale * rng.range(0.9, 1.1) * (crit ? TUNE.critMul : 1) * (1 - d.stats.armor) * a.dmgMul * this.tierDmg;
     if (w.part === 'head') dmg *= (h.headBonus ?? 1) * TUNE.headDmgMul;
     else if (w.part === 'legL' || w.part === 'legR') dmg *= TUNE.legDmgMul;
-    if (counter) dmg *= 1.2;
+    if (counter) dmg *= TUNE.counterMul;
+    // a mismatch is softened: a strong hitter against a frail frame lands less per blow, so a fight does not end in one exchange
+    dmg *= this.mismatchDamper(pw, d);
 
     const blocked = d.blocking && front && h.height !== 'low' && d.energy > 0;
     if (blocked) {
       const bm = d.runner.cm?.def.blockMul ?? 1;
       const through = dmg * TUNE.blockChip * d.stats.blockChip * bm;
-      const drain = dmg * TUNE.blockEnergy * (0.6 + h.force * 0.5) * (0.5 + 0.5 * bm);
+      // only a genuine guard-breaker (piston, haymaker, saw, ram) can empty a guard in one go: a plain shot drains a bounded share of the energy
+      const breaker = h.special === 'piston' || h.special === 'haymaker' || h.special === 'wreck' || h.special === 'saw' || h.special === 'ram';
+      let drain = dmg * TUNE.blockEnergy * (0.6 + h.force * 0.5) * (0.5 + 0.5 * bm);
+      if (!breaker) drain = Math.min(drain, d.energyMax * TUNE.blockDrainCap);
       d.blocked++;
       d.energy = Math.max(0, d.energy - drain);
-      const broke = d.energy <= 0;
+      const broke = breaker && d.energy <= 0;
       // chip damage lands on the forearms
       const ai = d.armUsable(0) && d.armUsable(1) ? (rng.chance(0.5) ? 0 : 1) : d.armUsable(0) ? 0 : 1;
       const k: PartKey = d.anim.sideOf(ai) === 'L' ? 'armL' : 'armR';
@@ -724,7 +729,7 @@ export class World {
       d.noteHit();
       a.noteHit();
       this.noteCombo(a, 0);
-      if (broke || (d.poise -= h.poise * pw * 0.5) <= 0) {
+      if (broke || (d.poise -= h.poise * pw * (breaker ? 0.55 : 0.4)) <= 0) {
         d.poise = d.poiseMax * 0.4;
         d.enterStagger();
         this.sink.callout?.('GUARD BREAK', 'warn', d);
@@ -737,6 +742,7 @@ export class World {
     a.noteHit();
     a.landed++;
     const part = w.part === 'fistL' ? 'armL' : w.part === 'fistR' ? 'armR' : w.part;
+    dmg = Math.min(dmg, this.hitCap(d, part, h));
     ev.blocked = false;
     ev.parried = false;
     const partFracBefore = d.partFrac(part);
@@ -756,7 +762,9 @@ export class World {
       // the head's neck bolts need several solid hits before a roll is even allowed
       const q = (d.qualHits[part] = (d.qualHits[part] ?? 0) + 1);
       if (q >= (part === 'head' ? TUNE.headQualHits : TUNE.limbQualHits)) {
-        const p = clamp((frac - 0.7) / 0.3, 0, 1) * clamp(h.force / 0.9, 0.3, 1.4) * TUNE.detachChance * (part === 'head' ? TUNE.headDetachMul : TUNE.limbDetachMul) * (crit ? 1.25 : 1) * (frac >= 0.999 ? TUNE.deadPartDetachMul : 1);
+        // the bolts give once the whole frame is worn: a fresh bot's neck and shoulders hold for the first exchanges
+        const wear = clamp((1 - d.hpPct()) / 0.25, 0.2, 1);
+        const p = clamp((frac - 0.7) / 0.3, 0, 1) * clamp(h.force / 0.9, 0.3, 1.4) * TUNE.detachChance * (part === 'head' ? TUNE.headDetachMul : TUNE.limbDetachMul) * (crit ? 1.25 : 1) * (frac >= 0.999 ? TUNE.deadPartDetachMul : 1) * wear;
         if (rng.chance(p)) detached = true;
       }
     }
@@ -920,6 +928,28 @@ export class World {
   }
 
   // ---- damage model ----------------------------------------------------------------------------------
+
+  /** one clean blow may take only so much of the part it hits (and of the whole bot): heavier blows more, a rocked bot more again */
+  private hitCap(d: Fighter, part: PartKey, h: HitDef): number {
+    const pm = d.maxHp[part] || d.maxHp.chest;
+    let tot = 0;
+    for (let i = 0; i < PART_KEYS.length; i++) tot += d.maxHp[PART_KEYS[i]];
+    const k = d.rockedUntil > this.matchTime || d.state === 'stagger' || d.state === 'stun' ? TUNE.hitCapRocked : 1;
+    return Math.min(pm * (TUNE.hitCapBase + TUNE.hitCapForce * h.force) * k, tot * TUNE.hitCapTotal * k);
+  }
+
+  /** hitter power against the target's frame (1 = even): a lopsided pairing hits for less per blow (down to 0.6) */
+  private mismatchDamper(pw: number, d: Fighter): number {
+    let tot = this.hpTotal[d.idx];
+    if (!tot) {
+      tot = 0;
+      for (let i = 0; i < PART_KEYS.length; i++) tot += d.maxHp[PART_KEYS[i]];
+      this.hpTotal[d.idx] = tot;
+    }
+    const r = pw / (tot / 2800);
+    return r <= 1.1 ? 1 : Math.max(0.6, Math.pow(1.1 / r, 0.9));
+  }
+  private readonly hpTotal = [0, 0];
 
   applyDamage(a: Fighter, d: Fighter, part: PartKey, dmg: number, visual: boolean): void {
     // a hit that lands on a part that is already gone (shoulder stump, bleed, splash) goes into the chest plate instead of vanishing

@@ -25,12 +25,21 @@ export const TUNE = {
   roundSeconds: 60,
   breakSeconds: 5,
   /** referee count: seconds per number, and the fastest / slowest count a bot gets up on */
-  countStep: 0.62,
+  countStep: 0.56,
   inputBuffer: 0.15,
   /** crit damage multiplier */
-  critMul: 1.6,
+  critMul: 1.3,
+  /** a counter (hit on a bot that is mid-wind-up) */
+  counterMul: 1.12,
+  /** one clean blow takes at most (base + perForce * force) of the hit part's max HP (a rocked bot is easier to finish: x rockedMul) and at most totalCap of the whole bot */
+  hitCapBase: 0.08,
+  hitCapForce: 0.2,
+  hitCapRocked: 1.35,
+  hitCapTotal: 0.07,
+  /** the guard of a plain block holds: block energy drain per hit is capped at this share of the max energy (guard breakers excepted) */
+  blockDrainCap: 0.12,
   /** block: fraction of damage that gets through to the forearms */
-  blockChip: 0.14,
+  blockChip: 0.1,
   /** block: energy drained per point of absorbed damage */
   blockEnergy: 0.55,
   /** stagger when poise breaks; poise regen per second after `poiseDelay` of not being hit */
