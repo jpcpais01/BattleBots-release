@@ -774,7 +774,10 @@ export class Animator {
       let ty = r.shoulderY + out[CHI.ay[i]] * A + sp[o + 1] * A;
       let tz = out[CHI.az[i]] * A + sp[o + 2] * A;
       _v2.set(side * r.shoulderX, r.shoulderY, 0);
-      this.aimK[i] = instant ? (this.aimValid[i] ? 1 : 0) : damp(this.aimK[i], this.aimValid[i] ? 1 : 0, 24, dt);
+      // a grapple hold lets the hand in and out slowly (about 120 ms): the anchor can be far from where the pose's own hand is
+      if (this.holdHand[i]) this.aimSlow[i] = true;
+      else if (this.aimK[i] < 0.01) this.aimSlow[i] = false;
+      this.aimK[i] = instant ? (this.aimValid[i] ? 1 : 0) : damp(this.aimK[i], this.aimValid[i] ? 1 : 0, this.aimSlow[i] ? 8 : 24, dt);
       if (!this.aimHold[i]) this.aimHeld[i] = false;
       const aimW = out[CHI.aim[i]] * this.aimK[i];
       if (aimW > 0.001) {
@@ -792,7 +795,8 @@ export class Animator {
         const reach = A * 0.982;
         if (d > reach) _v3.multiplyScalar(reach / d);
         _v1.addVectors(_v2, _v3);
-        const w = aimW * 0.9;
+        // a held hand (grapple) is pinned all the way to its anchor; a strike keeps a little of the pose so the fist never locks onto a moving target
+        const w = aimW * (direct && this.holdHand[i] ? 1 : 0.9);
         tx += (_v1.x - tx) * w;
         ty += (_v1.y - ty) * w;
         tz += (_v1.z - tz) * w;
@@ -859,6 +863,7 @@ export class Animator {
 
   /** hands flagged here are re-solved by `resolveArms` */
   readonly holdHand: [boolean, boolean] = [false, false];
+  private readonly aimSlow: [boolean, boolean] = [false, false];
 
   /** second arm pass of a step with the (now final) partner pose: the held hands are pinned exactly to their anchors */
   resolveArms(): void {

@@ -30,7 +30,8 @@ for (let m = 0; m < N; m++) {
   const det = [...f[0].detached, ...f[1].detached].filter((k) => !k.startsWith('fist')).length;
   const rolls = await page.evaluate(() => window.__rolls);
   const tele = await page.evaluate(() => __bb.scene().director.brains.map((b) => ({ ...b.tele, style: b.style.id })));
-  rows.push({ a, b, s, sa, sb, method: st.outcome?.method ?? 'none', winner: st.outcome?.winner, time: st.outcome?.time ?? st.time, det, thrown: [f[0].thrown, f[1].thrown], landed: [f[0].landed, f[1].landed], spm: dr.strikesPerMin, ex: dr.exchanges, probes: dr.probes, counters: dr.counters, idle: dr.idlePct, quiet: dr.quietPct, kd: [f[0].knockdowns, f[1].knockdowns], cl: [f[0].clinches, f[1].clinches], variety: new Set([...Object.keys(f[0].moves), ...Object.keys(f[1].moves)]).size, tele, replays: st.replays, rounds: st.round, hp: [f[0].hp, f[1].hp], rolls, hpPct: [f[0].hpPct, f[1].hpPct], detList: [f[0].detached, f[1].detached] });
+  const gr = await page.evaluate(() => { const g = __bb.scene().world.gs; return { n: g.count, ids: { ...g.started }, by: [...g.byAtk], stats: JSON.parse(JSON.stringify(g.stats)) }; });
+  rows.push({ gr, a, b, s, sa, sb, method: st.outcome?.method ?? 'none', winner: st.outcome?.winner, time: st.outcome?.time ?? st.time, det, thrown: [f[0].thrown, f[1].thrown], landed: [f[0].landed, f[1].landed], spm: dr.strikesPerMin, ex: dr.exchanges, probes: dr.probes, counters: dr.counters, idle: dr.idlePct, quiet: dr.quietPct, kd: [f[0].knockdowns, f[1].knockdowns], cl: [f[0].clinches, f[1].clinches], variety: new Set([...Object.keys(f[0].moves), ...Object.keys(f[1].moves)]).size, tele, replays: st.replays, rounds: st.round, hp: [f[0].hp, f[1].hp], rolls, hpPct: [f[0].hpPct, f[1].hpPct], detList: [f[0].detached, f[1].detached] });
   console.log(m, a + ':' + b, sa + ':' + sb, s, st.outcome?.method ?? 'none', 't=' + (st.outcome?.time ?? st.time).toFixed(0), 'det', det, 'spm', dr.strikesPerMin, 'static', JSON.stringify(tele.map((t) => [+(t.staticT ?? 0).toFixed(1), +(t.staticMax ?? 0).toFixed(1)])));
 }
 const n = rows.length;
@@ -55,6 +56,11 @@ for (const [k, p] of Object.entries(per)) {
   const df = Object.entries(p.def).sort((x, y) => y[1] - x[1]).map(([a, b]) => `${a}${b}`).join(' ');
   console.log(k.padEnd(10), 'n', p.n, 'str/min', ((p.strikes * 60) / p.time).toFixed(1), 'walk fwd/back/side/still %', [p.fwd, p.back, p.side, p.still].map((x) => ((100 * x) / tt).toFixed(0)).join('/'), 'avg dist', (p.dist / Math.max(1, p.distT)).toFixed(2), 'static% ', ((100 * p.staticT) / p.time).toFixed(1), 'staticMax', p.staticMax.toFixed(1), '| moves%', mv, '| def', df);
 }
+const gids = {}; const gerr = {}; const gper = {};
+rows.forEach((r) => { for (const [k, v] of Object.entries(r.gr.ids)) gids[k] = (gids[k] ?? 0) + v; for (const [k, v] of Object.entries(r.gr.stats)) { const e = (gerr[k] ??= { n: 0, sum: 0, max: 0 }); e.n += v.samples; e.sum += v.errSum; e.max = Math.max(e.max, v.errMax); }
+  r.tele.forEach((t, i) => { const p = (gper[t.style] ??= { n: 0, g: 0 }); p.n++; p.g += r.gr.by[i]; }); });
+console.log('GRAPPLES/match', avg((r) => r.gr.n).toFixed(2), 'by id', JSON.stringify(gids), '| per style (per fighter-match)', Object.entries(gper).map(([k, p]) => `${k} ${(p.g / p.n).toFixed(2)}`).join(' '));
+console.log('GRAPPLE hand error (m) mean/max', Object.entries(gerr).map(([k, e]) => `${k} ${(e.sum / Math.max(1, e.n)).toFixed(3)}/${e.max.toFixed(2)}`).join(' | '));
 const out = opt('json', '');
 if (out) writeFileSync(out, JSON.stringify(rows));
 if (logs.length) console.log('LOGS', logs.slice(0, 6).join('\n'));
