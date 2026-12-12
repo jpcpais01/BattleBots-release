@@ -93,7 +93,7 @@ void main(){
   mv.xy += q;
   gl_Position = projectionMatrix * mv;
   float tile = aExtra.x;
-  vec2 cell = vec2(mod(tile, 4.0), floor(tile / 4.0));
+  vec2 cell = vec2(mod(tile, 4.0), 3.0 - floor(tile / 4.0)); // canvas rows run top-down, the texture is flipped
   vUv = (cell + position.xy + 0.5) * 0.25;
   float fadeIn = smoothstep(0.0, 0.05, k);
   float fadeOut = 1.0 - smoothstep(0.5, 1.0, k);
