@@ -21,7 +21,7 @@ import { DECAL, FloorDecals } from './decals';
  * velocity, drag, gravity, spin, size/colour over life), so the CPU only writes a record when a particle is born and
  * nothing is iterated per frame. One shared procedural atlas, premultiplied-alpha blending with an additive mix.
  */
-export const TILE = { glow: 0, dot: 1, smoke: 2, streak: 3, ring: 4, flare: 5, chip: 6, paper: 7, flame: 8, dust: 9, smoke2: 10, steam: 11, drop: 12, burst: 13 } as const;
+export const TILE = { glow: 0, dot: 1, smoke: 2, streak: 3, ring: 4, flare: 5, chip: 6, paper: 7, flame: 8, dust: 9, smoke2: 10, steam: 11, drop: 12, burst: 13, lick: 14, wisp: 15 } as const;
 type Tile = (typeof TILE)[keyof typeof TILE];
 
 const VERT = /* glsl */ `
@@ -37,11 +37,14 @@ attribute vec2 aExtra;  // tile, additive
 varying vec2 vUv;
 varying vec4 vCol;
 varying float vAdd;
+varying float vK;
+varying float vEr;
+varying vec2 vLoc;
 float hash(vec3 p){ return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
 void main(){
   float t = uTime - aLife.x;
   float k = t / aLife.y;
-  if (t < 0.0 || k >= 1.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vCol = vec4(0.0); vUv = vec2(0.0); vAdd = 0.0; return; }
+  if (t < 0.0 || k >= 1.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vCol = vec4(0.0); vUv = vec2(0.0); vAdd = 0.0; vK = 1.0; vEr = 0.0; vLoc = vec2(0.0); return; }
   float drag = max(aMisc.y, 0.0005);
   float f = (1.0 - exp(-drag * t)) / drag;
   vec3 p = aPos + aVel * f;
@@ -74,9 +77,16 @@ void main(){
       p.y = floorY + h;
     }
   }
-  if (p.y < floorY) p.y = floorY;
   float ease = 1.0 - (1.0 - k) * (1.0 - k);
   float size = mix(aLife.z, aLife.w, ease);
+  int tileI = int(aExtra.x + 0.5);
+  bool softTile = ((53004 >> tileI) & 1) == 1;   // smoke, flame, dust, steam, lick, wisp: noise-eroded sprites
+  bool stretchTile = ((3076 >> tileI) & 1) == 1;  // smoke A/B, steam
+  bool plumeTile = ((1028 >> tileI) & 1) == 1;    // smoke A/B: dark-cored plumes
+  // soft smoke: a big opaque billboard centred on the floor would be cut by it in a hard line, so lift smoke / dust / steam sprites by a third of
+  // their size (their faded rim then ends above the floor) and let them thin out over the last bit of the lift
+  if (addv < 0.5 && aMisc.w < 0.5 && bounceFlag < 0.5) p.y = max(p.y, floorY + min(size * 0.34, 0.26));
+  if (p.y < floorY) p.y = floorY;
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   vec2 q = position.xy;
   if (aMisc.w > 0.5) {
@@ -87,10 +97,19 @@ void main(){
     float len = size * aMisc.w * clamp(length(v) * 0.12, 0.35, 1.6);
     q = mat2(d.x, d.y, -d.y, d.x) * (q * vec2(len, size));
   } else {
-    float a = aMisc.z * t + hash(aPos + aVel) * 6.2831;
+    float h1 = hash(aPos + aVel);
+    float a = aMisc.z * t + h1 * 6.2831;
+    if (softTile) {
+      // soft sprites keep their baked light / flame tip roughly upright, are mirrored at random and grow taller (rising, stretching) as they age
+      a = aMisc.z * t * 0.5 + (h1 - 0.5) * 1.3;
+      q.x *= h1 > 0.5 ? -1.0 : 1.0;
+    }
     float c = cos(a), s = sin(a);
     q = mat2(c, s, -s, c) * q * size;
+    // plumes stretch with their rise speed on top of ageing (a fast jet draws out into a column, a lazy wisp stays a puff)
+    if (softTile) q.y *= 1.0 + (stretchTile ? 0.95 : 0.35) * k + (plumeTile ? clamp(vyNow * 0.2, 0.0, 0.5) : 0.0);
   }
+  float depth = -mv.z;
   mv.xy += q;
   gl_Position = projectionMatrix * mv;
   float tile = aExtra.x;
@@ -104,7 +123,15 @@ void main(){
   vCol = mix(aCol0, aCol1, ck);
   if (hotStreak) vCol.rgb *= 0.72 + 0.56 * hash(vec3(aPos.x * 7.0, aVel.y, floor(t * 45.0)));
   vCol.a *= fadeIn * fadeOut;
+  // soft opaque sprites that come close to the lens or cover a big part of the screen dissolve instead of becoming a grey wall (also saves fill rate)
+  if (softTile && addv < 0.3) {
+    float frac = size * projectionMatrix[1][1] * 0.5 / max(depth, 0.05);
+    vCol.a *= (1.0 - smoothstep(0.26, 0.55, frac)) * smoothstep(0.35, 1.4, depth);
+  }
   vAdd = addv;
+  vK = k;
+  vEr = softTile ? (plumeTile ? 2.0 : 1.0) : 0.0;
+  vLoc = position.xy;
 }`;
 
 const FRAG = /* glsl */ `
@@ -112,12 +139,123 @@ uniform sampler2D uMap;
 varying vec2 vUv;
 varying vec4 vCol;
 varying float vAdd;
+varying float vK;
+varying float vEr;
+varying vec2 vLoc;
 void main(){
   vec4 tx = texture2D(uMap, vUv);
-  float a = tx.a * vCol.a;
+  float ta = tx.a;
+  // noise erosion: the sprite's own noise is eaten away as it ages, so smoke and fire dissolve in ragged tatters instead of fading as a ball
+  if (vEr > 1.5) ta = pow(ta, 0.6); // fill the baked interior holes: plumes are dense bodies, only the rim is ragged
+  if (vEr > 0.5) { float e = vK * 0.7; ta = smoothstep(e, e + (vEr > 1.5 ? 0.3 : 0.2), ta) * ta; }
+  float a = ta * vCol.a;
   if (a < 0.004) discard;
-  gl_FragColor = vec4(tx.rgb * vCol.rgb * a, a * (1.0 - vAdd));
+  vec3 c = tx.rgb * vCol.rgb;
+  // plumes: dense, dark core with a lighter, thinner rim (self-shadowed volume); the rim is also what erodes first
+  if (vEr > 1.5) {
+    float rr = length(vLoc) * 2.0;
+    c *= 1.0 - 0.5 * (1.0 - smoothstep(0.05, 0.8, rr)) * (1.0 - vK * 0.4);
+    a *= 0.55 + 0.45 * (1.0 - smoothstep(0.55, 1.0, rr));
+  }
+  // hue-preserving HDR cap: the brightest channel may not pass CAP, so hot cores stay coloured instead of blooming to white
+  float m = max(c.r, max(c.g, c.b));
+  c *= min(1.0, 1.75 / max(m, 1e-4));
+  gl_FragColor = vec4(c * a, a * (1.0 - vAdd));
 }`;
+
+
+// ---- procedural noise tiles ------------------------------------------------------------------------------------------------
+function ihash(x: number, y: number, sd: number): number {
+  let h = (x * 374761393 + y * 668265263 + sd * 1274126177) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+}
+function vnoise(x: number, y: number, sd: number): number {
+  const xi = Math.floor(x), yi = Math.floor(y);
+  const xf = x - xi, yf = y - yi;
+  const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+  const a = ihash(xi, yi, sd), b = ihash(xi + 1, yi, sd), c = ihash(xi, yi + 1, sd), d = ihash(xi + 1, yi + 1, sd);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+function fbm(x: number, y: number, sd: number, oct = 4): number {
+  let s = 0, a = 0.5, n = 0;
+  for (let i = 0; i < oct; i++) {
+    s += a * vnoise(x, y, sd + i * 17);
+    n += a;
+    x = x * 2.03 + 11.7;
+    y = y * 2.03 + 5.3;
+    a *= 0.5;
+  }
+  return s / n;
+}
+const sstep = (a: number, b: number, x: number): number => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+
+/**
+ * paint one atlas cell per pixel. `fn(u, v)` gets u,v in -1..1 (v up) and returns [brightness 0..1, alpha 0..1]; the brightness is baked
+ * self-shadowing, the particle colour tints it. Nothing may touch the cell edge.
+ */
+function paintCell(g: CanvasRenderingContext2D, S: number, ox: number, oy: number, fn: (u: number, v: number) => [number, number]): void {
+  const img = g.createImageData(S, S);
+  const d = img.data;
+  for (let py = 0; py < S; py++) {
+    for (let px = 0; px < S; px++) {
+      const u = ((px + 0.5) / S) * 2 - 1, v = 1 - ((py + 0.5) / S) * 2;
+      const edge = 1 - sstep(0.8, 0.99, Math.max(Math.abs(u), Math.abs(v)));
+      const [l, a] = fn(u, v);
+      const o = (py * S + px) * 4;
+      const al = Math.max(0, Math.min(1, a * edge));
+      const lv = Math.round(255 * Math.max(0, Math.min(1, l)));
+      d[o] = d[o + 1] = d[o + 2] = lv;
+      d[o + 3] = Math.round(al * 255);
+    }
+  }
+  g.putImageData(img, ox, oy);
+}
+
+/** a billowing puff with a ragged, domain-warped silhouette: feathery edge, interior holes and baked top-lit shading */
+function smokeFn(sd: number, ax: number, ay: number, fill: number, freq: number): (u: number, v: number) => [number, number] {
+  return (u, v) => {
+    const wx = fbm(u * 1.5 + sd, v * 1.5, sd, 3) - 0.5, wy = fbm(u * 1.5, v * 1.5 + sd * 2, sd + 5, 3) - 0.5;
+    const n = fbm(u * freq + wx * 1.6 + sd, v * freq + wy * 1.6, sd + 9, 5);
+    const r = Math.hypot(u * ax, v * ay) + (n - 0.5) * 0.55;
+    const body = 1 - sstep(0.12, 0.92, r);
+    const al = sstep(0.05, 0.75, body * (0.3 + fill * n));
+    const lit = sstep(0.28, 0.72, fbm(u * freq * 0.8 + 3.1, v * freq * 0.8 - sd, sd + 21, 3));
+    // deep creases between the billows (0.3) up to lit crowns (1.0), a little lighter toward the top
+    return [(0.3 + 0.7 * lit) * (0.8 + 0.2 * al) + 0.12 * v, Math.min(1, al * 1.25)];
+  };
+}
+/** a tongue along +x (root at the left, tip at the right) with a wavering centre line and eroded edge: flame / smoke streamer */
+function tongueFn(sd: number, rootW: number, hot: boolean): (u: number, v: number) => [number, number] {
+  return (u, v) => {
+    const k = (u + 0.92) / 1.84; // 0 root .. 1 tip
+    if (k < 0 || k > 1) return [0, 0];
+    const cl = (fbm(u * 1.8 + sd, sd, sd, 3) - 0.5) * 0.5 * k;
+    const w = rootW * Math.pow(Math.sin(Math.PI * Math.pow(k, 0.62)), 0.85) * (1 - 0.35 * k) + 0.02;
+    const n = fbm(u * 3.2 + sd, v * 3.2, sd + 3, 4);
+    const d = Math.abs(v - cl) / w + (n - 0.5) * 0.9;
+    const al = sstep(1.0, 0.25, d);
+    const core = hot ? 1 - sstep(0, 0.8, d) : 0.5 + 0.5 * n;
+    return [hot ? 0.38 + 0.62 * core * (1 - 0.35 * k) : (0.45 + 0.55 * core), Math.min(1, al * (hot ? 1.1 : 1.2))];
+  };
+}
+/** an upright teardrop flame with a licking, eroded edge and a bright core that sits low */
+function flameFn(sd: number): (u: number, v: number) => [number, number] {
+  return (u, v) => {
+    const k = (v + 0.85) / 1.75; // 0 base .. 1 tip
+    if (k < 0 || k > 1) return [0, 0];
+    const sway = (fbm(v * 2 + sd, sd, sd, 3) - 0.5) * 0.3 * k;
+    const w = 0.55 * Math.pow(Math.sin(Math.PI * Math.pow(k, 0.7)), 0.8) * (1 - 0.45 * k) + 0.03;
+    const n = fbm(u * 3 + sd, v * 3 - sd, sd + 4, 4);
+    const d = Math.abs(u - sway) / w + (n - 0.5) * 0.85;
+    const al = sstep(1.0, 0.3, d);
+    const core = (1 - sstep(0, 0.8, d)) * (1 - sstep(0.1, 0.9, k));
+    return [0.4 + 0.6 * core, Math.min(1, al * 1.15)];
+  };
+}
 
 let atlas: CanvasTexture | null = null;
 function buildAtlas(): CanvasTexture {
@@ -142,37 +280,18 @@ function buildAtlas(): CanvasTexture {
     g.fillStyle = gr;
     g.fillRect(x - S / 2, y - S / 2, S, S);
   };
-  /** multiply the cell with a radial mask so billows never touch the cell edge */
-  const vignette = (x: number, y: number, r0 = 0.3, r1 = 0.5): void => {
-    g.globalCompositeOperation = 'destination-in';
-    radial(x, y, S / 2, [[0, 'rgba(0,0,0,1)'], [r0 / 0.5, 'rgba(0,0,0,1)'], [r1 / 0.5, 'rgba(0,0,0,0)'], [1, 'rgba(0,0,0,0)']]);
-    g.globalCompositeOperation = 'source-over';
-  };
-  /** billowy smoke: lots of overlapping soft discs, denser in the core, with a few dark creases */
-  const billow = (x: number, y: number, count: number, spread: number, rmin: number, rmax: number, a: number): void => {
-    for (let i = 0; i < count; i++) {
-      const an = rnd() * 6.283;
-      const d = Math.sqrt(rnd()) * S * spread;
-      const rr = S * (rmin + rnd() * (rmax - rmin));
-      radial(x + Math.cos(an) * d, y + Math.sin(an) * d, rr, [[0, `rgba(255,255,255,${a})`], [0.55, `rgba(255,255,255,${a * 0.55})`], [1, 'rgba(255,255,255,0)']]);
-    }
-    // darker folds: erase a few thin arcs so the puff reads as a volume and not a blob
-    g.globalCompositeOperation = 'destination-out';
-    for (let i = 0; i < 5; i++) {
-      const an = rnd() * 6.283;
-      const d = rnd() * S * spread * 0.8;
-      radial(x + Math.cos(an) * d, y + Math.sin(an) * d, S * (0.05 + rnd() * 0.07), [[0, 'rgba(0,0,0,0.28)'], [1, 'rgba(0,0,0,0)']]);
-    }
-    g.globalCompositeOperation = 'source-over';
-  };
   // glow
   cell(0, (x, y) => radial(x, y, S / 2, [[0, 'rgba(255,255,255,1)'], [0.2, 'rgba(255,255,255,0.78)'], [0.5, 'rgba(255,255,255,0.22)'], [0.8, 'rgba(255,255,255,0.04)'], [1, 'rgba(255,255,255,0)']]));
   // dot
   cell(1, (x, y) => radial(x, y, S / 2, [[0, 'rgba(255,255,255,1)'], [0.55, 'rgba(255,255,255,0.97)'], [0.85, 'rgba(255,255,255,0.3)'], [1, 'rgba(255,255,255,0)']]));
   // smoke puff A and B (different shapes so a plume does not repeat), steam wisp
-  cell(2, (x, y) => { billow(x, y, 34, 0.2, 0.1, 0.2, 0.2); vignette(x, y, 0.3, 0.5); });
-  cell(10, (x, y) => { billow(x, y, 26, 0.26, 0.08, 0.17, 0.22); vignette(x, y, 0.28, 0.5); });
-  cell(11, (x, y) => { billow(x, y, 40, 0.24, 0.05, 0.12, 0.13); vignette(x, y, 0.22, 0.5); });
+  paintCell(g, S, 2 * S, 0, smokeFn(2.1, 1.0, 1.05, 1.35, 2.6));
+  paintCell(g, S, 2 * S, 2 * S, smokeFn(7.7, 0.95, 1.0, 1.3, 3.0));
+  paintCell(g, S, 3 * S, 2 * S, smokeFn(4.4, 0.8, 1.0, 1.05, 3.6));
+  paintCell(g, S, 0 * S, 2 * S, flameFn(3.3));
+  paintCell(g, S, 1 * S, 2 * S, smokeFn(9.2, 1.15, 1.5, 1.1, 3.0));
+  paintCell(g, S, 2 * S, 3 * S, tongueFn(5.1, 0.34, true));
+  paintCell(g, S, 3 * S, 3 * S, tongueFn(8.8, 0.46, false));
   // streak (long axis = x): hot white head at the front, thin tail fading to nothing
   cell(3, (x, y) => {
     const gr = g.createLinearGradient(x - S / 2, y, x + S / 2, y);
@@ -248,18 +367,8 @@ function buildAtlas(): CanvasTexture {
     g.fillStyle = 'rgba(255,255,255,1)';
     g.fillRect(x - S * 0.4, y - S * 0.18, S * 0.8, S * 0.36);
   });
-  // flame: a billowing blob with a bright core and a licking edge
-  cell(8, (x, y) => {
-    for (let i = 0; i < 9; i++) {
-      const an = rnd() * 6.283;
-      const d = rnd() * S * 0.14;
-      radial(x + Math.cos(an) * d, y + Math.sin(an) * d - S * 0.03, S * (0.22 + rnd() * 0.12), [[0, 'rgba(255,255,255,0.5)'], [0.5, 'rgba(255,255,255,0.28)'], [1, 'rgba(255,255,255,0)']]);
-    }
-    radial(x, y, S * 0.2, [[0, 'rgba(255,255,255,0.9)'], [1, 'rgba(255,255,255,0)']]);
-    vignette(x, y, 0.26, 0.5);
-  });
   // dust
-  cell(9, (x, y) => { billow(x, y, 22, 0.22, 0.12, 0.22, 0.1); vignette(x, y, 0.28, 0.5); });
+
   // teardrop (fat head toward +x so it follows the velocity)
   cell(12, (x, y) => {
     g.fillStyle = 'rgba(255,255,255,1)';
@@ -491,6 +600,12 @@ export class Particles {
     this.decals.addDirected(DECAL.scorch, x, z, size, this.clock + delay, 12, heading, r, g, b);
   }
 
+  /** a web of fissures with a dark crater (the quake stomp): the cracks glow `r,g,b` for a moment and stay as scars for `life` s */
+  crack(x: number, z: number, radius: number, life = 9, r = 2.2, g = 0.8, b = 0.25): void {
+    if (x * x + z * z > 5.6 * 5.6) return;
+    this.decals.add(DECAL.crack, x, z, radius, this.clock, life, r, g, b, 1);
+  }
+
   /** the floor lights up under a flash for an instant */
   floorLight(x: number, z: number, radius: number, strength: number, r: number, g: number, b: number, life = 0.22): void {
     if (x * x + z * z > 5.2 * 5.2) return;
@@ -502,7 +617,7 @@ export class Particles {
     n = Math.max(1, Math.round(n * this.kd));
     const cold = b > r;
     // white-hot at birth, the base colour as it cools, then a dim ember red (or a faint blue for arcs)
-    const hr = r * 0.5 + 1.7, hg = g * 0.6 + 1.4, hb = b * 0.7 + 1.1;
+    const hr = cold ? r * 0.5 + 0.55 : r * 0.5 + 1.2, hg = cold ? g * 0.5 + 0.8 : g * 0.5 + 0.8, hb = cold ? b * 0.7 + 0.5 : b * 0.5 + 0.35;
     const cr = cold ? r * 0.35 : r * 0.62, cg = cold ? g * 0.5 : g * 0.17, cb = cold ? b * 0.75 : b * 0.05;
     let scuffs = 0;
     for (let i = 0; i < n; i++) {
@@ -513,7 +628,7 @@ export class Particles {
       const q = this.rnd();
       if (q < 0.2) {
         // ember: slower, fatter, glows orange then red, bounces and lingers
-        this.emit(x, y, z, vx * 0.5, vy * 0.6 + 0.6, vz * 0.5, this.rr(0.9, 1.7), 0.055, 0.02, hr * 0.8, hg * 0.55, hb * 0.3, 1, cr * 0.6, cg * 0.5, 0, 0.85, 7.5, 0.8, 0, 0, TILE.dot, 1, 1);
+        this.emit(x, y, z, vx * 0.5, vy * 0.6 + 0.6, vz * 0.5, this.rr(0.9, 1.7), 0.11, 0.04, hr * 0.8, hg * 0.55, hb * 0.3, 1, cr * 0.6, cg * 0.5, 0, 0.85, 7.5, 0.8, 0, 2.0, TILE.streak, 1, 1);
       } else if (q < 0.45) {
         // hero spark: faster, longer, thinner, brief
         this.emit(x, y, z, vx * 1.25, vy * 1.2, vz * 1.25, this.rr(0.28, 0.55), 0.12, 0.03, hr, hg, hb, 1, cr, cg, cb, 0.9, 9.8, 0.7, 0, 5.2, TILE.streak, 1, 1);
@@ -538,7 +653,7 @@ export class Particles {
       this.emit(
         x + this.rr(-0.02, 0.02), y, z + this.rr(-0.02, 0.02),
         dx * sp + this.rr(-0.25, 0.25), dy * sp + this.rr(0.1, 0.5), dz * sp + this.rr(-0.25, 0.25),
-        this.rr(0.6, 1.1), size * 0.3, size * 2.1, 0.92, 0.94, 1.0, 0.55, 0.6, 0.63, 0.68, 0,
+        this.rr(0.6, 1.1), size * 0.3, size * 1.8, 0.95, 0.94, 0.93, 0.6, 0.7, 0.7, 0.72, 0,
         -0.45, 1.6, this.rr(-1.2, 1.2), 0, TILE.steam, 0,
       );
     }
@@ -583,7 +698,7 @@ export class Particles {
    */
   impactFlash(x: number, y: number, z: number, size: number, r = 1.5, g = 1.2, b = 0.8): void {
     // white-hot core (very short)
-    this.emit(x, y, z, 0, 0, 0, 0.085, size * 0.5, size * 0.95, r * 0.5 + 1.8, g * 0.5 + 1.8, b * 0.5 + 1.7, 1, r, g * 0.8, b * 0.5, 0, 0, 0, 0, 0, TILE.flare, 1);
+    this.emit(x, y, z, 0, 0, 0, 0.085, size * 0.5, size * 0.95, r * 0.7 + 0.55, g * 0.7 + 0.5, b * 0.7 + 0.4, 0.95, r, g * 0.8, b * 0.5, 0, 0, 0, 0, 0, TILE.flare, 1);
     // starburst rays, tinted
     this.emit(x, y, z, 0, 0, 0, 0.14, size * 0.9, size * 1.9, r * 1.1, g * 0.95, b * 0.7, 0.95, r * 0.5, g * 0.35, b * 0.2, 0, 0, 0, this.rr(-0.6, 0.6), 0, TILE.burst, 1);
     // crisp shock ring
@@ -602,15 +717,21 @@ export class Particles {
     this.floorLight(x, z, size * 2.4, Math.max(0.12, 0.62 - y * 0.2) * Math.min(1.3, size), r * 0.8 + 0.3, g * 0.6 + 0.2, b * 0.4 + 0.1);
   }
 
+  /**
+   * smoke plumes: a few big, long-lived, dark-cored sprites (the shader erodes their rim, stretches them with their rise and fades the ones
+   * that crowd the lens) instead of many small puffs; `n` is the old puff count, about half as many plumes are born
+   */
   smoke(x: number, y: number, z: number, n: number, size = 0.35, life = 1.2, rise = 0.9, dark = 0.18, vx = 0, vz = 0): void {
-    n = Math.max(1, Math.round(n * (this.kd < 0.7 ? 0.7 : 1)));
-    for (let i = 0; i < n; i++) {
-      // freshly vented smoke is still hot: a warm tint that fades to the soot grey as it rises
+    const m = n * 0.4 * (this.kd < 0.7 ? 0.8 : 1);
+    const cnt = Math.floor(m) + (this.rnd() < m - Math.floor(m) ? 1 : 0);
+    for (let i = 0; i < cnt; i++) {
+      // freshly vented smoke is a touch warm and charcoal; it cools to soot grey while it climbs and thins out
+      const b = dark * this.rr(0.5, 0.7) + 0.02;
       this.emit(
         x + this.rr(-0.08, 0.08), y, z + this.rr(-0.08, 0.08),
-        vx + this.rr(-0.25, 0.25), rise * this.rr(0.6, 1.2), vz + this.rr(-0.25, 0.25),
-        life * this.rr(0.7, 1.2), size * 0.5, size * 2.2, dark + 0.1, dark + 0.04, dark * 1.1, 0.75, dark * 0.62, dark * 0.62, dark * 0.68, 0,
-        -0.3, 1.1, this.rr(-0.8, 0.8), 0, this.rnd() < 0.5 ? TILE.smoke : TILE.smoke2, 0,
+        vx + this.rr(-0.18, 0.18), rise * this.rr(0.65, 1.2), vz + this.rr(-0.18, 0.18),
+        life * this.rr(1.25, 1.9), size * 0.9, size * 3.2, b * 1.18, b * 1.0, b * 0.88, 0.82, b * 0.6, b * 0.58, b * 0.56, 0.5,
+        -0.7, 0.9, this.rr(-0.6, 0.6), 0, this.rnd() < 0.5 ? TILE.smoke : TILE.smoke2, 0,
       );
     }
   }
@@ -659,10 +780,11 @@ export class Particles {
       const s = this.rr(1.2, 4.6) * scale;
       this.emit(x, y, z, Math.cos(a) * s * (1 - e * 0.3), e * s * 0.9 + 1.2, Math.sin(a) * s * (1 - e * 0.3), this.rr(0.5, 1.1), 0.8 * scale, 1.9 * scale, 2.6, 1.5, 0.5, 0.95, 0.6, 0.12, 0.04, 0, -0.5, 2.4, this.rr(-2, 2), 0, TILE.flame, 1);
     }
-    for (let i = 0, nn = Math.round(14 * kd); i < nn; i++) {
+    // smoke kept light (about 40% fewer, thinner, shorter-lived puffs) so the wreck and the winner read through the blast after ~0.3 s
+    for (let i = 0, nn = Math.round(8 * kd); i < nn; i++) {
       const a = this.rr(0, 6.283);
       const s = this.rr(0.6, 2.4) * scale;
-      this.emit(x, y, z, Math.cos(a) * s, this.rr(0.6, 2.6) * scale, Math.sin(a) * s, this.rr(1.3, 2.4), 0.6 * scale, 2.3 * scale, 0.2, 0.15, 0.12, 0.8, 0.1, 0.1, 0.1, 0, -0.9, 1.4, this.rr(-0.8, 0.8), 0, this.rnd() < 0.5 ? TILE.smoke : TILE.smoke2, 0);
+      this.emit(x, y, z, Math.cos(a) * s, this.rr(0.6, 2.6) * scale, Math.sin(a) * s, this.rr(0.6, 1.1), 0.6 * scale, 1.9 * scale, 0.2, 0.15, 0.12, 0.45, 0.1, 0.1, 0.1, 0, -0.9, 1.4, this.rr(-0.8, 0.8), 0, this.rnd() < 0.5 ? TILE.smoke : TILE.smoke2, 0);
     }
     this.sparks(x, y, z, 0, 0.5, 0, 36, 7 * scale, 1.9, 1.0, 0.4);
     this.chips(x, y, z, 14, 5.5 * scale);
@@ -704,7 +826,7 @@ export class Particles {
         const vx = (sx / L) * 0.03, vy = (sy / L) * 0.03, vz = (sz / L) * 0.03;
         const life = this.rr(0.06, 0.11);
         this.emit(mx, my, mz, vx, vy, vz, life, w * 1.6, w * 1.3, r, g, b, 0.8, r * 0.5, g * 0.5, b * 0.6, 0, 0, 2, 0, (L * 1.25) / (w * 1.6 * 0.35), TILE.streak, 1);
-        this.emit(mx, my, mz, vx, vy, vz, life, w * 0.7, w * 0.5, 2.6, 2.6, 2.8, 1, 1.2, 1.4, 2.0, 0, 0, 2, 0, (L * 1.2) / (w * 0.7 * 0.35), TILE.streak, 1);
+        this.emit(mx, my, mz, vx, vy, vz, life, w * 0.7, w * 0.5, 1.5, 1.0, 2.4, 1, 0.8, 0.7, 1.8, 0, 0, 2, 0, (L * 1.2) / (w * 0.7 * 0.35), TILE.streak, 1);
       }
       px = x; py = y; pz = z;
     }
@@ -728,6 +850,25 @@ export class Particles {
         x + Math.cos(a) * rr, y, z + Math.sin(a) * rr, this.rr(-1, 1) * speed * 0.3, this.rr(-0.5, 1) * speed, this.rr(-1, 1) * speed * 0.3,
         this.rr(2.2, 4.2), 0.11, 0.1, c[0], c[1], c[2], 1, c[0], c[1], c[2], 1, 2.4, 1.9, this.rr(-9, 9), 0, TILE.paper, 0,
       );
+    }
+  }
+
+  /**
+   * victory pyro (not wired to a caller yet, call it from the KO/victory moment): two confetti cannons that pop up and fan out, a sparkler fountain and
+   * a few star bursts. `scale` 1 = full; the cost is about 90 particles.
+   */
+  victoryBurst(x: number, z: number, scale = 1): void {
+    const k = Math.max(0.4, scale) * (this.kd < 0.7 ? 0.6 : 1);
+    for (let s = -1; s <= 1; s += 2) {
+      const cx = x + s * 1.6;
+      this.confetti(cx, 0.3, z, Math.round(22 * k), 0.15, 7.5);
+      this.emit(cx, 0.3, z, 0, 0, 0, 0.18, 0.4, 1.3, 2.6, 2.0, 1.0, 0.9, 1.2, 0.7, 0.3, 0, 0, 0, 0, 0, TILE.flare, 1);
+      for (let i = 0, n = Math.round(14 * k); i < n; i++) {
+        this.emit(cx, 0.3, z, this.rr(-0.8, 0.8), this.rr(4, 8), this.rr(-0.8, 0.8), this.rr(0.6, 1.2), 0.1, 0.03, 2.8, 2.2, 1.2, 1, 1.4, 0.5, 0.1, 0.8, 9.8, 0.5, 0, 3.6, TILE.streak, 1, 1);
+      }
+    }
+    for (let i = 0, n = Math.round(3 * k); i < n; i++) {
+      this.emit(x + this.rr(-1.2, 1.2), 3.2 + this.rr(0, 1), z + this.rr(-0.8, 0.8), 0, 0, 0, 0.5, 0.4, 2.0, this.rr(1, 2.6), this.rr(0.8, 2), this.rr(0.4, 2.4), 0.9, 0.3, 0.2, 0.2, 0, 0, 0, this.rr(-1, 1), 0, TILE.burst, 1);
     }
   }
 

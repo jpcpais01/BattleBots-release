@@ -30,6 +30,7 @@ import type { GradeConfig } from '../../render/post';
 import type { GameScene, SceneContext } from '../types';
 import { createCrowd, type Crowd, type CrowdCue } from './crowd';
 import { createMotes, type Motes } from './motes';
+import { createSandDrifts, type Drifts } from './drifts';
 import { createHaze, type Haze } from './haze';
 import { buildFloorTextures, type FloorTextures } from './floorTex';
 import { MatchCard, buildScreenAtlas2, buildSponsorStrip, type ScreenInfo } from './signage';
@@ -44,8 +45,10 @@ import {
   type ArenaUniforms,
 } from './shaders';
 import { ARENA, buildArenaGeometry, C8, T8 } from './structure';
+import { buildThemeProps, type ThemeProps } from './props';
+import { buildWallCard } from './wallcard';
 import { createRingMaterial, type RingMaterial } from './ringMaterial';
-import { arenaLivery, themeFor, type ArenaTheme } from './themes';
+import { arenaLivery, themeFor, washOf, type ArenaTheme } from './themes';
 
 export { THEMES, THEME_IDS } from './themes';
 
@@ -125,7 +128,10 @@ export class ArenaScene implements GameScene {
   private ray = new Raycaster();
   private crowd: Crowd;
   private motes: Motes | null = null;
+  private drifts: Drifts | null = null;
   private haze: Haze | null = null;
+  private props: ThemeProps | null = null;
+  private wallCard: { mesh: Mesh; dispose(): void } | null = null;
   private contact = new ContactShadows();
   private _cp = new Vector3();
   private geos: BufferGeometry[] = [];
@@ -137,7 +143,10 @@ export class ArenaScene implements GameScene {
     const { quality, opts } = ctx;
     this.theme = themeFor(opts.theme);
     const theme = this.theme;
-    this.grade = theme.grade;
+    // the low tier has a smaller PMREM, no haze / motes, fewer bloom mips and torso-only shadows, so it reads darker than high at equal values:
+    // a lifted grade (exposure + shadow lift) brings its overall exposure back up for free (same post pass, only uniform values change)
+    const low = quality.tier === 'low';
+    this.grade = low ? { ...theme.grade, exposure: theme.grade.exposure * 1.06, lift: theme.grade.lift + 0.12 } : theme.grade;
     const tex = quality.texSize;
     const aniso = Math.min(8, ctx.gl.renderer.capabilities.getMaxAnisotropy());
 
@@ -146,17 +155,17 @@ export class ArenaScene implements GameScene {
     this.envTex = buildEnvironment(ctx.gl.renderer, arenaEnvConfig(softRim(theme.rimA), softRim(theme.rimB)), quality.envSize);
     this.scene.environment = this.envTex;
     // bots get the full environment (clean reflections of the overhead rig); the venue architecture only a trace of it (set below)
-    this.scene.environmentIntensity = 0.75;
+    this.scene.environmentIntensity = low ? 0.9 : theme.id === 'neon' || theme.id === 'canal' ? 0.95 : 0.75;
     // the TV key rig: one hard shadow-casting spot over the ring + two coloured rim spots behind the fighters.
     // The cones are fit to the ring and die out (distance + penumbra) before the stands: the venue stays dark.
     const centre = new Vector3(0, 0.5, 0);
-    this.keyLight = createKeySpot(quality, theme.key, KEY_CD * theme.keyIntensity, new Vector3(-1.6, 11.6, 4.2), centre, 0.5, 0.62);
+    this.keyLight = createKeySpot(quality, theme.key, KEY_CD * theme.keyIntensity * (low ? 1.1 : 1), new Vector3(-1.6, 11.6, 4.2), centre, 0.5, 0.62);
     this.scene.add(this.keyLight, this.keyLight.target);
     this.scene.add(
       createRimSpot(softRim(theme.rimA), RIM_CD, new Vector3(6.0, 6.4, -6.0), new Vector3(-0.5, 1.3, 0.5), 0.36, 13),
       createRimSpot(softRim(theme.rimB), RIM_CD * 0.8, new Vector3(-6.4, 5.6, -4.6), new Vector3(0.5, 1.3, 0.3), 0.34, 13),
     );
-    setBotRim(theme.led, 0.3);
+    setBotRim(washOf(theme), 0.3);
 
     // ---- architecture --------------------------------------------------------------------------
     const geo = buildArenaGeometry(theme);
@@ -201,7 +210,7 @@ export class ArenaScene implements GameScene {
     });
     floorMat.onBeforeCompile = (sh) => {
       sh.uniforms.uTime = this.uniforms.uTime;
-      sh.uniforms.uRA = new Uniform(new Color(theme.led));
+      sh.uniforms.uRA = new Uniform(new Color(washOf(theme)));
       sh.uniforms.uRB = new Uniform(new Color(theme.led2));
       sh.uniforms.uRWall = new Uniform(new Color(theme.wall));
       sh.uniforms.uRScr = new Uniform(new Color(theme.screenB));
@@ -239,6 +248,7 @@ export class ArenaScene implements GameScene {
       this.scene.add(this.haze.mesh);
     }
     const poolMat = createPoolMaterial(theme, this.uniforms);
+    geo.pools.setDrawRange(0, geo.poolIndexCount(beamsN));
     const pools = new Mesh(geo.pools, poolMat);
     pools.frustumCulled = false;
     pools.renderOrder = 4;
@@ -262,16 +272,28 @@ export class ArenaScene implements GameScene {
     barrier.renderOrder = 6;
     this.scene.add(barrier);
     this.mats.push(screenMat, coneMat, poolMat, bdMat, ribbonMat, barrierMat);
+    // Sandstorm: sand drifted against the apron and barrier (one merged mesh, kept on every tier)
+    if (theme.id === 'sandstorm') {
+      this.drifts = createSandDrifts(theme, this.uniforms);
+      this.scene.add(this.drifts.mesh);
+    }
+
+    // ---- theme set dressing: back-wall backdrop card + ceiling / stands props (<= 4 extra draw calls) ----------------------------------
+    this.wallCard = buildWallCard(theme, this.uniforms);
+    this.scene.add(this.wallCard.mesh);
+    this.props = buildThemeProps(theme, quality.tier === 'low');
+    for (const o of this.props.objects) this.scene.add(o);
 
     // ---- crowd ---------------------------------------------------------------------------------
-    const nearBudget = quality.tier === 'high' ? 200 : quality.tier === 'med' ? 150 : 100;
+    const nearBudget = quality.tier === 'high' ? 175 : quality.tier === 'med' ? 130 : 86;
     this.crowd = createCrowd(theme, this.uniforms, geo.tiers, quality.crowd, nearBudget);
     for (const m of this.crowd.meshes) this.scene.add(m);
 
     // dust drifting through the key light (a lot of the 'expensive' look of a TV arena for one draw call)
-    const moteN = quality.tier === 'high' ? 520 : quality.tier === 'med' ? 300 : 0;
+    const sandy = theme.id === 'sandstorm';
+    const moteN = quality.tier === 'high' ? (sandy ? 760 : 520) : quality.tier === 'med' ? (sandy ? 440 : 300) : 0;
     if (moteN > 0) {
-      this.motes = createMotes(this.uniforms, moteN, this.keyLight.position, this.keyLight.target.position, 0.5);
+      this.motes = createMotes(this.uniforms, moteN, this.keyLight.position, this.keyLight.target.position, 0.5, sandy);
       this.scene.add(this.motes.points);
     }
     this.scene.add(this.contact.mesh);
@@ -486,7 +508,10 @@ export class ArenaScene implements GameScene {
     this.ringMat.dispose();
     this.crowd.dispose();
     this.motes?.dispose();
+    this.drifts?.dispose();
     this.haze?.dispose();
+    this.props?.dispose();
+    this.wallCard?.dispose();
     this.contact.dispose();
     this.floorTex.dispose();
     this.atlas.dispose();

@@ -175,11 +175,17 @@ float bbVN( vec2 p ) {
 }
 
 // dominant-axis box mapping; returns uv, selects plane by object-space normal
+// The projection onto the dominant axis plane compresses distances along the face's tilt direction by the dominant normal
+// component, which smeared the texture on raked / tilted plates; stretching the coordinate back by 1/c along the tilt
+// direction restores a uniform texel density on any flat face (and stays continuous on curved ones).
 vec2 bbBoxUV( vec3 p, vec3 n ) {
   vec3 a = abs( n );
-  if ( a.y >= a.x && a.y >= a.z ) return p.xz;
-  if ( a.x >= a.z ) return p.zy;
-  return p.xy;
+  vec2 uv; vec2 g; float c;
+  if ( a.y >= a.x && a.y >= a.z ) { uv = p.xz; g = n.xz; c = a.y; }
+  else if ( a.x >= a.z ) { uv = p.zy; g = n.zy; c = a.x; }
+  else { uv = p.xy; g = n.xy; c = a.z; }
+  vec2 gh = g / max( length( g ), 1e-4 );
+  return uv + gh * ( dot( uv, gh ) * ( 1.0 / max( c, 0.58 ) - 1.0 ) );
 }
 
 vec3 bbBump( vec3 vp, vec3 n, float h, float k ) {
@@ -204,6 +210,12 @@ vec3 bbP = vA.xyz;
 vec3 bbN = normalize( vB.xyz );
 vec2 bbUV = bbBoxUV( bbP + uSeed, bbN ) * uLiv.z;
 vec4 d1 = texture2D( uDetail, bbUV * 1.15 );
+// texel footprint: high-frequency damage terms (bump, bare-steel glints, flakes) fade out as detail drops below a pixel
+vec2 bbFw = fwidth( bbUV );
+float bbAA = 1.0 - smoothstep( 0.0026, 0.012, max( bbFw.x, bbFw.y ) );
+// finer cut-off for the hashed / stepped micro-detail (breach PCB traces, nodes, wires, arcs, flakes; 22-190 cells per UV unit):
+// gone once a cell is only a few pixels wide, so minified damaged bots never shimmer into pink/black speckle
+float bbAAT = 1.0 - smoothstep( 0.0011, 0.0045, max( bbFw.x, bbFw.y ) );
 #ifdef BOT_LITE
 vec4 d1b = d1.brga;
 vec4 e1 = d1.agbr;
@@ -258,20 +270,14 @@ if ( bbI <= 1 ) {
   }
 }
 
-// ---- colour blocking: a share of the paint panels wear the secondary / block colour (matte, with a thin dark panel line), so
-// big armour areas are never one flat tone
+// ---- colour blocking: a share of the paint PANELS (the same cells the seams outline, via the per-panel tone) wear the block colour,
+// so the second tone follows panel edges instead of random cells. Satin finish, slightly darker than the base paint.
 float blockM = 0.0;
 if ( bbI == 0 && bbVar < 0.5 && uBlk.w > 0.001 ) {
-  vec2 bq = bbBoxUV( bbP, bbN ) * 4.6 + uSeed.xy * 1.7;
-  vec2 bcell = floor( bq );
-  float bh = bbHash( bcell.x * 13.1 + bcell.y * 57.7 + floor( abs( bbN.x ) * 2.0 + abs( bbN.y ) * 4.0 ) * 31.0 + uSeed.z * 9.0 );
-  blockM = step( bh, uBlk.w );
-  vec2 bf = abs( fract( bq ) - 0.5 );
-  float bline = smoothstep( 0.465, 0.495, max( bf.x, bf.y ) );
-  base = mix( base, uBlk.rgb * ( 0.9 + 0.2 * d1.a ), blockM );
-  myRough = mix( myRough, min( 0.7, myRough + 0.18 ), blockM );
-  myMetal = mix( myMetal, myMetal * 0.6, blockM );
-  base *= 1.0 - 0.45 * bline * blockM;
+  blockM = step( 0.68 - 0.36 * uBlk.w, d1.a + 0.04 * ( bbHash( floor( uSeed.z * 7.0 ) ) - 0.5 ) ) * ( 1.0 - 0.7 * smoothstep( 0.35, 0.8, d1.b ) );
+  base = mix( base, uBlk.rgb * ( 0.92 + 0.16 * d1.r ), blockM );
+  myRough = mix( myRough, min( 0.7, myRough + 0.16 ), blockM );
+  myMetal = mix( myMetal, myMetal * 0.7, blockM );
 }
 
 // ---- other ids
@@ -302,16 +308,29 @@ if ( bbI == 2 ) {
   float fl = mix( 1.0, step( 0.3, bbHash( floor( uTime * 14.0 ) + uSeed.y * 37.0 + floor( bbP.y * 3.0 ) ) ) * 0.9 + 0.1, dmgFlick );
   float dead = smoothstep( 0.82, 1.0, uDamage ) * 0.75;
   myEmissive = ec * uLiv.y * pulse * fl * ( 1.0 - dead );
+  if ( bbVar > 0.5 ) {
+    // secondary glow (coils / strips): keep it saturated - normalise to the hue, push the dominant channel apart from the others
+    // and cap the peak so the core does not clip to white-mint under tone mapping / bloom
+    float ecM = max( max( ec.r, ec.g ), ec.b );
+    vec3 ecH = pow( ec / max( ecM, 1e-3 ), vec3( 1.75 ) );
+    myEmissive = ecH * min( uLiv.y * 0.4, 0.8 ) * pulse * fl * ( 1.0 - dead );
+    // variant 2: limb coils burn at half strength so the shoulder towers / chest reactor stay the focal glow
+    if ( bbVar > 1.5 ) myEmissive *= 0.5;
+  }
   base = ec * 0.12;
   myRough = 0.35;
   myMetal = 0.0;
 } else if ( bbI == 5 ) {
   base = uPalC[ 5 ];
   if ( bbVar > 0.5 && bbVar < 1.5 ) {
-    // energy cell: glowing translucent look
-    float bands = 0.5 + 0.5 * sin( bbP.y * 38.0 - uTime * 3.2 + uSeed.z * 6.0 );
-    float core = 0.55 + 0.45 * bands;
-    myEmissive = mix( uPalC[ 6 ], uPalC[ 4 ], bands ) * uLiv.y * 0.55 * core;
+    // energy cell: single-hue plasma (the emissive colour only): banded density, a brighter turbulent core and thin hot filaments
+    vec2 pq = vec2( bbP.x * 9.0 + bbP.z * 7.0, bbP.y * 14.0 - uTime * 1.6 ) + uSeed.xz * 5.0;
+    float turb = bbVN( pq ) * 0.6 + bbVN( pq * 2.1 + 3.0 ) * 0.4;
+    float bands = 0.5 + 0.5 * sin( bbP.y * 30.0 - uTime * 2.6 + turb * 3.0 + uSeed.z * 6.0 );
+    float plasma = clamp( 0.25 + 0.55 * bands + 0.45 * turb, 0.0, 1.0 );
+    float fil = ( 1.0 - smoothstep( 0.0, 0.1, abs( turb - 0.5 ) - 0.012 ) ) * 0.5;
+    vec3 cellC = uPalC[ 4 ];
+    myEmissive = cellC * uLiv.y * 0.42 * ( 0.35 + 0.85 * plasma ) + mix( cellC, vec3( 1.0 ), 0.55 ) * uLiv.y * 0.3 * fil;
     myRough = 0.12;
     base *= 0.5;
   }
@@ -355,25 +374,35 @@ if ( uHitCount > 0.5 ) {
 float spread = smoothstep( 0.55, 1.0, uDamage );
 float locW = clamp( loc + spread * 0.55, 0.0, 1.0 );
 
+// livery reference for the retention floor at the end of the damage stage (a wrecked bot must still read as its maker's colour)
+vec3 paintRef = base;
 // ---- wear: edge chipping + scratches reveal bare metal
 // visual damage rises fast at first (a bot at 40% already looks beaten up) and saturates toward 100%
 float dv = pow( clamp( uDamage, 0.0, 1.0 ), 0.62 );
-float chip = smoothstep( 0.58 - 0.26 * dv, 1.05 - 0.2 * dv, edgePos * ( 0.5 + 1.1 * grainV ) + ( d1.g - 0.35 ) * 0.14 );
-float scrM = smoothstep( 0.5 - 0.12 * dv, 0.88 - 0.1 * dv, d1.g ) * ( 0.1 + dv * 0.9 ) * mix( 0.25, 1.0, locW );
-float wearMask = clamp( chip * mix( 0.45, 1.0, locW ) + scrM * 0.8, 0.0, 1.0 ) * clamp( wearAmt + dv * 0.5 * locW, 0.0, 1.0 );
+float edgeW = edgePos * ( 0.55 + 0.9 * grainV ) + ( d1.g - 0.35 ) * 0.1;
+float chip = smoothstep( 0.62 - 0.2 * dv, 1.05 - 0.15 * dv, edgeW );
+// scratches: few, thin, mostly on the worst-hit areas
+float scrM = smoothstep( 0.76 - 0.06 * dv, 0.95, d1.g ) * ( 0.1 + dv * 0.5 ) * mix( 0.15, 1.0, locW );
+float wearMask = clamp( chip * mix( 0.4, 1.0, locW ) + scrM * 0.55, 0.0, 1.0 ) * clamp( wearAmt + dv * 0.45 * locW, 0.0, 1.0 );
 if ( bbI <= 3 ) {
-  base = mix( base, uPalC[ 2 ] * 0.7, wearMask );
-  myMetal = mix( myMetal, 1.0, wearMask );
-  myRough = mix( myRough, 0.34 + grainV * 0.16, wearMask );
+  // chipped paint shows dull dark primer; bare steel only right on the edges and in scratch cores (dim, rough enough not to glitter)
+  float steelM = smoothstep( 0.62, 1.0, wearMask ) * clamp( edgePos * 1.8 + scrM * 1.4, 0.0, 1.0 );
+  vec3 under = mix( vec3( 0.12, 0.105, 0.095 ) * ( 0.7 + 0.6 * grainV ), uPalC[ 2 ] * 0.5, steelM );
+  base = mix( base, under, wearMask );
+  myMetal = mix( myMetal, mix( 0.2, 0.6, steelM ), wearMask );
+  myRough = mix( myRough, mix( 0.82, mix( 0.74, 0.6 + grainV * 0.12, bbAA ), steelM ), wearMask );
 }
 // thin bright paint edge: a catch-light line on every bevel
-base *= 1.0 + 0.3 * edgePos * isPaint;
+// distance-stable: driven by the baked edge attribute (not texture detail), so it survives at broadcast range
+float edgeK = smoothstep( 0.18, 0.85, edgePos );
+base *= 1.0 + 0.3 * edgePos * isPaint + 0.34 * edgeK * ( isPaint + 0.4 * ( 1.0 - isPaint ) * step( bbId, 3.5 ) );
+base = mix( base, mix( base, uPalC[ 2 ] * 0.9, 0.35 ), edgeK * isPaint * 0.5 );
 // polished bevels: a sharp, glossier catch-light along every paint edge (specular breakup against the broad panel faces)
 myRough = mix( myRough, 0.16, clamp( edgePos * 1.3, 0.0, 1.0 ) * isPaint * 0.55 );
 // baked occlusion from the local geometry (inner corners, gaps under plates, between greebles): darkens colour AND ambient light
 float bkOcc = vOcc;
-if ( bbI <= 3 ) base *= 1.0 - 0.5 * bkOcc;
-ao *= 1.0 - 0.8 * bkOcc;
+if ( bbI <= 3 ) base *= 1.0 - 0.62 * bkOcc - 0.2 * cav;
+ao *= 1.0 - 0.86 * bkOcc;
 myRough = mix( myRough, 0.9, bkOcc * 0.3 );
 // large-scale paint tone drift (sun-bleach / polish patches) and spray falloff, so no panel is one flat colour
 #ifndef BOT_LITE
@@ -396,7 +425,7 @@ if ( bbI <= 3 ) {
   ao *= 1.0 - 0.3 * seamSoft;
   bumpH -= seamCore * 0.9 + seamSoft * 0.1;
 }
-bumpH += d1.g * 0.2 * ( 0.3 + uDamage ) + ( grainV - 0.5 ) * 0.06;
+bumpH += ( d1.g * 0.2 * ( 0.3 + 0.35 * uDamage ) + ( grainV - 0.5 ) * 0.06 ) * mix( 0.35, 1.0, bbAA );
 
 // ---- grime + rust
 float blotch = smoothstep( 0.4, 0.85, d1b.r * 0.7 + d1.r * 0.5 );
@@ -421,16 +450,23 @@ if ( bbI <= 3 ) {
 // ---- damage visuals (part wide)
 float dmg = dv;
 float dentSum = 0.0;
+float bbHole = 0.0;
 float scorch = 0.0;
 float heat = 0.0;
 if ( dmg > 0.001 || uHitCount > 0.5 ) {
-  // soot / paint loss spreads with damage
-  float sootN = smoothstep( 0.3, 0.8, d1b.r * 0.55 + d1.r * 0.45 + edgePos * 0.3 );
-  float soot = clamp( dmg * ( 0.28 + 0.9 * sootN ) * 1.15, 0.0, 1.0 ) * mix( 0.12, 1.0, locW );
+  // soot: a few large, low-frequency scorch patches (growing with damage, centred on where the fight landed) with a brown heat-tinted rim
+  float sootLo = bbVN( bbUV * 2.1 + uSeed.xy * 9.0 ) * 0.6 + bbVN( bbUV * 4.6 + uSeed.zx * 4.0 ) * 0.28 + d1b.r * 0.12;
+  float sootF = sootLo + 0.2 * locW + 0.1 * dmg;
+  float sootThr = 1.2 - 0.5 * pow( dmg, 1.05 );
+  float soot = smoothstep( sootThr, sootThr + 0.1, sootF );
+  float sootRim = smoothstep( sootThr - 0.1, sootThr, sootF ) * ( 1.0 - soot );
   if ( bbI <= 3 ) {
-    base = mix( base, vec3( 0.025, 0.023, 0.022 ), soot * 0.86 );
-    myRough = mix( myRough, 0.88, soot * 0.7 );
-    myMetal = mix( myMetal, 0.35, soot * 0.4 );
+    base *= 1.0 - 0.1 * dmg;
+    // soot is black-brown (never copper): the rim is a muted warm-grey darkening, the core a dull brown-black
+    base = mix( base, base * vec3( 0.5, 0.42, 0.36 ), sootRim * 0.7 );
+    base = mix( base, vec3( 0.05, 0.04, 0.034 ), soot * 0.72 );
+    myRough = mix( myRough, 0.92, soot * 0.8 );
+    myMetal = mix( myMetal, 0.12, soot * 0.7 );
   }
   // per hit: dent (done in normal stage), scorch, heat
   for ( int i = 0; i < HIT_N; i ++ ) {
@@ -448,50 +484,52 @@ if ( dmg > 0.001 || uHitCount > 0.5 ) {
   {
     vec4 e1c = texture2D( uDetail2, bbUV * 0.85 + 0.17 );
     float regN = d1.r * 0.5 + d1b.r * 0.5 + ( e1.g - 0.5 ) * 0.2;
-    float thr = 1.12 - dmg * 0.72;
+    float thr = 1.2 - dmg * 0.62;
     float region = max( smoothstep( thr, thr + 0.1, regN ), clamp( scorch * 1.4, 0.0, 1.0 ) );
-    float crack = e1c.r * region * smoothstep( 0.2, 0.46, max( dmg, scorch * 0.8 ) ) * clamp( loc * 1.5 + spread * 0.5, 0.0, 1.0 );
-    float hotT = smoothstep( 0.82, 1.0, uDamage );
-    float flick = 0.7 + 0.3 * sin( uTime * 11.0 + bbP.x * 17.0 + bbP.z * 13.0 ) * sin( uTime * 7.3 + bbP.y * 19.0 );
+    float crack = smoothstep( 0.52, 0.9, e1c.r ) * region * smoothstep( 0.2, 0.46, max( dmg, scorch * 0.8 ) ) * clamp( loc * 1.5 + spread * 0.5, 0.0, 1.0 );
+    float flick = 0.75 + 0.25 * sin( uTime * 11.0 + bbP.x * 17.0 + bbP.z * 13.0 ) * sin( uTime * 7.3 + bbP.y * 19.0 );
     if ( bbI <= 3 ) {
-      base = mix( base, vec3( 0.01 ), crack * 0.8 );
-      myEmissive += vec3( 1.0, 0.36, 0.07 ) * crack * hotT * 1.5 * flick * clamp( loc * 1.8 + 0.1, 0.0, 1.0 );
+      base = mix( base, vec3( 0.01 ), crack * 0.8 * mix( 0.45, 1.0, bbAA ) );
+      // hot glow lives only in the thin cracks and only right after a hit (heat decays in ~1.5 s); a wrecked part keeps a dim ember
+      float hotC = min( heat, 1.0 );
+      myEmissive += vec3( 1.0, 0.3, 0.06 ) * crack * ( hotC * 0.8 + 0.04 * smoothstep( 0.85, 1.0, uDamage ) ) * flick * bbAA * clamp( loc * 1.8 + 0.1, 0.0, 1.0 );
       bumpH -= crack * 0.7;
     }
   }
   // ---- torn plating: ragged breaches near the hits (and on wrecked parts) with a bright torn rim and exposed internals:
   // dark cavity, PCB traces, glowing nodes that arc, wire bundles
-  if ( bbI <= 3 && dmg > 0.4 ) {
-    vec2 bq = bbUV * 9.0 + uSeed.zx * 5.0;
-    float nzB = bbVN( bq ) * 0.6 + bbVN( bq * 2.3 + 7.0 ) * 0.3 + e1.r * 0.1;
+  if ( bbI <= 3 && uDamage > 0.62 ) {
+    vec2 bq = bbUV * 5.5 + uSeed.zx * 5.0;
+    float nzB = bbVN( bq ) * 0.72 + bbVN( bq * 2.3 + 7.0 ) * 0.28;
     float regB = clamp( loc * 1.25 + spread * 0.3, 0.0, 1.0 );
     float FB = nzB * 0.85 + regB * 0.3;
-    float thrB = 0.98 - ( dmg - 0.4 ) * 0.34;
+    float thrB = 1.045 - smoothstep( 0.62, 1.0, uDamage ) * 0.1;
     float breach = smoothstep( thrB, thrB + 0.025, FB );
     float rimB = smoothstep( thrB - 0.07, thrB, FB ) * ( 1.0 - breach );
     if ( breach > 0.001 || rimB > 0.001 ) {
       vec2 gB = bbUV * 22.0 + uSeed.xy * 7.0;
       vec2 cellB = floor( gB );
       float hB = bbHash( cellB.x * 17.0 + cellB.y * 131.0 + uSeed.z * 29.0 );
-      float trace = max( step( 0.9, fract( gB.x + floor( gB.y ) * 0.37 ) ), step( 0.9, fract( gB.y + floor( gB.x * 0.5 ) * 0.21 ) ) );
-      float nodeB = step( 0.86, hB ) * smoothstep( 0.4, 0.15, length( fract( gB ) - 0.5 ) );
+      float trace = max( step( 0.9, fract( gB.x + floor( gB.y ) * 0.37 ) ), step( 0.9, fract( gB.y + floor( gB.x * 0.5 ) * 0.21 ) ) ) * bbAAT;
+      float nodeB = step( 0.93, hB ) * smoothstep( 0.4, 0.15, length( fract( gB ) - 0.5 ) ) * bbAAT;
       float wireW = bbUV.x * 9.0 + sin( bbUV.y * 11.0 + uSeed.x * 6.0 ) * 0.45;
-      float wire = smoothstep( 0.2, 0.0, abs( fract( wireW ) - 0.5 ) - 0.2 ) * step( 0.55, bbHash( floor( wireW ) + uSeed.y * 13.0 ) );
+      float wire = smoothstep( 0.2, 0.0, abs( fract( wireW ) - 0.5 ) - 0.2 ) * step( 0.55, bbHash( floor( wireW ) + uSeed.y * 13.0 ) ) * bbAAT;
       vec3 wireC = mix( vec3( 0.55, 0.06, 0.04 ), vec3( 0.04, 0.12, 0.5 ), step( 0.5, bbHash( floor( wireW ) * 3.1 ) ) );
-      float arc = step( 0.95, bbHash( floor( uTime * 9.0 ) * 1.7 + hB * 40.0 ) ) * step( 0.86, hB );
-      vec3 inner = vec3( 0.012, 0.012, 0.015 ) + wireC * wire * 0.75 + uPalC[ 4 ] * 0.12 * trace;
+      float arc = step( 0.95, bbHash( floor( uTime * 9.0 ) * 1.7 + hB * 40.0 ) ) * step( 0.86, hB ) * bbAAT;
+      vec3 inner = vec3( 0.012, 0.012, 0.015 ) + wireC * wire * 0.4 + uPalC[ 4 ] * 0.05 * trace;
       // torn rim: bright bare metal, hot when freshly hit
-      vec3 rimCol = mix( uPalC[ 2 ] * 0.9, vec3( 0.04, 0.035, 0.03 ), 0.3 * grainV );
-      base = mix( base, rimCol, rimB * 0.9 );
-      myMetal = mix( myMetal, 1.0, rimB );
-      myRough = mix( myRough, 0.3, rimB );
+      vec3 rimCol = mix( uPalC[ 2 ] * 0.32, vec3( 0.05, 0.04, 0.035 ), 0.4 + 0.3 * grainV );
+      base = mix( base, rimCol * 0.7, rimB * 0.8 );
+      myMetal = mix( myMetal, 0.5, rimB );
+      myRough = mix( myRough, 0.66, rimB );
       base = mix( base, inner, breach );
-      myMetal = mix( myMetal, 0.55, breach );
-      myRough = mix( myRough, 0.5, breach );
+      myMetal = mix( myMetal, 0.35, breach );
+      myRough = mix( myRough, 0.62, breach );
+      bbHole = max( bbHole, breach );
       myEmissive = mix( myEmissive, vec3( 0.0 ), breach * 0.7 );
-      myEmissive += uPalC[ 4 ] * nodeB * breach * ( 0.8 + 0.5 * sin( uTime * 5.0 + hB * 30.0 ) ) * 1.6;
-      myEmissive += vec3( 0.5, 0.8, 1.0 ) * arc * breach * 5.0;
-      myEmissive += vec3( 1.0, 0.3, 0.05 ) * rimB * min( heat, 1.0 ) * 3.0;
+      myEmissive += uPalC[ 4 ] * nodeB * breach * ( 0.8 + 0.5 * sin( uTime * 5.0 + hB * 30.0 ) ) * 0.35;
+      myEmissive += vec3( 0.5, 0.8, 1.0 ) * arc * breach * 1.2;
+      myEmissive += vec3( 1.0, 0.3, 0.05 ) * rimB * min( heat, 1.0 ) * 0.6;
       ao *= 1.0 - breach * 0.85;
       bumpH += rimB * 0.9 - breach * 1.6;
     }
@@ -499,17 +537,118 @@ if ( dmg > 0.001 || uHitCount > 0.5 ) {
   heat = min( heat, 1.0 );
   if ( bbI <= 3 ) {
     float sc = scorch * ( 0.55 + 0.45 * d1b.r );
-    base = mix( base, vec3( 0.018, 0.016, 0.015 ), sc * 0.9 );
+    base = mix( base, vec3( 0.04, 0.034, 0.03 ), sc * 0.85 );
     myRough = mix( myRough, 0.9, sc );
-    // exposed hot metal around the strongest hit
-    myEmissive += vec3( 1.0, 0.32, 0.05 ) * heat * ( 0.4 + 0.8 * e1.r ) * 1.7;
-    base *= 1.0 - clamp( dentSum * 12.0, 0.0, 0.35 );
+    // freshly struck metal: a small deep-orange afterglow right at the impact, gone within ~1.5 s (no broad glow over the part)
+    myEmissive += vec3( 1.0, 0.28, 0.05 ) * heat * heat * ( 0.25 + 0.5 * e1.r ) * 0.45;
+    // dents: darkened, scuffed bare metal in the hollow
+    float dentM = clamp( dentSum * 14.0, 0.0, 0.6 );
+    base *= 1.0 - 0.45 * dentM;
+    myRough = mix( myRough, 0.7, dentM * 0.5 );
+    myMetal = mix( myMetal, min( myMetal, 0.5 ), dentM );
   }
-  ao *= 1.0 - clamp( dentSum * 10.0, 0.0, 0.4 );
+  ao *= 1.0 - clamp( dentSum * 12.0, 0.0, 0.5 );
 }
-bbCoat = isPaint * ( 1.0 - wearMask ) * ( 1.0 - 0.75 * grime ) * ( 1.0 - 0.9 * clamp( dmg * 1.4, 0.0, 1.0 ) * 0.7 ) * ( 1.0 - 0.9 * decA ) * ( 1.0 - rustAmt * 0.6 );
+// ---- staged PANEL damage: the BSP panel tone (d1.a, constant per seam-outlined cell) is a stable panel id, so whole plates change state:
+// >=15% panels char, >=30% start crumpling, >=50% plates are GONE (dark frame + glowing guts beneath, torn lip at the seams),
+// >=75% more plates missing / bent open. Thresholds only grow with damage, so a plate that left never comes back (no reshuffle).
+float bbMiss = 0.0;
+float bbCoatK = 1.0;
+if ( bbI <= 1 && uDamage > 0.12 ) {
+  // fixed mip so a panel id is not smeared into noise at broadcast distance
+  float pTone = textureLod( uDetail, bbUV * 1.15, 1.6 ).a;
+  float pid = floor( pTone * 255.0 + 0.5 );
+  float h1 = bbHash( pid * 1.731 + uSeed.x * 53.0 );
+  float h2 = bbHash( pid * 3.917 + uSeed.y * 41.0 + 7.0 );
+  float h3 = bbHash( pid * 5.233 + uSeed.z * 29.0 + 13.0 );
+  float h4 = bbHash( pid * 7.411 + uSeed.x * 17.0 + 29.0 );
+  float dd = uDamage;
+  float sChar = smoothstep( 0.1, 0.45, dd );
+  float sDent = smoothstep( 0.18, 0.55, dd );
+  float sMiss = smoothstep( 0.3, 0.72, dd );
+  float sBent = smoothstep( 0.5, 0.82, dd );
+  float seamL = smoothstep( 0.12, 0.62, d1.b );
+  float miss = step( h2, 0.05 * sMiss + 0.08 * sMiss * sMiss );
+  float charP = step( h1, 0.3 * sChar ) * ( 1.0 - miss );
+  float dentP = step( h3, 0.38 * sDent ) * ( 1.0 - miss );
+  float bentP = step( h4, 0.24 * sBent ) * ( 1.0 - miss );
+  bbMiss = miss;
+  // charred plates: blackened scorched paint, blistered, glowing only along the seams right after a hit
+  if ( charP > 0.5 ) {
+    float cn = bbVN( bbUV * 6.0 + h1 * 40.0 ) * 0.6 + mix( 0.5, bbVN( bbUV * 17.0 + h1 * 9.0 ), bbAA ) * 0.4;
+    float darkK = mix( 0.6, 0.34, sChar );
+    base = mix( base, base * vec3( 0.46, 0.4, 0.36 ) * darkK * ( 0.7 + 1.0 * cn ), 0.85 );
+    base = mix( base, vec3( 0.2, 0.15, 0.11 ) * 0.3 * seamL, seamL * 0.3 * ( 1.0 - cn ) );
+    myRough = mix( myRough, 0.9, 0.8 );
+    myMetal = mix( myMetal, 0.12, 0.8 );
+    bumpH += ( cn - 0.5 ) * 0.9 * bbAA;
+    bbCoatK = 0.0;
+  }
+  // crumpled / dented plates: deep stress wrinkles and a dark pressed-in tone with scuffed bare metal on the ridges
+  if ( dentP > 0.5 ) {
+    float cw = bbVN( bbUV * 13.0 + h3 * 31.0 ) * 0.55 + bbVN( bbUV * 29.0 + h3 * 7.0 ) * 0.45;
+    bumpH += ( cw - 0.5 ) * 3.4 * bbAA + ( cw - 0.5 ) * 0.9;
+    base *= 0.66 + 0.7 * cw;
+    float ridge = smoothstep( 0.66, 0.86, cw );
+    base = mix( base, uPalC[ 2 ] * 0.3, ridge * 0.4 );
+    myMetal = mix( myMetal, 0.5, ridge );
+    myRough = mix( myRough, 0.64, ridge );
+    ao *= 1.0 - 0.4 * ( 1.0 - cw );
+  }
+  // bent plates: sprung open at one side (flat tilt facet + dark gap shadow + a bright bent lip), hanging off its fixings
+  if ( bentP > 0.5 ) {
+    float ang = h4 * 6.2831;
+    vec2 bdir = vec2( cos( ang ), sin( ang ) );
+    bumpH += dot( bbUV, bdir ) * 12.0 * bbAA;
+    float gap = smoothstep( 0.0, 0.5, seamL ) ;
+    base *= mix( 1.0, 0.5, gap );
+    base = mix( base, uPalC[ 2 ] * 0.45, seamL * 0.4 );
+    myMetal = mix( myMetal, 0.5, seamL );
+    myRough = mix( myRough, 0.6, seamL );
+    ao *= 1.0 - 0.45 * seamL;
+    bbCoatK = min( bbCoatK, 0.5 );
+  }
+  // missing plates: dark frame with torn lip; guts glow and sputter (intermittent)
+  if ( miss > 0.5 ) {
+    vec2 gB = bbUV * 19.0 + uSeed.xy * 7.0 + h2 * 20.0;
+    vec2 cellB = floor( gB );
+    float hB = bbHash( cellB.x * 17.0 + cellB.y * 131.0 + uSeed.z * 29.0 );
+    float trace = max( step( 0.86, fract( gB.x + floor( gB.y ) * 0.37 ) ), step( 0.86, fract( gB.y + floor( gB.x * 0.5 ) * 0.21 ) ) );
+    float nodeB = step( 0.78, hB ) * smoothstep( 0.5, 0.15, length( fract( gB ) - 0.5 ) );
+    float wireW = bbUV.x * 8.0 + sin( bbUV.y * 10.0 + uSeed.x * 6.0 ) * 0.45;
+    float wire = smoothstep( 0.22, 0.0, abs( fract( wireW ) - 0.5 ) - 0.16 ) * step( 0.4, bbHash( floor( wireW ) + uSeed.y * 13.0 ) );
+    vec3 wireC = mix( vec3( 0.7, 0.07, 0.04 ), vec3( 0.05, 0.16, 0.6 ), step( 0.5, bbHash( floor( wireW ) * 3.1 ) ) );
+    float sput = mix( 1.0, step( 0.35, bbHash( floor( uTime * 9.0 ) + h2 * 91.0 ) ) * 0.85 + 0.15, smoothstep( 0.55, 0.9, dd ) );
+    float pulseG = 0.65 + 0.35 * sin( uTime * 4.0 + h2 * 40.0 );
+    float lipT = smoothstep( 0.22, 0.62, d1.b );
+    vec3 ink = vec3( 0.014, 0.014, 0.018 ) + uPalC[ 2 ] * 0.05 * ( 0.4 + 0.6 * grainV );
+    ink += wireC * wire * 0.5 + uPalC[ 4 ] * 0.12 * trace;
+    vec3 lipC = mix( uPalC[ 2 ] * 0.5, vec3( 0.06, 0.05, 0.045 ), 0.3 + 0.4 * grainV );
+    base = mix( ink, lipC, lipT );
+    myMetal = mix( 0.4, 0.55, lipT );
+    myRough = mix( 0.62, 0.58, lipT );
+    // glow sits in the recess (not on the torn lip): wide dim wash + bright nodes, and a hot flash of live wiring
+    float inside = 1.0 - lipT;
+    myEmissive = uPalC[ 4 ] * inside * ( 0.12 * ( 0.4 + 0.6 * trace + 0.8 * wire ) + 0.9 * nodeB ) * pulseG * sput;
+    myEmissive += wireC * wire * inside * 0.8 * sput;
+    myEmissive += vec3( 0.55, 0.85, 1.0 ) * inside * step( 0.97, bbHash( floor( uTime * 8.0 ) * 1.7 + hB * 40.0 + h2 * 9.0 ) ) * step( 0.7, hB ) * 1.6 * smoothstep( 0.5, 0.8, dd );
+    bumpH = mix( bumpH, -1.4 + lipT * 2.2, 0.95 );
+    ao *= mix( 0.3, 0.95, lipT );
+    bbCoatK = 0.0;
+    bbHole = 1.0;
+  }
+}
+// ---- paint retention: however battered, a panel keeps a share of its livery colour (hue-true, per channel) and bare metal stays
+// dull - a 95% bot must still read as its maker by colour, and never as a uniform dark mirror. Holes (missing plates / breaches) are exempt.
+if ( bbI <= 3 ) {
+  float dmgK = smoothstep( 0.05, 0.5, uDamage );
+  if ( bbI <= 1 ) base = max( base, paintRef * ( 0.46 - 0.4 * bbHole ) * dmgK );
+  myMetal = mix( myMetal, min( myMetal, 0.5 ), dmgK );
+  myRough = mix( myRough, max( myRough, 0.5 ), dmgK * 0.8 );
+}
+bbCoat = isPaint * bbCoatK * ( 1.0 - bbMiss ) * ( 1.0 - wearMask ) * ( 1.0 - 0.75 * grime ) * ( 1.0 - 0.9 * clamp( dmg * 1.4, 0.0, 1.0 ) * 0.7 ) * ( 1.0 - 0.9 * decA ) * ( 1.0 - rustAmt * 0.6 );
 // metallic flake in the paint: tiny view-dependent glints
-bbFlake = isPaint * step( 0.5, myMetal ) * step( 0.992, bbHash( floor( bbUV.x * 190.0 ) * 7.0 + floor( bbUV.y * 190.0 ) * 131.0 + uSeed.x * 17.0 ) );
+bbFlake = isPaint * bbAAT * ( 1.0 - dmg ) * step( 0.5, myMetal ) * step( 0.992, bbHash( floor( bbUV.x * 190.0 ) * 7.0 + floor( bbUV.y * 190.0 ) * 131.0 + uSeed.x * 17.0 ) );
 diffuseColor.rgb = base;
 `;
 
@@ -552,11 +691,14 @@ const FRAG_EMISSIVE = /* glsl */ `
   vec3 vdir = normalize( vViewPosition );
   float ndv = clamp( dot( normal, vdir ), 0.0, 1.0 );
   float fres = pow( 1.0 - ndv, 2.6 );
-  totalEmissiveRadiance += myEmissive;
+  // keep the hue: scale the whole colour down when its brightest channel is over the cap (no pure-white bloom blow-out)
+  float emMax = max( max( myEmissive.r, myEmissive.g ), myEmissive.b );
+  totalEmissiveRadiance += myEmissive * min( 1.0, 1.5 / max( emMax, 1e-3 ) );
   totalEmissiveRadiance += uRim * fres * ( 0.35 + 0.65 * ao ) * uLiv.w;
   // livery-tinted silhouette light: a tight fresnel band in the maker's glow colour so the outline pops against the dark arena
   totalEmissiveRadiance += uPalC[ 4 ] * 0.05 * pow( 1.0 - ndv, 4.0 ) * ( 0.4 + 0.6 * ao ) * uLiv.w * step( 0.5, uLiv.w );
-  totalEmissiveRadiance += vec3( 1.0, 0.62, 0.3 ) * uFlash * ( 0.18 + 1.6 * fres );
+  // hit flash: a ~70 ms rim / fresnel glow on the struck part (the body itself stays unlit)
+  totalEmissiveRadiance += vec3( 1.0, 0.7, 0.42 ) * uFlash * uFlash * ( 0.03 + 1.5 * pow( 1.0 - ndv, 3.0 ) );
 }
 `;
 
@@ -570,19 +712,36 @@ const FRAG_AO = /* glsl */ `
 }
 reflectedLight.indirectDiffuse *= ao;
 reflectedLight.indirectSpecular *= mix( 1.0, ao, 0.7 );
+// hot light strips in the environment must not turn paint / steel into a white-orange mirror (hue-keeping soft cap)
+{
+  float isM = max( max( reflectedLight.indirectSpecular.r, reflectedLight.indirectSpecular.g ), reflectedLight.indirectSpecular.b );
+  if ( isM > 0.7 ) reflectedLight.indirectSpecular *= ( 0.7 + ( isM - 0.7 ) * 0.3 ) / isM;
+  float dsM = max( max( reflectedLight.directSpecular.r, reflectedLight.directSpecular.g ), reflectedLight.directSpecular.b );
+  if ( dsM > 0.6 ) reflectedLight.directSpecular *= ( 0.6 + ( dsM - 0.6 ) * 0.3 ) / dsM;
+}
 #if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular ) && !defined( BOT_SKINNED_NOCOAT )
 if ( bbCoat > 0.02 ) {
   // clear-coat: a second, sharp environment reflection on top of the paint (smooth normal, no dents / bump)
   vec3 ccN = normalize( nonPerturbedNormal );
   float ccNV = clamp( dot( ccN, geometryViewDir ), 0.0, 1.0 );
   float ccF = 0.05 + 0.95 * pow( 1.0 - ccNV, 5.0 );
-  vec3 ccR = getIBLRadiance( geometryViewDir, ccN, 0.09 );
+  vec3 ccR = min( getIBLRadiance( geometryViewDir, ccN, 0.09 ), vec3( 0.55 ) );
   reflectedLight.indirectSpecular += ccR * ccF * bbCoat * ( 0.9 + bbFlake * 6.0 ) * mix( 0.6, 1.0, ao );
 }
 #endif
 `;
 
-const CACHE_KEY = 'bot-material-v4';
+// hue-preserving highlight knee: a specular / clear-coat hotspot on saturated paint (Talon's red pauldron next to a hot rim light) used to
+// run far past 1.0 and bloom + tonemap straight to white-orange; above the knee the whole colour is scaled down so the hue survives
+const FRAG_KNEE = /* glsl */ `
+{
+  float kMax = max( max( outgoingLight.r, outgoingLight.g ), outgoingLight.b );
+  if ( kMax > 1.0 ) outgoingLight *= ( 1.0 + ( kMax - 1.0 ) * 0.28 ) / kMax;
+}
+#include <opaque_fragment>
+`;
+
+const CACHE_KEY = 'bot-material-v7';
 
 // ------------------------------------------------------------------------------------------------
 // Material handle
@@ -674,7 +833,8 @@ export class BotMaterialHandle {
       .replace('#include <metalnessmap_fragment>', FRAG_METAL)
       .replace('#include <normal_fragment_maps>', FRAG_NORMAL)
       .replace('#include <emissivemap_fragment>', FRAG_EMISSIVE)
-      .replace('#include <lights_fragment_end>', FRAG_AO);
+      .replace('#include <lights_fragment_end>', FRAG_AO)
+      .replace('#include <opaque_fragment>', FRAG_KNEE);
   }
 
   /** Part damage 0..1 (scratches, soot, cracks, hot glow, flicker). */
@@ -693,7 +853,7 @@ export class BotMaterialHandle {
     this.hitN = Math.min(HIT_MAX, this.hitN + 1);
     this.uHitP.value[i].set(p.x, p.y, p.z, radius);
     const sev = 0.5 + 0.5 * Math.pow(this.damage, 0.62);
-    this.uHitS.value[i].set(strength * 0.032, Math.min(1, strength * sev * 0.9), strength, i);
+    this.uHitS.value[i].set(strength * 0.032, Math.min(1, strength * sev * 0.9), Math.min(1, strength), i);
     this.uHitCount.value = this.hitN;
     this.flash = 1;
     this.uFlash.value = 1;
@@ -708,17 +868,17 @@ export class BotMaterialHandle {
     for (const v of this.uHitS.value) v.set(0, 0, 0, 0);
   }
 
-  /** Per-frame decay: flash (~80 ms) and heat glow (~2 s). Scorch and dents persist. */
+  /** Per-frame decay: flash (~70 ms) and heat glow (~1.5 s). Scorch and dents persist. */
   update(dt: number): void {
     if (this.flash > 0) {
-      this.flash = Math.max(0, this.flash - dt / 0.08);
+      this.flash = Math.max(0, this.flash - dt / 0.07);
       this.uFlash.value = this.flash;
     }
-    if (this.flash <= 0 && (this.hitN === 0 || this.heatAge >= 6)) this.busy = false;
-    // heat glow of recent hits fades (tau 1.3 s); after 6 s it is below 1% and invisible, so stop touching the uniforms
-    if (this.hitN > 0 && this.heatAge < 6) {
+    if (this.flash <= 0 && (this.hitN === 0 || this.heatAge >= 4.5)) this.busy = false;
+    // heat glow of recent hits fades fast (tau 0.8 s = ~1.5 s afterglow); after 4.5 s it is invisible, so stop touching the uniforms
+    if (this.hitN > 0 && this.heatAge < 4.5) {
       this.heatAge += dt;
-      const k = Math.exp(-dt / 1.3);
+      const k = Math.exp(-dt / 0.8);
       for (let i = 0; i < this.hitN; i++) this.uHitS.value[i].z *= k;
     }
   }

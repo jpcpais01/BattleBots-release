@@ -48,16 +48,10 @@ export class VsScreen extends BaseScreen {
     this.accent = cup.accent;
     const g = (await app.stage.use('garage')) as GarageScene;
     g.reset();
-    ensurePortraits(g, [opp.build]);
+    ensurePortraits(g, [game.build, opp.build]);
     g.setBuild({ ...game.build });
-    g.setVersus({ ...opp.build });
-    g.viewShiftTarget = g.viewShift = 0;
-    const H = Math.max(g.bot.height, 2.3);
-    g.rig.distTarget = H * 1.3 + 3.5;
-    g.rig.distance = g.rig.distTarget * 1.1;
-    g.rig.focusTarget.set(0, H * 0.47, 0);
-    g.rig.focus.copy(g.rig.focusTarget);
-    g.rig.autoSpin = 0;
+    g.setVersus({ ...opp.build }, [game.d.playerName, opp.name]);
+    app.stage.frameVersus();
     app.setBudget(1);
     app.setMusic('menu');
     this.root.classList.add('vs');
@@ -66,6 +60,9 @@ export class VsScreen extends BaseScreen {
     const them = deriveStats(opp.build);
 
     this.root.append(
+      // diagonal split light (blue corner vs amber-red corner) with a bright seam behind the giant VS
+      h('div', { class: 'vs-split', 'aria-hidden': 'true' },
+        h('div', { class: 'vs-sp' }, h('i', { class: 'vs-lt' }), h('i', { class: 'vs-rt' }), h('i', { class: 'vs-seam' }))),
       h('div', { class: 'top pass vs-head' },
         button('Back', { iconOnly: true, icon: 'back', snd: 'back', cls: 'back st l', onClick: () => app.back() }),
         h('div', { class: 'sp' }),
@@ -74,7 +71,7 @@ export class VsScreen extends BaseScreen {
           h('b', null, cup.name)),
         h('div', { class: 'sp' }),
         h('div', { class: 'vs-back-pad' })),
-      h('div', { class: 'vs-mid pass' }, h('div', { class: 'vs-big st z', 'data-i': 3 }, h('i'), h('b', null, 'VS'), h('i'))),
+      h('div', { class: 'vs-mid pass' }, h('div', { class: 'vs-big st z', 'data-i': 3 }, h('i'), h('b', { 'data-t': 'VS' }, 'VS'), h('i'))),
       h('div', { class: 'vs-body fill pass' },
         this.tape('l', game.d.playerName, 'YOUR BOT', game.build, me, them, null),
         h('div', { class: 'sp pass' }),

@@ -18,9 +18,10 @@ import {
  *    and stay for the rest of the round (fading late).
  *  - SCORCH scuffs: an elongated soot mark with a glowing hot core that cools from white-orange to nothing in about a second.
  *  - POOL: a brief additive light pool, lit by an impact or a blast, that lights the floor under it.
+ *  - CRACK: a spider-web of tapering fissures around a dark crater (the Earthquake stomp); the cracks glow dull orange for a moment, then stay as dark scars.
  * A decal can be born in the future (`birth`), so a falling drop leaves its puddle exactly when it lands without any CPU timer.
  */
-export const DECAL = { oil: 0, scorch: 1, pool: 2 } as const;
+export const DECAL = { oil: 0, scorch: 1, pool: 2, crack: 3 } as const;
 export type DecalKind = (typeof DECAL)[keyof typeof DECAL];
 
 const VERT = /* glsl */ `
@@ -46,8 +47,11 @@ void main(){
     s *= 0.25 + 0.75 * (1.0 - exp(-age * 2.6)) + 0.12 * min(age * 0.08, 1.0);
   } else if (kind < 1.5) {
     q.y *= 0.42;
-  } else {
+  } else if (kind < 2.5) {
     s *= 0.65 + 0.5 * k;
+  } else {
+    // fissures race outwards in the first tenth of a second, then settle
+    s *= 0.3 + 0.7 * (1.0 - exp(-age * 11.0));
   }
   float c = cos(aB.z), sn = sin(aB.z);
   vec2 r = vec2(c * q.x - sn * q.y, sn * q.x + c * q.y) * s;
@@ -94,11 +98,39 @@ void main(){
     vec3 glow = vC.rgb * hot * 2.2 + vec3(2.2, 1.7, 1.0) * hot2;
     if (a < 0.004 && hot < 0.01) discard;
     gl_FragColor = vec4(glow, a);
-  } else {
+  } else if (kind < 2.5) {
     float f = smoothstep(1.0, 0.0, d);
     f *= f;
     float life = (1.0 - vK);
     gl_FragColor = vec4(vC.rgb * f * life * life * vC.a * 1.8, 0.0);
+  } else {
+    // crack web: 11 jagged spokes of random length that taper outwards, one broken ring, a dark crater in the middle
+    float th = atan(vP.y, vP.x);
+    float line = 0.0;
+    for (int i = 0; i < 11; i++) {
+      float fi = float(i);
+      float h = fract(sin((fi + seed * 13.0) * 78.233) * 43758.5);
+      float h2 = fract(sin((fi + seed * 7.0) * 12.9898) * 24634.6);
+      float a0 = (fi + 0.6 * h) * 0.5712;
+      float da = th - a0 - 0.1 * sin(d * (18.0 + 10.0 * h2) + fi * 3.1);
+      da = mod(da + 3.14159, 6.28318) - 3.14159;
+      float len = 0.45 + 0.55 * h2;
+      float w = (0.018 + 0.034 * (1.0 - d / len));
+      float l = smoothstep(w, w * 0.25, abs(da) * d) * (1.0 - smoothstep(len * 0.75, len, d));
+      // a short side branch halfway out
+      float db = th - a0 - (h > 0.5 ? 0.5 : -0.5) - 0.08 * sin(d * 30.0);
+      db = mod(db + 3.14159, 6.28318) - 3.14159;
+      float lb = smoothstep(0.012, 0.003, abs(db) * d) * step(len * 0.35, d) * (1.0 - smoothstep(len * 0.45, len * 0.62, d));
+      line = max(line, max(l, lb * 0.8));
+    }
+    float rg = smoothstep(0.02, 0.004, abs(d - 0.34 - 0.03 * sin(th * 7.0 + seed * 9.0))) * step(0.5, fract(th * 1.7 + seed * 3.0 + 0.3 * sin(th * 11.0)));
+    line = max(line, rg * 0.7);
+    float crater = smoothstep(0.26, 0.0, d);
+    float a = max(line * 0.92, crater * 0.45) * (1.0 - smoothstep(0.6, 1.0, vK)) * vC.a;
+    if (a < 0.004) discard;
+    float hot = exp(-vAge * 4.0) * (line * 0.9 + crater * 0.6) * smoothstep(1.0, 0.25, d);
+    vec3 glow = vC.rgb * hot * 0.75;
+    gl_FragColor = vec4(vec3(0.012, 0.010, 0.010) * a + glow, a);
   }
 }`;
 

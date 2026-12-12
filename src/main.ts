@@ -12,8 +12,10 @@ import { GameRenderer } from './render/renderer';
 import { botGlobals, initBotMaterials, setBotTime } from './render/materials/botMaterial';
 import { SceneRouter } from './scenes/router';
 import { App, SCREEN_IDS } from './ui/app';
+import { dropLoader } from './ui/dom';
 import type { ScreenId } from './ui/screen';
 
+let bootReady = false;
 const $ = (id: string): HTMLElement | null => document.getElementById(id);
 
 /** boot progress: the bar eases toward the latest target so uneven loading steps still read as one smooth fill */
@@ -134,7 +136,7 @@ async function boot(): Promise<void> {
     progress(0.9, 'Warming up');
     loop.start();
     await api.frames(3);
-    api.ready = true;
+    bootReady = true;
   } else {
     app = new App(game, gl, loop, router, appEl);
     const api = installBB(router, gl, loop, app);
@@ -153,11 +155,15 @@ async function boot(): Promise<void> {
     if (target === 'title') await app.goNoWipeFirst('title', {});
     else await api.goto(target, opts);
     await api.frames(3);
-    api.ready = true;
+    bootReady = true;
   }
   await bootDone();
   $('loading')?.classList.add('done');
   setTimeout(() => $('loading')?.remove(), 800);
+  // `ready` (what capture tools wait on) is raised only once the boot overlay has finished fading, so it can never sit over a fight or a victory
+  await new Promise((r) => setTimeout(r, 480));
+  dropLoader();
+  if (bootReady && window.__bb) window.__bb.ready = true;
   void botGlobals;
   // fetch the fight chunk while the menu is idle so the first match starts without a network / parse hitch
   if (!devScene) setTimeout(() => void loadMatchModule().catch(() => undefined), 1500);

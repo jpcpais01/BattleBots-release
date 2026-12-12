@@ -24,13 +24,13 @@ export interface FrameSpec {
 export type StagePreset = 'title' | 'home' | 'garage' | 'shop' | 'cup' | 'results' | 'settings';
 
 const FRAMES: Record<StagePreset, FrameSpec> = {
-  title: { focusY: 0.5, dist: 2.9, pitch: 0.06, spin: 0.32, shift: 0, yaw: 0.35 },
-  home: { focusY: 0.5, dist: 2.85, pitch: 0.1, spin: 0.22, shift: 0.0, yaw: 0.4 },
-  garage: { focusY: 0.5, dist: 2.6, pitch: 0.1, spin: 0.16, shift: -0.1, yaw: 0.5 },
-  shop: { focusY: 0.5, dist: 2.6, pitch: 0.1, spin: 0.2, shift: -0.1, yaw: 0.5 },
+  title: { focusY: 0.5, dist: 2.3, pitch: -0.02, spin: 0.32, shift: 0.2, yaw: 0.3 },
+  home: { focusY: 0.5, dist: 2.45, pitch: 0.0, spin: 0.22, shift: 0.0, yaw: 0.3 },
+  garage: { focusY: 0.5, dist: 2.6, pitch: 0.1, spin: 0.16, shift: -0.1, yaw: 0.35 },
+  shop: { focusY: 0.5, dist: 2.6, pitch: 0.1, spin: 0.2, shift: -0.1, yaw: 0.35 },
   cup: { focusY: 0.5, dist: 2.7, pitch: 0.09, spin: 0.18, shift: 0.0, yaw: 0.3 },
-  results: { focusY: 0.5, dist: 2.45, pitch: 0.08, spin: 0.2, shift: -0.27, yaw: 0.4 },
-  settings: { focusY: 0.5, dist: 2.9, pitch: 0.1, spin: 0.14, shift: -0.33, yaw: 0.5 },
+  results: { focusY: 0.5, dist: 2.8, pitch: 0.08, spin: 0.2, shift: -0.31, yaw: 0.3 },
+  settings: { focusY: 0.5, dist: 2.9, pitch: 0.1, spin: 0.14, shift: -0.33, yaw: 0.35 },
 };
 
 /**
@@ -85,15 +85,18 @@ export class Stage {
     const r = g.rig;
     r.minDist = H * 0.8;
     r.autoSpin = f.spin ?? 0.2;
+    g.spinBase = r.autoSpin;
+    g.heroYaw = f.yaw ?? 0.5;
+    g.setWallLogo(preset === 'title' || preset === 'settings' || preset === 'home' ? 0 : 0.06);
     r.pitchTarget = f.pitch ?? 0.1;
-    // wide-and-short screens (a phone in landscape): the title block takes the top of the screen, so the bot is framed smaller and lower
-    const wideShort = preset === 'title' && this.gl.size.width / Math.max(1, this.gl.size.height) > 1.9;
-    r.focusTarget.set(0, H * ((f.focusY ?? 0.5) + (wideShort ? 0.13 : 0)) + 0.07, 0);
-    r.distTarget = H * (f.dist ?? 2.3) * (wideShort ? 1.3 : 1) + 0.4;
+    // title / home hero: low camera, bot large in frame (the lockup sits beside the bot on the title, the menus flank it on home)
+    const wide = this.gl.size.width / Math.max(1, this.gl.size.height) > 1.9;
+    r.focusTarget.set(0, H * ((f.focusY ?? 0.5) + (wide && preset === 'title' ? 0.03 : 0)) + 0.07, 0);
+    r.distTarget = H * (f.dist ?? 2.3) + 0.4;
     if (f.yaw !== undefined && snap) r.yaw = r.yawTarget = f.yaw;
     // phone landscape: the bot sits in the gap between the (wider, lower) build panel and the part list
     const shortGarage = (preset === 'garage' || preset === 'shop') && this.gl.size.width / Math.max(1, this.gl.size.height) > 2 && this.gl.size.height < 460;
-    g.viewShiftTarget = f.shift ?? 0;
+    g.viewShiftTarget = preset === 'title' && !wide ? 0.08 : (f.shift ?? 0);
     void shortGarage;
     if (snap) {
       g.viewShift = g.viewShiftTarget;
@@ -101,6 +104,27 @@ export class Stage {
       r.distance = r.distTarget;
       r.pitch = r.pitchTarget;
     }
+  }
+
+  /**
+   * Fight-night poster framing for the pre-fight VS screen: a low, close camera that looks up at the two bots facing each
+   * other, so they tower over the tale-of-the-tape panels. Snaps (the screen fades in over it).
+   */
+  frameVersus(): void {
+    const g = this.garage;
+    if (!g) return;
+    const r = g.rig;
+    const H = Math.max(g.bot.height, 2.3);
+    const wide = this.gl.size.width / Math.max(1, this.gl.size.height) > 1.9;
+    r.autoSpin = 0;
+    g.spinBase = 0;
+    g.viewShiftTarget = g.viewShift = 0;
+    r.pitchTarget = r.pitch = -0.1;
+    r.yawTarget = r.yaw = 0;
+    r.focusTarget.set(0, H * 0.5, 0);
+    r.focus.copy(r.focusTarget);
+    r.distTarget = H * (wide ? 1.12 : 1.25) + 2.9;
+    r.distance = r.distTarget * 1.06;
   }
 
   /** zoom the garage camera towards a slot */

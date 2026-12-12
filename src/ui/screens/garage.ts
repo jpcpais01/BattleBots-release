@@ -8,7 +8,7 @@ import { haptics } from '../../core/haptics';
 import type { GarageScene } from '../../scenes/garage';
 import { accentOf, button, price, stars, toast } from '../kit';
 import { clear, fmt, h, hex, stagger } from '../dom';
-import { icon, iconEl, type IconName } from '../icons';
+import { icon, iconEl, makerIconEl, type IconName } from '../icons';
 import { partRole, specialOf } from '../partInfo';
 import { BaseScreen, type Params } from '../screen';
 
@@ -96,7 +96,7 @@ export class GarageUiScreen extends BaseScreen {
     this.list = h('div', { class: 'g-list' });
     this.footer = h('div', { class: 'g-foot' });
     this.mkRail = h('div', { class: 'g-mk', role: 'tablist', 'aria-label': 'Maker filter' });
-    this.listPanel = h('div', { class: 'panel g-right st r', 'data-i': 2 }, this.mkRail, this.list, this.footer);
+    this.listPanel = h('div', { class: 'panel g-right st r', 'data-i': 2 }, this.mkRail, this.list, h('i', { class: 'g-more' }), this.footer);
     this.list.addEventListener('scroll', () => this.updateMore(), { passive: true });
     const stats = h('div', { class: 'panel flat g-stats st l', 'data-i': 7 }, h('div', { class: 'sec-h' }, h('b', null, 'BUILD'), h('span', { class: 'sp' }), this.statsHead), this.statsEl);
     this.root.append(
@@ -157,7 +157,7 @@ export class GarageUiScreen extends BaseScreen {
     const chip = (id: MakerId | null): HTMLElement => {
       const m = id ? MANUFACTURERS[id] : null;
       const b = h('button', { class: 'mkc' + (this.maker === id ? ' on' : '') + (id && id === eqMaker ? ' eq' : ''), type: 'button', role: 'tab', 'aria-selected': this.maker === id ? 'true' : 'false', 'aria-label': m ? m.name : 'All makers', style: m ? `--ac:${hex(m.accent)}` : '', data: { maker: id ?? 'all', snd: 'tab' } },
-        h('span', { class: 'md' }, m ? m.name[0] : iconEl('grid')));
+        h('span', { class: 'md' }, m ? makerIconEl(m.id) : iconEl('grid')));
       b.addEventListener('click', () => this.setMaker(this.maker === id ? null : id));
       return b;
     };

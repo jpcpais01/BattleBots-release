@@ -4,6 +4,7 @@ import {
   CatmullRomCurve3,
   CircleGeometry,
   Color,
+  CanvasTexture,
   CylinderGeometry,
   DoubleSide,
   FrontSide,
@@ -16,6 +17,9 @@ import {
   Scene,
   ShaderMaterial,
   SphereGeometry,
+  Sprite,
+  SpriteMaterial,
+  SRGBColorSpace,
   TorusGeometry,
   TubeGeometry,
   Vector3,
@@ -49,6 +53,11 @@ interface Pin {
   discMat: ShaderMaterial;
   beamMat: ShaderMaterial;
   headMat: MeshBasicMaterial;
+  /** numbered badge on top of the beam (cup number in the cup's colour) */
+  badge: Sprite;
+  badgeCanvas: HTMLCanvasElement;
+  badgeTex: CanvasTexture;
+  num: number;
   vis: CupVis;
   accent: Color;
   lat: number;
@@ -83,6 +92,8 @@ export class GlobeScene implements GameScene {
   viewShift = 0;
   viewShiftTarget = 0;
   autoSpin = 0.05;
+  /** true while a DOM overlay draws the numbered pin badges + labels (the map screen): the 3D head and badge sprite hide so each cup has one marker, not two */
+  domMarkers = false;
   /** camera distance (zoom) */
   dist = DIST_DEFAULT;
   distT = DIST_DEFAULT;
@@ -106,6 +117,8 @@ export class GlobeScene implements GameScene {
   private moonMat: ShaderMaterial;
   private orbitMat!: ShaderMaterial;
   private lastShift = NaN;
+  private lastDrop = NaN;
+  private lastSize = '';
   private tmp = new Vector3();
   private tmp2 = new Vector3();
   private tq = new Quaternion();
@@ -170,8 +183,8 @@ export class GlobeScene implements GameScene {
 
     // ---- pins --------------------------------------------------------------------------------
     const discGeo = new CircleGeometry(0.092, 48);
-    const beamGeo = new CylinderGeometry(0.0045, 0.0085, 0.24, 8, 1, true);
-    beamGeo.translate(0, 0.12, 0);
+    const beamGeo = new CylinderGeometry(0.004, 0.011, 0.3, 10, 1, true);
+    beamGeo.translate(0, 0.15, 0);
     const headGeo = new OctahedronGeometry(0.02, 0);
     this.disposables.push(discGeo, beamGeo, headGeo);
     const pinMat = (mode: number): ShaderMaterial =>
@@ -190,9 +203,19 @@ export class GlobeScene implements GameScene {
       disc.position.y = 0.003;
       const beam = new Mesh(beamGeo, beamMat);
       const core = new Mesh(headGeo, headMat);
-      core.position.y = 0.255;
+      core.position.y = 0.28;
       core.scale.set(0.8, 1.3, 0.8);
-      g.add(disc, beam, core);
+      const badgeCanvas = document.createElement('canvas');
+      badgeCanvas.width = badgeCanvas.height = 128;
+      const badgeTex = new CanvasTexture(badgeCanvas);
+      badgeTex.colorSpace = SRGBColorSpace;
+      const badgeMat = new SpriteMaterial({ map: badgeTex, transparent: true, depthWrite: false, toneMapped: false });
+      const badge = new Sprite(badgeMat);
+      badge.scale.set(0.125, 0.125, 1);
+      badge.position.y = 0.34;
+      badge.renderOrder = 6;
+      g.add(disc, beam, core, badge);
+      this.disposables.push(badgeMat, badgeTex);
       const onGlobe = cup.lat !== null && cup.lon !== null;
       if (onGlobe) {
         const p = dirOf(cup.lat!, cup.lon!);
@@ -200,7 +223,7 @@ export class GlobeScene implements GameScene {
         g.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), p.clone().normalize());
         this.globe.add(g);
       } else this.moon.add(g);
-      this.pins.push({ id: cup.id, group: g, core, disc, beam, discMat, beamMat, headMat, vis: 'locked', accent, lat: cup.lat ?? 0, lon: cup.lon ?? 0, onGlobe, scale: 1 });
+      this.pins.push({ id: cup.id, group: g, core, disc, beam, discMat, beamMat, headMat, badge, badgeCanvas, badgeTex, num: cup.index + 1, vis: 'locked', accent, lat: cup.lat ?? 0, lon: cup.lon ?? 0, onGlobe, scale: 1 });
       this.disposables.push(discMat, beamMat, headMat);
     }
 
@@ -211,7 +234,7 @@ export class GlobeScene implements GameScene {
     this.moon.add(new Mesh(moonGeo, this.moonMat));
     const moonPin = this.pins.find((p) => p.id === 'orbital')!;
     moonPin.group.position.set(0, 0.19, 0);
-    this.moon.position.set(1.5, 0.66, 0.3);
+    this.moon.position.set(1.5, 0.52, 0.3);
     this.scene.add(this.moon);
     this.disposables.push(moonGeo, this.moonMat, moonTex);
 
@@ -253,6 +276,7 @@ export class GlobeScene implements GameScene {
       this.orbitMat = om;
       this.disposables.push(og, om);
     }
+    for (const p of this.pins) this.drawBadge(p);
     this.attach(ctx.canvas);
     // dev entry (?scene=globe&lon=10&lat=30&dist=4.6&demo=1)
     const o = ctx.opts;
@@ -273,6 +297,41 @@ export class GlobeScene implements GameScene {
     this.updateSun();
   }
 
+  /** repaint a pin's numbered badge: dark disc, ring in the cup colour (grey locked, green done), the cup number (a tick mark when done) */
+  private drawBadge(p: Pin): void {
+    const g = p.badgeCanvas.getContext('2d')!;
+    const S = 128, c = S / 2;
+    const col = p.vis === 'locked' ? '#7d8799' : p.vis === 'done' ? '#4dffa0' : '#' + p.accent.getHexString();
+    g.clearRect(0, 0, S, S);
+    const glow = g.createRadialGradient(c, c, S * 0.28, c, c, S * 0.5);
+    glow.addColorStop(0, col + 'aa');
+    glow.addColorStop(1, col + '00');
+    g.fillStyle = glow;
+    g.fillRect(0, 0, S, S);
+    g.fillStyle = p.vis === 'locked' ? '#0b0f18' : '#060a14';
+    g.beginPath();
+    g.arc(c, c, S * 0.33, 0, Math.PI * 2);
+    g.fill();
+    g.lineWidth = 9;
+    g.strokeStyle = col;
+    g.stroke();
+    g.fillStyle = p.vis === 'locked' ? '#aab3c4' : '#ffffff';
+    g.font = `italic 800 ${S * 0.46}px Oxanium, 'Arial Black', Impact, sans-serif`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(String(p.num), c, c + 4);
+    if (p.vis === 'done') {
+      g.strokeStyle = '#4dffa0';
+      g.lineWidth = 7;
+      g.beginPath();
+      g.moveTo(S * 0.7, S * 0.22);
+      g.lineTo(S * 0.77, S * 0.3);
+      g.lineTo(S * 0.9, S * 0.12);
+      g.stroke();
+    }
+    p.badgeTex.needsUpdate = true;
+  }
+
   /** set cup states (locked / open / done) */
   setStates(states: Record<string, CupVis>): void {
     for (const p of this.pins) {
@@ -283,6 +342,7 @@ export class GlobeScene implements GameScene {
       p.beamMat.uniforms.uCol.value.copy(base);
       p.beam.visible = p.vis !== 'locked';
       p.discMat.uniforms.uAlpha.value = p.vis === 'locked' ? 0.45 : 1;
+      this.drawBadge(p);
     }
     for (const a of this.arcs) {
       const sa = states[a.a], sb = states[a.b];
@@ -416,7 +476,7 @@ export class GlobeScene implements GameScene {
     this.cloudMat.uniforms.uCloudU.value = cloudU;
     this.skyMat.uniforms.uTime.value = this.time;
     this.moon.rotation.y += dt * 0.12;
-    this.moon.position.y = 0.66 + Math.sin(this.time * 0.6) * 0.03;
+    this.moon.position.y = 0.44 + Math.sin(this.time * 0.6) * 0.03;
     this.moonMat.uniforms.uSunV.value.copy(this.sunW);
 
     // pins: pulse + head spin, the focused cup is bigger
@@ -428,8 +488,10 @@ export class GlobeScene implements GameScene {
       p.discMat.uniforms.uPulse.value = pulse;
       p.beamMat.uniforms.uPulse.value = this.time * 0.8;
       p.core.rotation.y = this.time * 1.8 + p.lon;
-      p.core.position.y = 0.255 + (p.vis === 'locked' ? -0.2 : Math.sin(this.time * 2.4 + p.lat) * 0.008);
+      p.core.position.y = 0.28 + (p.vis === 'locked' ? -0.28 : Math.sin(this.time * 2.4 + p.lat) * 0.008);
       p.core.scale.set(0.8, p.vis === 'locked' ? 0.8 : 1.3, 0.8);
+      p.badge.position.y = p.core.position.y + 0.07;
+      p.core.visible = p.badge.visible = !this.domMarkers;
     }
     for (const a of this.arcs) a.mat.uniforms.uTime.value = this.time;
     this.orbitMat.uniforms.uTime.value = this.time;
@@ -446,10 +508,15 @@ export class GlobeScene implements GameScene {
       this.camera.updateProjectionMatrix();
     }
     this.viewShift += (this.viewShiftTarget - this.viewShift) * (1 - Math.exp(-7 * dt));
-    if (Math.abs(this.viewShift - this.lastShift) > 1e-4 || !Number.isFinite(this.lastShift)) {
+    // the whole picture sits a little lower in the frame so the tallest pins (beam + badge, and the moon's) never touch the top edge
+    // under the map screen's header band
+    const dropY = this.camera.aspect < 1.5 ? 0.02 : 0.055;
+    const sz = width + 'x' + height;
+    if (Math.abs(this.viewShift - this.lastShift) > 1e-4 || dropY !== this.lastDrop || sz !== this.lastSize || !Number.isFinite(this.lastShift)) {
+      this.lastSize = sz;
       this.lastShift = this.viewShift;
-      if (Math.abs(this.viewShift) < 1e-3) this.camera.clearViewOffset();
-      else this.camera.setViewOffset(width, height, -this.viewShift * width, 0, width, height);
+      this.lastDrop = dropY;
+      this.camera.setViewOffset(width, height, -this.viewShift * width, -dropY * height, width, height);
     }
   }
 

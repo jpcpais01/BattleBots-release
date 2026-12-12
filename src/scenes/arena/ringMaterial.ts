@@ -1,4 +1,4 @@
-import { Color, MeshStandardMaterial, Uniform, type Texture, type WebGLProgramParametersWithUniforms } from 'three';
+import { Color, MeshStandardMaterial, Uniform, Vector4, type Texture, type WebGLProgramParametersWithUniforms } from 'three';
 import type { ArenaTheme } from './themes';
 
 /**
@@ -43,6 +43,8 @@ uniform vec3 uSteel;
 uniform float uWallLen;
 uniform float uPlatLen;
 uniform float uWallC;
+uniform vec4 uPad;
+uniform vec3 uPadTint;
 varying float vRM; varying float vRV; varying float vRE; varying vec3 vRP; varying vec3 vRN;
 float rh21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float rvn(vec2 p){
@@ -71,6 +73,8 @@ float rRough = 0.5; float rMetal = 0.0; float rH = 0.0; float rAO = 1.0; vec3 rE
   float far = smoothstep(0.0025, 0.009, fw);           // fine detail fades with distance (no shimmer)
   float grime = smoothstep(0.34, 0.0, P.y) * 0.5;
   vec3 vc = uVin[int(clamp(rVar, 0.0, 3.0))];
+  float padSel = (rId < 1.5 && rVar < 1.5) ? 1.0 : 0.0;
+  vc = mix(vc, uPadTint * (0.55 + 0.45 * length(vc)), uPad.x * padSel);
 #ifdef RING_LITE
   float grainN = 0.5;
 #else
@@ -99,6 +103,7 @@ float rRough = 0.5; float rMetal = 0.0; float rH = 0.0; float rAO = 1.0; vec3 rE
     base *= 1.0 - grime * 0.55;
     diffuseColor.rgb = base;
     rRough = 0.34 + 0.2 * grainN + 0.25 * grime + 0.1 * far;
+    rRough += uPad.y * padSel; rMetal = uPad.z * padSel;
     rAO = 1.0 - 0.45 * groove;
   } else if (rId < 1.5) {
     // ---- apron skirt: diamond-quilted vinyl ----
@@ -118,6 +123,7 @@ float rRough = 0.5; float rMetal = 0.0; float rH = 0.0; float rAO = 1.0; vec3 rE
     base *= 1.0 - smoothstep(-0.1, -0.5, P.y) * 0.5;
     diffuseColor.rgb = base;
     rRough = 0.36 + 0.2 * grainN + 0.1 * far;
+    rRough += uPad.y * padSel; rMetal = uPad.z * padSel;
     rAO = 0.7 + 0.3 * puff;
   } else if (rId < 2.5) {
     // ---- corner post pad: vertical seams every 90 deg, pinstripe grooves, team colour ----
@@ -133,11 +139,21 @@ float rRough = 0.5; float rMetal = 0.0; float rH = 0.0; float rAO = 1.0; vec3 rE
     rH = puff * 0.01 + (grainN - 0.5) * 0.0006 * (1.0 - far) - stitchP * 0.001 * (1.0 - far);
     vec3 base = vc * (0.8 + 0.4 * puff) * (1.0 - 0.5 * seamG) * (1.0 - 0.25 * band);
     base = mix(base, uAccent * 0.5 + vec3(0.1), stitchP * 0.45 * (1.0 - far));
+    // dome cap: four radial seams, a dashed stitch ring and a sunk button at the crown
+    float rc = length(P.xz - c);
+    float cap = smoothstep(0.25, 0.65, vRN.y) * step(1.34, P.y);
+    float capG = smoothstep(0.014, 0.0, abs(sin(phi * 2.0)) * rc) * smoothstep(0.03, 0.06, rc);
+    float capSt = smoothstep(0.006, 0.0018, abs(rc - 0.168)) * rdash(phi * 0.168, 0.02, 0.58, far);
+    float btn = smoothstep(0.03, 0.018, rc);
+    rH += cap * (-capG * 0.004 - btn * 0.009 - capSt * 0.0008 * (1.0 - far));
+    base *= 1.0 - cap * (0.5 * capG + 0.15);
+    base = mix(base, uAccent * 0.5 + vec3(0.1), capSt * cap * 0.7);
+    base = mix(base, vec3(0.02), btn * cap * 0.8);
     base *= 0.9 + 0.2 * grainN;
     base *= 1.0 - grime * 0.5;
     diffuseColor.rgb = base;
-    rRough = 0.32 + 0.2 * grainN + 0.2 * grime;
-    rAO = 1.0 - 0.4 * seamG;
+    rRough = 0.32 + 0.2 * grainN + 0.2 * grime - 0.08 * cap;
+    rAO = (1.0 - 0.4 * seamG) * (1.0 - 0.4 * cap * capG);
   } else if (rId < 3.5) {
     // ---- painted steel frame ----
     float brush = rvn(vec2(u * 2.0 + P.x * 0.5, P.y * 140.0 + P.z * 8.0)) * (1.0 - far);
@@ -208,6 +224,8 @@ export function createRingMaterial(theme: ArenaTheme, env: Texture, wallC: numbe
       new Color(0.03, 0.11, 0.42),
     ]),
     uAccent: new Uniform(new Color(theme.accent)),
+    uPad: new Uniform(new Vector4(theme.pad?.mix ?? 0, theme.pad?.rough ?? 0, theme.pad?.metal ?? 0, 0)),
+    uPadTint: new Uniform(new Color(theme.pad?.tint ?? 0x808080)),
     uSteel: new Uniform(new Color(theme.steel).lerp(new Color(0x484c55), 0.5)),
     uWallLen: new Uniform(2 * wallC * T8),
     uPlatLen: new Uniform(2 * platA * T8),
@@ -228,6 +246,6 @@ export function createRingMaterial(theme: ArenaTheme, env: Texture, wallC: numbe
       .replace('#include <lights_fragment_end>', FRAG_AO);
   };
   if (lite) m.defines = { RING_LITE: '' };
-  m.customProgramCacheKey = (): string => (lite ? 'ring-v1-lite' : 'ring-v1');
+  m.customProgramCacheKey = (): string => (lite ? 'ring-v3-lite' : 'ring-v3');
   return { material: m, dispose: () => m.dispose() };
 }

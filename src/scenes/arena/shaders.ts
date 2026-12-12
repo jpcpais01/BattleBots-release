@@ -17,7 +17,7 @@ export interface ArenaUniforms {
 /**
  * LED strips: one material for every strip in the arena. The strip "kind" is encoded in the Geo variant
  * (aMat = id + 0.05 + variant * 0.15 with id 4 = emissive):
- *   0 rail chase around the ring, 1 reverse base chase, 2 slow pulse, 3 alternating A/B blink.
+ *   0 rail chase around the ring, 1 reverse base chase, 2 slow pulse, 3 alternating A/B blink, 6 theme trim colour (4 / 5 are the red / blue corners).
  */
 export function createLedMaterial(theme: ArenaTheme, u: ArenaUniforms): ShaderMaterial {
   return new ShaderMaterial({
@@ -25,24 +25,44 @@ export function createLedMaterial(theme: ArenaTheme, u: ArenaUniforms): ShaderMa
       uTime: u.uTime,
       uColA: new Uniform(new Color(theme.led)),
       uColB: new Uniform(new Color(theme.led2)),
+      uColT: new Uniform(new Color(theme.trim)),
       uGain: new Uniform(1.55),
     },
     vertexShader: /* glsl */ `
       attribute float aMat;
       varying vec3 vW;
+      varying vec3 vN;
       varying float vKind;
       void main(){
         vKind = floor((aMat - 4.05) / 0.15 + 0.5);
+        vN = normalize(mat3(modelMatrix) * normal);
         vec4 wp = modelMatrix * vec4(position, 1.0);
         vW = wp.xyz;
         gl_Position = projectionMatrix * viewMatrix * wp;
       }`,
     fragmentShader: /* glsl */ `
-      uniform float uTime; uniform vec3 uColA; uniform vec3 uColB; uniform float uGain;
-      varying vec3 vW; varying float vKind;
+      uniform float uTime; uniform vec3 uColA; uniform vec3 uColB; uniform vec3 uColT; uniform float uGain;
+      varying vec3 vW; varying vec3 vN; varying float vKind;
       void main(){
         float a = atan(vW.z, vW.x) * 0.15915494; // -0.5 .. 0.5 turns
         vec3 col; float k;
+        if (vKind > 6.5) {
+          // beacon lens (corner mast heads, usually seen close): a lit dome, not a flat fill. Hot core facing the viewer, deeper saturated
+          // rim, a soft specular glint from the key light and a slow breathing pulse
+          vec3 n = normalize(vN);
+          vec3 v = normalize(cameraPosition - vW);
+          float nv = clamp(dot(n, v), 0.0, 1.0);
+          float pulse = 0.82 + 0.18 * sin(uTime * 2.2 + a * 20.0);
+          vec3 base = uColA * vec3(1.0, 0.8, 0.55) * 1.1;
+          float core = pow(nv, 1.6);
+          float top = clamp(n.y * 0.5 + 0.5, 0.0, 1.0);
+          vec3 c = base * (0.18 + 0.82 * core) * (0.75 + 0.5 * top) * pulse;
+          vec3 h = normalize(normalize(vec3(-0.35, 0.8, 0.45)) + v);
+          c += vec3(1.0, 0.96, 0.9) * pow(clamp(dot(n, h), 0.0, 1.0), 48.0) * 0.9;
+          c += base * pow(1.0 - nv, 3.0) * 0.12;
+          gl_FragColor = vec4(c * 1.1, 1.0);
+          return;
+        }
         if (vKind < 0.5) {
           float ph = fract(a * 12.0 - uTime * 0.55);
           k = 0.18 + 0.82 * pow(1.0 - ph, 3.0);
@@ -58,6 +78,10 @@ export function createLedMaterial(theme: ArenaTheme, u: ArenaUniforms): ShaderMa
           float s = step(0.5, fract(uTime * 0.5 + a * 4.0 + vW.y * 0.1));
           k = 0.55 + 0.45 * s;
           col = mix(uColA, uColB, s);
+        } else if (vKind > 5.5) {
+          // theme trim: a steady glow in the theme's own colour with a slow travelling highlight
+          k = 0.8 + 0.35 * sin(uTime * 0.9 + a * 24.0);
+          col = uColT;
         } else {
           // corner colours: red and blue, a slow breathing glow
           k = 0.7 + 0.3 * sin(uTime * 1.3 + vW.y * 2.0);
@@ -123,7 +147,7 @@ export function createPoolMaterial(theme: ArenaTheme, u: ArenaUniforms): ShaderM
     polygonOffset: true,
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
-    uniforms: { uTime: u.uTime, uCol: new Uniform(new Color(0xffffff)), uGain: new Uniform(0.3), uRadius: new Uniform(1.55) },
+    uniforms: { uTime: u.uTime, uCol: new Uniform(new Color(0xffffff)), uGain: new Uniform(0.15), uRadius: new Uniform(1.45) },
     vertexShader: /* glsl */ `
       attribute vec3 aApex; attribute vec3 aTarget; attribute float aPhase; attribute vec3 aTint;
       uniform float uTime; uniform float uRadius;
@@ -260,23 +284,37 @@ export function createBackdropMaterial(theme: ArenaTheme, u: ArenaUniforms): Sha
 /** LED sponsor ribbons: one scrolling strip texture, per-quad speed/gain/phase in `aInfo`. */
 export function createRibbonMaterial(theme: ArenaTheme, u: ArenaUniforms, strip: Texture): ShaderMaterial {
   return new ShaderMaterial({
-    side: DoubleSide,
-    uniforms: { uTime: u.uTime, tStrip: new Uniform(strip), uGain: new Uniform(1.55), uColA: new Uniform(new Color(theme.led)) },
+    // single-sided: every ribbon faces the ring, so seen from behind (over the wall, from the stands) it is culled instead of mirrored
+    uniforms: { uTime: u.uTime, tStrip: new Uniform(strip), uGain: new Uniform(1.55), uColA: new Uniform(new Color(theme.led)), uBleach: new Uniform(theme.id === 'sandstorm' ? 1 : 0) },
     vertexShader: /* glsl */ `
       attribute vec4 aInfo; varying vec2 vUv; varying vec4 vInfo;
       void main(){ vUv = uv; vInfo = aInfo; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: /* glsl */ `
-      uniform float uTime; uniform sampler2D tStrip; uniform float uGain; uniform vec3 uColA;
+      uniform float uTime; uniform sampler2D tStrip; uniform float uGain; uniform vec3 uColA; uniform float uBleach;
       varying vec2 vUv; varying vec4 vInfo;
       void main(){
         vec2 uv = vUv;
-        uv.x += uTime * vInfo.x * 0.03;
+        // every LED panel (one strip cell) swaps its logo on its own staggered 9 s clock: a quick dip to black, the content changes while dark
+        // and fades back in. Content only ever moves by whole cells and never slides, so no name crosses a panel boundary
+        float cell = floor(vUv.x * 8.0);
+        float ph = uTime / 9.0 - cell * 0.043;
+        float fp = fract(ph);
+        uv.x += sign(vInfo.x) * floor(ph) / 8.0;
+        float dip = smoothstep(0.0, 0.03, fp) * (1.0 - smoothstep(0.965, 1.0, fp));
         vec3 c = texture2D(tStrip, uv).rgb;
         // gentle breathing + a bright sweep that passes now and then
-        float sweep = smoothstep(0.1, 0.0, abs(fract(uTime * 0.07 + vInfo.z * 0.13) - vUv.x * 0.2) - 0.02);
-        c *= uGain * vInfo.y * (0.92 + 0.08 * sin(uTime * 2.1 + vInfo.z)) * (1.0 + 0.5 * sweep);
+        float sweep = smoothstep(0.1, 0.0, abs(fract(uTime * 0.07) - (vInfo.z + vInfo.w) * 0.125) - 0.02);
+        c *= dip * uGain * vInfo.y * (0.92 + 0.08 * sin(uTime * 2.1 + vInfo.z)) * (1.0 + 0.5 * sweep);
         c += uColA * 0.025;
         c *= 0.7 + 0.3 * smoothstep(0.0, 0.14, min(vUv.y, 1.0 - vUv.y));
+        if (uBleach > 0.5) {
+          // sun-bleached boards: the print has faded to pastel, a chalky sand film lies over it, and the dust streaks it vertically
+          float l = dot(c, vec3(0.3, 0.55, 0.15));
+          c = mix(c, vec3(l), 0.55);
+          float streak = fract(sin(floor(vUv.x * 90.0) * 12.9898) * 43758.5453);
+          c = mix(c, vec3(0.78, 0.66, 0.5) * (0.55 + 0.45 * l), 0.3 + 0.12 * streak * (1.0 - vUv.y));
+          c *= 0.8;
+        }
         gl_FragColor = vec4(c, 1.0);
       }`,
   });
@@ -293,10 +331,10 @@ export function createBarrierMaterial(theme: ArenaTheme, u: ArenaUniforms): Shad
     depthWrite: false,
     side: DoubleSide,
     blending: AdditiveBlending,
-    uniforms: { uTime: u.uTime, uColA: new Uniform(new Color(theme.led).lerp(new Color(0xdfe8f6), 0.8)), uColB: new Uniform(new Color(theme.led2).lerp(new Color(0xdfe8f6), 0.75)), uGain: new Uniform(0.4) },
+    uniforms: { uTime: u.uTime, uColA: new Uniform(new Color(theme.led).lerp(new Color(0xdfe8f6), 0.8)), uColB: new Uniform(new Color(theme.led2).lerp(new Color(0xdfe8f6), 0.75)), uGain: new Uniform(0.4), uFrost: new Uniform(theme.glass?.haze ?? 0), uFrostCol: new Uniform(new Color(theme.glass?.tint ?? 0xffffff)) },
     vertexShader: /* glsl */ `varying vec2 vUv; varying vec3 vW; void main(){ vUv = uv; vec4 wp = modelMatrix * vec4(position, 1.0); vW = wp.xyz; gl_Position = projectionMatrix * viewMatrix * wp; }`,
     fragmentShader: /* glsl */ `
-      uniform float uTime; uniform vec3 uColA; uniform vec3 uColB; uniform float uGain;
+      uniform float uTime; uniform vec3 uColA; uniform vec3 uColB; uniform float uGain; uniform float uFrost; uniform vec3 uFrostCol;
       varying vec2 vUv; varying vec3 vW;
       float h21(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
       float hexd(vec2 p){ p = abs(p); return max(dot(p, vec2(0.8660254, 0.5)), p.y); }
@@ -311,7 +349,10 @@ export function createBarrierMaterial(theme: ArenaTheme, u: ArenaUniforms): Shad
         float ang = atan(vW.z, vW.x);
         float travel = pow(0.5 + 0.5 * sin(ang * 5.0 - uTime * 1.1), 6.0);
         float top = smoothstep(0.93, 1.0, vUv.y) * 0.6 + smoothstep(0.08, 0.0, vUv.y) * 0.4;
-        float v = edge * (0.02 + 0.1 * travel) * 0.7 + tw * edge * 0.035 + top * 0.2;
+        float dCam = distance(cameraPosition, vW);
+        // the hex grid is a faint energy hint only: about a third of its old strength, and it dies out with distance so the crowd behind reads clean
+        float gridFade = 1.0 - smoothstep(6.0, 15.0, dCam);
+        float v = (edge * (0.02 + 0.1 * travel) * 0.7 + tw * edge * 0.035) * 0.3 * gridFade + top * 0.2;
         v *= 0.55 + 0.45 * smoothstep(0.0, 0.25, vUv.y);
 
         // polycarbonate: panel-local coordinates from the octagon edge this fragment is on
@@ -333,9 +374,15 @@ export function createBarrierMaterial(theme: ArenaTheme, u: ArenaUniforms): Shad
         // fine scratches
         float scr = smoothstep(0.985, 1.0, h21(floor(vec2(uAlong * 80.0 + vW.y * 11.0, vW.y * 60.0))));
         float rim = (1.0 - smoothstep(0.0, 0.018, min(pf, 1.0 - pf))) * 0.9;   // thin lit seam at the panel joints
-        v += sheen * 0.1 + fres * 0.07 + scr * 0.04 + rim * 0.1;
-        v *= smoothstep(2.5, 8.0, distance(cameraPosition, vW));
+        // glass details are strongest at grazing angles / close up and fade out looking straight through at far panels
+        float glass = mix(0.45, 1.0, fres) * (0.5 + 0.5 * gridFade);
+        v += (sheen * 0.1 + fres * 0.07 + scr * 0.04) * glass + rim * 0.1 * (0.5 + 0.5 * gridFade);
+        // frost / dust film on the panels (theme glass.haze): a soft tinted veil, thicker towards the bottom and at the seams, with a little crystalline grain
+        float frost = uFrost * (0.05 + 0.05 * (1.0 - vUv.y) + 0.05 * (1.0 - pEdge) + 0.05 * h21(floor(vec2(uAlong * 14.0, vW.y * 14.0))) + 0.04 * fres);
+        v += frost;
+        v *= smoothstep(2.5, 8.0, dCam);
         vec3 col = mix(uColA, uColB, 0.5 + 0.5 * sin(ang * 3.0 + uTime * 0.4)) * uGain;
+        col = mix(col, uFrostCol * uGain * 1.5, clamp(uFrost * 0.6 * frost / max(v, 0.02), 0.0, 0.85));
         col = mix(col, vec3(0.78, 0.86, 1.0) * uGain, clamp(sheen * 0.8 + rim, 0.0, 1.0));
         gl_FragColor = vec4(col, clamp(v, 0.0, 1.0));
       }`,

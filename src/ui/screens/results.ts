@@ -44,6 +44,8 @@ export class ResultsScreen extends BaseScreen {
   private confettiT = 0;
   private lineEls: Array<{ row: HTMLElement; amt: HTMLElement; to: number }> = [];
   private totalEl!: HTMLElement;
+  /** the coin glyph beside the TOTAL: flying coins land on it, never on the digits */
+  private totalCoin!: SVGSVGElement;
   private chip!: ReturnType<typeof creditsChip>;
   private win = false;
 
@@ -78,11 +80,12 @@ export class ResultsScreen extends BaseScreen {
       return { row, amt, to: l.amount };
     });
     this.totalEl = h('b', { class: 'num rw-total-v' }, '0');
+    this.totalCoin = coinEl();
     this.chip = creditsChip(game.credits - s.total);
     this.chip.el.classList.add('st', 'r');
     const rewards = h('div', { class: 'panel rw-panel st l', 'data-i': 3 },
       rows,
-      h('div', { class: 'rw-total' }, h('span', { class: 'kicker' }, 'Total'), h('div', { class: 'row', style: 'gap:.4em' }, coinEl(), this.totalEl)));
+      h('div', { class: 'rw-total' }, h('span', { class: 'kicker' }, 'Total'), h('div', { class: 'row', style: 'gap:.4em' }, this.totalCoin, this.totalEl)));
 
     // salvage + cup progress
     const side = h('div', { class: 'col rw-side' });
@@ -199,7 +202,7 @@ export class ResultsScreen extends BaseScreen {
       sfx('sfx:ui', { kind: 'coin' });
       const n = Math.max(1, Math.min(4, Math.ceil(l.to / 120)));
       flights.push(
-        flyCoins(l.amt, this.totalEl, n, 460, () => {
+        flyCoins(l.amt, this.totalCoin, n, 460, () => {
           running += l.to / n;
           this.totalEl.textContent = fmt(Math.round(running));
           sfx('sfx:ui', { kind: 'tick' });
@@ -216,7 +219,7 @@ export class ResultsScreen extends BaseScreen {
     haptics.play('medium');
     // fanfare: the total pays out into the credits chip
     const bank = app.game.credits - s.total;
-    await flyCoins(this.totalEl, this.chip.el, Math.max(5, Math.min(12, Math.round(s.total / 60))), 720, (i) => {
+    await flyCoins(this.totalCoin, this.chip.el, Math.max(5, Math.min(12, Math.round(s.total / 60))), 720, (i) => {
       if (i % 2 === 0) sfx('sfx:ui', { kind: 'coin' });
     });
     if (!this.alive) return;
@@ -258,5 +261,7 @@ export class ResultsScreen extends BaseScreen {
 
   override dispose(): void {
     this.alive = false;
+    // the confetti belongs to this screen: it must not carry over into the next one on the shared garage stage
+    this.g?.particles.clear();
   }
 }

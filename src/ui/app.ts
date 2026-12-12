@@ -15,7 +15,7 @@ import { getPart } from '../bots/data/parts';
 import { SLOTS } from '../bots/data/types';
 import type { GameRenderer } from '../render/renderer';
 import type { SceneRouter } from '../scenes/router';
-import { h, hex, wait } from './dom';
+import { dropLoader, h, hex, wait } from './dom';
 import { confirmDialog, installPressFeedback, setToastHost } from './kit';
 import { Stage } from './stage';
 import { BASE_CSS } from './styles';
@@ -270,6 +270,7 @@ export class App {
   /** play one fight of a cup: wipe out, run the match, wipe in to the results */
   async runFight(cup: Cup, fightIndex: number): Promise<void> {
     if (this.busy || this.inMatch) return;
+    dropLoader();
     this.busy = true;
     this.inMatch = true;
     const opp = cup.fights[fightIndex];

@@ -36,6 +36,246 @@ function tex(c: HTMLCanvasElement, srgbSpace: boolean, aniso: number): CanvasTex
   return t;
 }
 
+
+type Ctx = CanvasRenderingContext2D;
+type Len = (m: number) => number;
+const poly2 = (c: Ctx, pts: Array<[number, number]>, L: Len): void => {
+  c.beginPath();
+  pts.forEach(([x, y], i) => (i ? c.lineTo(L(x), L(y)) : c.moveTo(L(x), L(y))));
+  c.closePath();
+};
+
+/** centre emblems, drawn in the paint layer around (0,0): one per theme (floor identity) */
+const THEME_ART: Record<string, (P: Ctx, L: Len, paint: string, white: string, trim: string) => void> = {
+  // gear with a hazard-stripe ring and a bolt
+  rustbelt: (P, L, paint, white, trim) => {
+    for (let k = 0; k < 28; k++) {
+      P.save();
+      P.rotate((k / 28) * Math.PI * 2);
+      P.fillStyle = k % 2 ? paint : trim;
+      P.beginPath();
+      P.moveTo(L(1.0), -L(0.15));
+      P.lineTo(L(1.45), -L(0.1));
+      P.lineTo(L(1.45), L(0.1));
+      P.lineTo(L(1.0), L(0.15));
+      P.closePath();
+      P.fill();
+      P.restore();
+    }
+    P.fillStyle = paint;
+    P.beginPath();
+    P.arc(0, 0, L(0.95), 0, Math.PI * 2);
+    P.arc(0, 0, L(0.72), 0, Math.PI * 2, true);
+    P.fill();
+    P.fillStyle = white;
+    poly2(P, [[0.28, -0.62], [-0.46, 0.08], [-0.06, 0.08], [-0.28, 0.62], [0.5, -0.14], [0.08, -0.14], [0.4, -0.62]], L);
+    P.fill();
+  },
+  // circuit-board hub: traces to nodes, a hexagon core
+  neon: (P, L, paint, white, trim) => {
+    P.lineCap = 'round';
+    for (let k = 0; k < 8; k++) {
+      P.save();
+      P.rotate((k / 8) * Math.PI * 2 + Math.PI / 8);
+      P.strokeStyle = k % 2 ? paint : trim;
+      P.lineWidth = L(0.05);
+      P.beginPath();
+      P.moveTo(L(0.5), 0);
+      P.lineTo(L(0.95), 0);
+      P.lineTo(L(1.15), L(0.2 * (k % 2 ? 1 : -1)));
+      P.lineTo(L(1.45), L(0.2 * (k % 2 ? 1 : -1)));
+      P.stroke();
+      P.fillStyle = white;
+      P.fillRect(L(1.42), L(0.2 * (k % 2 ? 1 : -1)) - L(0.06), L(0.12), L(0.12));
+      P.restore();
+    }
+    P.fillStyle = paint;
+    P.beginPath();
+    for (let k = 0; k < 6; k++) P.lineTo(Math.cos(k * Math.PI / 3) * L(0.62), Math.sin(k * Math.PI / 3) * L(0.62));
+    P.closePath();
+    P.fill();
+    P.fillStyle = white;
+    P.beginPath();
+    for (let k = 0; k < 6; k++) P.lineTo(Math.cos(k * Math.PI / 3) * L(0.36), Math.sin(k * Math.PI / 3) * L(0.36));
+    P.closePath();
+    P.fill();
+  },
+  // eight-pointed star (two squares) inside a rosette
+  sandstorm: (P, L, paint, white, trim) => {
+    for (let k = 0; k < 16; k++) {
+      P.save();
+      P.rotate((k / 16) * Math.PI * 2);
+      P.fillStyle = k % 2 ? trim : paint;
+      P.beginPath();
+      P.arc(L(1.3), 0, L(0.15), 0, Math.PI * 2);
+      P.fill();
+      P.restore();
+    }
+    for (const rot of [0, Math.PI / 4]) {
+      P.save();
+      P.rotate(rot);
+      P.fillStyle = rot ? paint : white;
+      P.globalAlpha = 0.95;
+      P.fillRect(-L(0.9), -L(0.9), L(1.8), L(1.8));
+      P.restore();
+    }
+    P.fillStyle = trim;
+    P.beginPath();
+    for (let k = 0; k < 16; k++) { const r = k % 2 ? 0.28 : 0.6, a = (k / 16) * Math.PI * 2; P.lineTo(Math.cos(a) * L(r), Math.sin(a) * L(r)); }
+    P.closePath();
+    P.fill();
+    P.fillStyle = paint;
+    P.beginPath();
+    P.arc(0, 0, L(0.16), 0, Math.PI * 2);
+    P.fill();
+  },
+  // six-armed snowflake with side branches
+  ice: (P, L, paint, white, trim) => {
+    P.lineCap = 'round';
+    for (let k = 0; k < 6; k++) {
+      P.save();
+      P.rotate((k / 6) * Math.PI * 2);
+      P.strokeStyle = paint;
+      P.lineWidth = L(0.1);
+      P.beginPath();
+      P.moveTo(0, 0);
+      P.lineTo(L(1.4), 0);
+      P.stroke();
+      P.strokeStyle = white;
+      P.lineWidth = L(0.05);
+      for (const [d, l] of [[0.55, 0.38], [0.95, 0.3]] as const) {
+        for (const sg of [-1, 1]) {
+          P.beginPath();
+          P.moveTo(L(d), 0);
+          P.lineTo(L(d + l * 0.7), sg * L(l));
+          P.stroke();
+        }
+      }
+      P.fillStyle = trim;
+      poly2(P, [[1.4, 0], [1.28, 0.1], [1.15, 0], [1.28, -0.1]], L);
+      P.fill();
+      P.restore();
+    }
+    P.fillStyle = white;
+    P.beginPath();
+    for (let k = 0; k < 6; k++) P.lineTo(Math.cos(k * Math.PI / 3 + Math.PI / 6) * L(0.3), Math.sin(k * Math.PI / 3 + Math.PI / 6) * L(0.3));
+    P.closePath();
+    P.fill();
+  },
+  // compass rose over wave bands
+  canal: (P, L, paint, white, trim) => {
+    P.strokeStyle = trim;
+    P.lineWidth = L(0.05);
+    for (let b = 0; b < 3; b++) {
+      P.beginPath();
+      for (let i = 0; i <= 40; i++) {
+        const x = -1.5 + (i / 40) * 3;
+        const y = 1.12 + b * 0.16 + Math.sin(i * 0.9 + b) * 0.04;
+        if (Math.hypot(x, y) < 1.55) (i ? P.lineTo(L(x), L(y)) : P.moveTo(L(x), L(y)));
+      }
+      P.stroke();
+    }
+    for (let k = 0; k < 8; k++) {
+      P.save();
+      P.rotate((k / 8) * Math.PI * 2);
+      const long = k % 2 === 0;
+      P.fillStyle = long ? paint : white;
+      poly2(P, [[long ? 1.2 : 0.8, 0], [0.18, 0.12], [0, 0], [0.18, -0.12]], L);
+      P.fill();
+      P.restore();
+    }
+    P.fillStyle = white;
+    P.beginPath();
+    P.arc(0, 0, L(0.18), 0, Math.PI * 2);
+    P.fill();
+  },
+  // sunburst of feathers with a bulb ring
+  carnival: (P, L, paint, white, trim) => {
+    for (let k = 0; k < 20; k++) {
+      P.save();
+      P.rotate((k / 20) * Math.PI * 2);
+      P.fillStyle = k % 2 ? paint : trim;
+      poly2(P, [[0.45, -0.1], [1.4, -0.26], [1.4, 0.26], [0.45, 0.1]], L);
+      P.fill();
+      P.restore();
+    }
+    P.fillStyle = white;
+    for (let k = 0; k < 20; k++) {
+      const a = ((k + 0.5) / 20) * Math.PI * 2;
+      P.beginPath();
+      P.arc(Math.cos(a) * L(1.6), Math.sin(a) * L(1.6), L(0.05), 0, Math.PI * 2);
+      P.fill();
+    }
+    P.fillStyle = paint;
+    P.beginPath();
+    P.arc(0, 0, L(0.4), 0, Math.PI * 2);
+    P.fill();
+    P.fillStyle = white;
+    P.beginPath();
+    for (let k = 0; k < 10; k++) { const r = k % 2 ? 0.1 : 0.3, a = (k / 10) * Math.PI * 2 - Math.PI / 2; P.lineTo(Math.cos(a) * L(r), Math.sin(a) * L(r)); }
+    P.closePath();
+    P.fill();
+  },
+  // planet with a tilted ring and orbit arcs
+  orbital: (P, L, paint, white, trim) => {
+    P.strokeStyle = trim;
+    P.lineWidth = L(0.035);
+    P.setLineDash([L(0.25), L(0.12)]);
+    for (const r of [1.25, 1.5]) { P.beginPath(); P.arc(0, 0, L(r), 0.3, Math.PI * 1.7); P.stroke(); }
+    P.setLineDash([]);
+    P.fillStyle = paint;
+    P.beginPath();
+    P.arc(0, 0, L(0.7), 0, Math.PI * 2);
+    P.fill();
+    P.fillStyle = white;
+    P.beginPath();
+    P.arc(-L(0.18), -L(0.18), L(0.36), 0, Math.PI * 2);
+    P.fill();
+    P.save();
+    P.rotate(-0.45);
+    P.strokeStyle = white;
+    P.lineWidth = L(0.07);
+    P.beginPath();
+    P.ellipse(0, 0, L(1.15), L(0.32), 0, 0, Math.PI * 2);
+    P.stroke();
+    P.restore();
+    P.fillStyle = trim;
+    for (const [x, y, r] of [[1.2, -0.7, 0.1], [-1.05, 0.9, 0.07], [0.3, 1.3, 0.06]] as const) { P.beginPath(); P.arc(L(x), L(y), L(r), 0, Math.PI * 2); P.fill(); }
+  },
+};
+
+/** the LED-lit parts of each emblem (added to the emissive map) */
+const THEME_GLOW: Record<string, (E: Ctx, L: Len, accent: string, trim: string) => void> = {
+  rustbelt: (E, L, a) => { E.strokeStyle = a; E.lineWidth = L(0.04); E.beginPath(); E.arc(0, 0, L(0.72), 0, Math.PI * 2); E.stroke(); },
+  neon: (E, L, a, t) => {
+    E.lineWidth = L(0.035);
+    for (let k = 0; k < 8; k++) {
+      E.save();
+      E.rotate((k / 8) * Math.PI * 2 + Math.PI / 8);
+      E.strokeStyle = k % 2 ? a : t;
+      E.beginPath();
+      E.moveTo(L(0.5), 0);
+      E.lineTo(L(0.95), 0);
+      E.lineTo(L(1.15), L(0.2 * (k % 2 ? 1 : -1)));
+      E.lineTo(L(1.45), L(0.2 * (k % 2 ? 1 : -1)));
+      E.stroke();
+      E.restore();
+    }
+    E.strokeStyle = t;
+    E.beginPath();
+    for (let k = 0; k < 6; k++) E.lineTo(Math.cos(k * Math.PI / 3) * L(0.62), Math.sin(k * Math.PI / 3) * L(0.62));
+    E.closePath();
+    E.stroke();
+  },
+  sandstorm: (E, L, a, t) => { E.strokeStyle = t; E.lineWidth = L(0.03); for (const rot of [0, Math.PI / 4]) { E.save(); E.rotate(rot); E.strokeRect(-L(0.9), -L(0.9), L(1.8), L(1.8)); E.restore(); } void a; },
+  ice: (E, L, a, t) => { E.strokeStyle = t; E.lineWidth = L(0.035); for (let k = 0; k < 6; k++) { E.save(); E.rotate((k / 6) * Math.PI * 2); E.beginPath(); E.moveTo(L(0.2), 0); E.lineTo(L(1.4), 0); E.stroke(); E.restore(); } void a; },
+  canal: (E, L, a, t) => { E.strokeStyle = t; E.lineWidth = L(0.035); for (let b = 0; b < 3; b++) { E.beginPath(); E.arc(0, L(1.5), L(0.38 + b * 0.16), Math.PI * 1.15, Math.PI * 1.85); E.stroke(); } void a; },
+  carnival: (E, L, a, t) => {
+    for (let k = 0; k < 20; k++) { const an = ((k + 0.5) / 20) * Math.PI * 2; E.fillStyle = k % 2 ? a : t; E.beginPath(); E.arc(Math.cos(an) * L(1.6), Math.sin(an) * L(1.6), L(0.06), 0, Math.PI * 2); E.fill(); }
+  },
+  orbital: (E, L, a, t) => { E.strokeStyle = t; E.lineWidth = L(0.03); E.setLineDash([L(0.25), L(0.12)]); for (const r of [1.25, 1.5]) { E.beginPath(); E.arc(0, 0, L(r), 0.3, Math.PI * 1.7); E.stroke(); } E.setLineDash([]); void a; },
+};
+
 /**
  * Procedural arena floor: dark concrete / steel plate with seams, scuffs, a worn painted octagon + centre logo.
  * Canvas maps square [-R, R]^2 (world x -> px x, world z -> px y). Three canvases: albedo, roughness (G), emissive.
@@ -202,39 +442,13 @@ export function buildFloorTextures(theme: ArenaTheme, size: number, extent: numb
     P.restore();
   }
   P.fillStyle = paint;
-  if (theme.logo === 'bolt') {
-    const pts: Array<[number, number]> = [[0.32, -1.15], [-0.62, 0.1], [-0.08, 0.1], [-0.38, 1.15], [0.66, -0.2], [0.1, -0.2], [0.5, -1.15]];
-    P.beginPath();
-    pts.forEach(([x, y], i) => (i ? P.lineTo(L(x), L(y)) : P.moveTo(L(x), L(y))));
-    P.closePath();
-    P.fill();
-  } else if (theme.logo === 'star') {
-    P.beginPath();
-    for (let k = 0; k < 16; k++) {
-      const r = k % 2 ? 0.5 : 1.2;
-      const a = (k / 16) * Math.PI * 2 - Math.PI / 2;
-      const x = Math.cos(a) * L(r), y = Math.sin(a) * L(r);
-      k ? P.lineTo(x, y) : P.moveTo(x, y);
-    }
-    P.closePath();
-    P.fill();
-  } else {
-    // ring logo: eight blades around a hub
-    for (let k = 0; k < 8; k++) {
-      P.save();
-      P.rotate((k / 8) * Math.PI * 2);
-      P.beginPath();
-      P.moveTo(L(0.35), -L(0.12));
-      P.lineTo(L(1.25), -L(0.34));
-      P.lineTo(L(1.25), L(0.04));
-      P.lineTo(L(0.35), L(0.12));
-      P.closePath();
-      P.fill();
-      P.restore();
-    }
+  const white = srgb(0xf2f2f2, 0.88);
+  const art = THEME_ART[theme.id];
+  if (art) art(P, L, paint, white, srgb(theme.trim, 0.95));
+  else {
     P.beginPath();
     P.arc(0, 0, L(0.36), 0, Math.PI * 2);
-    P.fillStyle = srgb(0xf2f2f2, 0.9);
+    P.fillStyle = white;
     P.fill();
   }
   P.restore();
@@ -385,6 +599,11 @@ export function buildFloorTextures(theme: ArenaTheme, size: number, extent: numb
   oct(4.74).forEach(([x, z], i) => (i ? E.lineTo(W(x), W(z)) : E.moveTo(W(x), W(z))));
   E.closePath();
   E.stroke();
+  // theme art inlays (LED lit parts of the centre emblem)
+  E.save();
+  E.translate(cx, cz);
+  THEME_GLOW[theme.id]?.(E, L, srgb(accent, 1), srgb(theme.trim, 1));
+  E.restore();
   // small glow pads at the starting marks
   for (const sx of [-1, 1]) {
     E.fillStyle = srgb(accent, 0.8);
