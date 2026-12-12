@@ -71,7 +71,11 @@ float rRough = 0.5; float rMetal = 0.0; float rH = 0.0; float rAO = 1.0; vec3 rE
   float far = smoothstep(0.0025, 0.009, fw);           // fine detail fades with distance (no shimmer)
   float grime = smoothstep(0.34, 0.0, P.y) * 0.5;
   vec3 vc = uVin[int(clamp(rVar, 0.0, 3.0))];
+#ifdef RING_LITE
+  float grainN = 0.5;
+#else
   float grainN = rvn(P.xy * 130.0 + P.zz * 70.0) * 0.5 + rvn(P.xz * 90.0 + P.yy * 60.0) * 0.5;
+#endif
   if (rId < 0.5) {
     // ---- wall panel pad ----
     float pw = (uWallLen - 0.05) / 5.0;
@@ -171,6 +175,7 @@ float metalnessFactor = rMetal;
 `;
 const FRAG_NORMAL = /* glsl */ `
 #include <normal_fragment_maps>
+#ifndef RING_LITE
 {
   vec3 vx = dFdx(-vViewPosition), vy = dFdy(-vViewPosition);
   float hx = dFdx(rH), hy = dFdy(rH);
@@ -179,6 +184,7 @@ const FRAG_NORMAL = /* glsl */ `
   vec3 gr = sign(det) * (hx * r1 + hy * r2);
   normal = normalize(abs(det) * normal - gr);
 }
+#endif
 `;
 const FRAG_AO = /* glsl */ `
 #include <lights_fragment_end>
@@ -192,7 +198,7 @@ export interface RingMaterial {
 }
 
 /** Build the ring material for a theme. `wallC` is the apothem of the wall centre line, `platA` the platform apothem (used for panel layout). */
-export function createRingMaterial(theme: ArenaTheme, env: Texture, wallC: number, platA: number, T8: number): RingMaterial {
+export function createRingMaterial(theme: ArenaTheme, env: Texture, wallC: number, platA: number, T8: number, lite = false): RingMaterial {
   const lift = (c: number, k: number, tint = 0): Color => new Color(c).multiplyScalar(k).lerp(new Color(theme.accent), tint);
   const uniforms = {
     uVin: new Uniform([
@@ -221,6 +227,7 @@ export function createRingMaterial(theme: ArenaTheme, env: Texture, wallC: numbe
       .replace('#include <normal_fragment_maps>', FRAG_NORMAL)
       .replace('#include <lights_fragment_end>', FRAG_AO);
   };
-  m.customProgramCacheKey = (): string => 'ring-v1';
+  if (lite) m.defines = { RING_LITE: '' };
+  m.customProgramCacheKey = (): string => (lite ? 'ring-v1-lite' : 'ring-v1');
   return { material: m, dispose: () => m.dispose() };
 }

@@ -171,7 +171,7 @@ export class ArenaScene implements GameScene {
     this.scene.add(structure);
     this.solids.push(structure);
     // the ring: padded wall, corner pads, quilted apron skirt, steel frame (own procedural material)
-    this.ringMat = createRingMaterial(theme, this.envTex, ARENA.wallA + ARENA.wallT / 2, ARENA.platA, T8);
+    this.ringMat = createRingMaterial(theme, this.envTex, ARENA.wallA + ARENA.wallT / 2, ARENA.platA, T8, quality.tier === 'low');
     const ring = new Mesh(geo.ring, this.ringMat.material);
     ring.receiveShadow = true;
     ring.frustumCulled = false;
@@ -264,7 +264,7 @@ export class ArenaScene implements GameScene {
     this.mats.push(screenMat, coneMat, poolMat, bdMat, ribbonMat, barrierMat);
 
     // ---- crowd ---------------------------------------------------------------------------------
-    const nearBudget = quality.tier === 'high' ? 240 : quality.tier === 'med' ? 170 : 120;
+    const nearBudget = quality.tier === 'high' ? 200 : quality.tier === 'med' ? 150 : 100;
     this.crowd = createCrowd(theme, this.uniforms, geo.tiers, quality.crowd, nearBudget);
     for (const m of this.crowd.meshes) this.scene.add(m);
 

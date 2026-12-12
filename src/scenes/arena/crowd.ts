@@ -134,7 +134,6 @@ export function personNear(): PersonLod {
   ellipsoid(g, 0, 1.62, 0.005, 0.088, 0.115, 0.1, 7, 3, 1);
   ellipsoid(g, 0, 1.655, -0.012, 0.098, 0.095, 0.108, 7, 2, 2, true);
   // ears, nose (skin, move with the head) and a collar flare round the neck
-  for (const sx of [-1, 1]) ellipsoid(g, sx * 0.09, 1.618, 0.0, 0.014, 0.03, 0.02, 4, 1, 1);
   ellipsoid(g, 0, 1.603, 0.098, 0.016, 0.026, 0.022, 4, 1, 1);
   loft(g, [{ y: 1.36, rx: 0.135, rz: 0.095 }, { y: 1.4, rx: 0.088, rz: 0.07 }, { y: 1.445, rx: 0.062, rz: 0.058 }], 6, 0, {});
   // arms (shoulder at y 1.36, elbow t = 0.5): 5-sided, 3 rings

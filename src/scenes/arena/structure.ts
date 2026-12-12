@@ -134,8 +134,8 @@ export function buildArenaGeometry(theme: ArenaTheme): ArenaGeometry {
     for (let i = 0; i < 5; i++) {
       const x = -len * 0.45 + i * (len * 0.9) / 4;
       gg.cbox([0.06, 0.34, 0.075], 0.014, { p: [x, -0.215, 0.025], m: Ring.STEEL });
-      gg.bolt([x, -0.12, 0.062], [0, 0, 1], 0.014, 0.008, { m: Ring.CHROME });
-      gg.bolt([x, -0.31, 0.062], [0, 0, 1], 0.014, 0.008, { m: Ring.CHROME });
+      gg.box([0.024, 0.024, 0.01], { p: [x, -0.12, 0.066], m: Ring.CHROME });
+      gg.box([0.024, 0.024, 0.01], { p: [x, -0.31, 0.066], m: Ring.CHROME });
     }
   });
 
@@ -147,10 +147,9 @@ export function buildArenaGeometry(theme: ArenaTheme): ArenaGeometry {
     const pw = (len - 0.05) / n;
     for (let i = 0; i < n; i++) {
       const x = -len / 2 + 0.025 + pw * (i + 0.5);
-      gg.rbox([pw - 0.06, 0.36, A.wallT], 0.085, 3, { p: [x, 0.35, 0], m: Ring.PAD, v: i % 2 ? 1 : 0 });
+      gg.rbox([pw - 0.06, 0.36, A.wallT], 0.085, 2, { p: [x, 0.35, 0], m: Ring.PAD, v: i % 2 ? 1 : 0 });
       // buckle plate on the inner face, a bolt each side
-      gg.cbox([0.2, 0.05, 0.02], 0.008, { p: [x, 0.35, -A.wallT * 0.5 - 0.006], m: Ring.CHROME });
-      for (const sx of [-1, 1]) gg.bolt([x + sx * 0.085, 0.35, -A.wallT * 0.5 - 0.016], [0, 0, -1], 0.011, 0.007, { m: Ring.CHROME });
+      gg.box([0.2, 0.05, 0.02], { p: [x, 0.35, -A.wallT * 0.5 - 0.006], m: Ring.CHROME });
     }
     // recessed ribbon bay (the sponsor ribbon quad floats on its inner face) + a top cap rail
     gg.cbox([len * 0.985, 0.4, A.wallT * 0.86], 0.02, { p: [0, 0.71, A.wallT * 0.03], m: Ring.RUBBER });
@@ -160,9 +159,8 @@ export function buildArenaGeometry(theme: ArenaTheme): ArenaGeometry {
     // under-rail grille + bolts on every stile
     for (let i = 0; i <= n; i++) {
       const x = -len / 2 + 0.025 + pw * i;
-      gg.cbox([0.07, 0.4, A.wallT + 0.02], 0.012, { p: [x, 0.71, 0], m: Ring.STEEL });
-      gg.bolt([x, 0.82, -A.wallT * 0.5 - 0.012], [0, 0, -1], 0.012, 0.008, { m: Ring.CHROME });
-      gg.bolt([x, 0.6, -A.wallT * 0.5 - 0.012], [0, 0, -1], 0.012, 0.008, { m: Ring.CHROME });
+      gg.box([0.07, 0.4, A.wallT + 0.02], { p: [x, 0.71, 0], m: Ring.STEEL }, 0.15);
+      gg.box([0.026, 0.026, 0.012], { p: [x, 0.82, -A.wallT * 0.5 - 0.016], m: Ring.CHROME });
     }
     // polycarbonate frame above the wall: only the low bottom rail is geometry (a solid top rail / stanchions would block the broadcast
     // cameras that look over the wall); the panel seams and the lit top bevel are drawn in the barrier shader
@@ -172,16 +170,16 @@ export function buildArenaGeometry(theme: ArenaTheme): ArenaGeometry {
   eachVertex(rg, wallC, (gg, k) => {
     // corner pad: thick padded sleeve in the team colour (red west, blue east, neutral elsewhere), ratchet straps with chrome buckles
     // and a turnbuckle bar on the ring-facing side
-    gg.cyl(0.2, 0.225, 1.2, 12, 0.025, { p: [0, 0.72, 0], m: Ring.POST, v: postTeam(k) === 1 ? 0 : postTeam(k), bevelSeg: 1 });
+    gg.cyl(0.2, 0.225, 1.2, 12, 0.02, { p: [0, 0.72, 0], m: Ring.POST, v: postTeam(k) === 1 ? 0 : postTeam(k), bevelSeg: 1 });
     for (const yy of [0.34, 0.74, 1.14]) {
-      gg.cyl(0.222, 0.222, 0.04, 12, 0.006, { p: [0, yy, 0], m: Ring.STEEL });
-      gg.cbox([0.075, 0.09, 0.035], 0.01, { p: [0, yy, -0.232], m: Ring.CHROME });
+      gg.cyl(0.222, 0.222, 0.04, 12, 0, { p: [0, yy, 0], m: Ring.STEEL });
+      gg.box([0.075, 0.09, 0.035], { p: [0, yy, -0.232], m: Ring.CHROME });
     }
-    gg.cyl(0.24, 0.24, 0.1, 12, 0.012, { p: [0, 1.36, 0], m: Ring.STEEL, e: 0.2 });
-    gg.cyl(0.25, 0.27, 0.16, 12, 0.012, { p: [0, 0.07, 0], m: Ring.RUBBER });
+    gg.cyl(0.24, 0.24, 0.1, 12, 0, { p: [0, 1.36, 0], m: Ring.STEEL, e: 0.2 });
+    gg.cyl(0.25, 0.27, 0.16, 12, 0, { p: [0, 0.07, 0], m: Ring.RUBBER });
     // turnbuckle: a steel bar up the inner face with two chrome barrels
     gg.cyl(0.011, 0.011, 0.86, 6, 0, { p: [0, 0.74, -0.215], m: Ring.STEEL, facet: true });
-    for (const yy of [0.5, 0.98]) gg.cyl(0.024, 0.024, 0.1, 8, 0.004, { p: [0, yy, -0.215], m: Ring.CHROME, facet: true });
+    for (const yy of [0.5, 0.98]) gg.cyl(0.024, 0.024, 0.1, 6, 0, { p: [0, yy, -0.215], m: Ring.CHROME, facet: true });
     // barrier mast above the corner pad
     gg.cyl(0.07, 0.09, 0.95, 8, 0.01, { p: [0, 1.82, 0], m: Ring.STEEL, facet: true });
     gg.cyl(0.11, 0.11, 0.1, 8, 0.01, { p: [0, 2.34, 0], m: Ring.CHROME, facet: true });
