@@ -563,22 +563,45 @@ export class World {
     let bestScore = -1e9;
     let bs = 0;
     let bt = 0;
+    const aimsBody = a.aimPref !== 'arms';
+    let far: WorldHurt | null = null;
+    let farD = 1e9;
+    let fs = 0;
+    let ft = 0;
     for (let i = 0; i < d.hurt.length; i++) {
       const w = d.hurt[i];
       if (!w.alive) continue;
       const dsq = segSegDistSq(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z, w.ax, w.ay, w.az, w.bx, w.by, w.bz, seg);
       const reach = rs + w.r;
-      if (dsq > reach * reach) continue;
+      const isArmW = w.part === 'armL' || w.part === 'armR' || w.part === 'fistL' || w.part === 'fistR';
+      // a shot aimed at the head or the body that has only reached a forearm is still carried a hand's breadth on to what it was aimed at
+      if (dsq > reach * reach) {
+        const wt = w.part === 'head' ? 'head' : w.part === 'chest' ? 'chest' : w.part === 'core' ? 'core' : 'legs';
+        if (aimsBody && !isArmW && dsq < farD && dsq <= (reach + 0.14) * (reach + 0.14) && ((a.aimPref ? matchesPref(a.aimPref, w.part) : false) || h.aim.includes(wt))) {
+          far = w;
+          farD = dsq;
+          fs = seg.s;
+          ft = seg.t;
+        }
+        continue;
+      }
       const depth = reach - Math.sqrt(dsq);
       let score = depth;
       score += aimBonus(h, w.part);
       if (a.aimPref && matchesPref(a.aimPref, w.part)) score += 0.7;
+      // a shot that is aimed at the head or the body goes through to it when it can: forearms only take what has nowhere else to go
+      else if (a.aimPref !== 'arms' && (w.part === 'armL' || w.part === 'armR' || w.part === 'fistL' || w.part === 'fistR')) score -= 0.5;
       if (score > bestScore) {
         bestScore = score;
         best = w;
         bs = seg.s;
         bt = seg.t;
       }
+    }
+    if (far && best && (best.part === 'armL' || best.part === 'armR' || best.part === 'fistL' || best.part === 'fistR')) {
+      best = far;
+      bs = fs;
+      bt = ft;
     }
     if (!best) return;
     if (d.evades(cm.id)) {
