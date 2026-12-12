@@ -25,6 +25,19 @@ export interface MatchOptions {
   label?: string;
 }
 
+/** per-fighter numbers for the results screen's performance summary (knockdowns = times this fighter was put down) */
+export interface FighterStats {
+  thrown: number;
+  landed: number;
+  blocked: number;
+  evaded: number;
+  parried: number;
+  specialUses: number;
+  specialHits: number;
+  knockdowns: number;
+  maxCombo: number;
+}
+
 export interface MatchResult {
   winner: 'player' | 'enemy';
   method: LossMethod;
@@ -34,6 +47,8 @@ export interface MatchResult {
   damageTaken: number;
   /** the player left from the pause menu (no win / loss) */
   quit?: boolean;
+  /** strikes, specials, knockdowns ...; absent on a quit */
+  stats?: { player: FighterStats; enemy: FighterStats };
 }
 
 /**

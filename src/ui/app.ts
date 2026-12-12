@@ -409,7 +409,8 @@ export class App {
     if (id === 'vs') p.fight = (params.fight as number) ?? 0;
     if (id === 'results' && !this.lastResult) {
       const cup = CUP_BY_ID[cupId] ?? CUPS[0];
-      const sample: MatchResult = { winner: 'player', method: 'KO_HEAD', time: 34.2, detachedByPlayer: 1, damageDealt: 1400, damageTaken: 180 };
+      const sample: MatchResult = { winner: 'player', method: 'KO_HEAD', time: 34.2, detachedByPlayer: 1, damageDealt: 1400, damageTaken: 180,
+        stats: { player: { thrown: 37, landed: 24, blocked: 4, evaded: 6, parried: 1, specialUses: 3, specialHits: 2, knockdowns: 0, maxCombo: 5 }, enemy: { thrown: 21, landed: 7, blocked: 5, evaded: 3, parried: 0, specialUses: 1, specialHits: 0, knockdowns: 2, maxCombo: 2 } } };
       // sample settlement without touching the save
       this.lastResult = { settlement: sampleSettlement(cup), match: sample, cup, fight: 0 };
       p.sample = true;
