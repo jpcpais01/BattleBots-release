@@ -34,11 +34,12 @@ for (const dir of [1, -1] as const) {
 
 // ---- duck / bob: deep knee bend under a swinging strike ---------------------------------------------------------------------
 add({
+  // down with the knees and the hips sitting back (the head drops under the punch without diving into the other bot's belly)
   id: 'duck', kind: 'dodge', blendIn: 0.04,
   segs: [
     seg(ANT, 0.055, E.out2, { pDrop: 0.2, sPitch: 0.26, ay0: 0.32, az0: 0.32, ay1: 0.34, az1: 0.28 }),
-    seg(ACT, 0.13, E.sinIO, { pDrop: 0.55, sPitch: 0.6, cPitch: 0.14, nPitch: 0.16, pZ: 0.0, sYaw: -0.18, pYaw: -0.1, ay0: 0.4, az0: 0.3, aex0: 0.5, ay1: 0.42, az1: 0.26, aex1: 0.4 }),
-    seg(ACT, 0.12, E.lin, { pDrop: 0.55, sPitch: 0.6, cPitch: 0.14, nPitch: 0.16, pZ: 0.0, sYaw: -0.18, pYaw: -0.1, ay0: 0.4, az0: 0.3, aex0: 0.5, ay1: 0.42, az1: 0.26, aex1: 0.4 }),
+    seg(ACT, 0.13, E.sinIO, { pDrop: 0.6, sPitch: 0.44, cPitch: 0.1, nPitch: 0.2, pZ: -0.13, sYaw: -0.18, pYaw: -0.1, ay0: 0.4, az0: 0.3, aex0: 0.5, ay1: 0.42, az1: 0.26, aex1: 0.4 }),
+    seg(ACT, 0.12, E.lin, { pDrop: 0.6, sPitch: 0.44, cPitch: 0.1, nPitch: 0.2, pZ: -0.13, sYaw: -0.18, pYaw: -0.1, ay0: 0.4, az0: 0.3, aex0: 0.5, ay1: 0.42, az1: 0.26, aex1: 0.4 }),
     seg(REC, 0.22, E.sinIO),
   ],
   iframes: [0.04, 0.3], evades: SWINGS, moveMul: 0.25,
