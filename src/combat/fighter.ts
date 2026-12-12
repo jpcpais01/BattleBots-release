@@ -1,4 +1,5 @@
-import { Box3, Vector3 } from 'three';
+import { Box3, Quaternion, Vector3 } from 'three';
+import { newSegHit, segSegDistSq } from './geometry';
 import { Animator } from '../anim/animator';
 import { angleDiff, clamp, damp, hyp2, hyp3 } from '../anim/curves';
 import { MOVES } from '../anim/library';
@@ -18,6 +19,11 @@ export const SPECIAL_MOVE: Record<string, string> = {
 const FIST_KEY = { L: 'fist.L.strike', R: 'fist.R.strike' } as const;
 const SOLE_KEY = { L: 'foot.L.sole', R: 'foot.R.sole' } as const;
 const _v = new Vector3();
+const _cq = new Quaternion();
+const _cp = new Vector3();
+const _cseg = newSegHit();
+/** hurt capsules are drawn generously for hit tests; the visible shell is about this fraction of their radius */
+const VIS_R = 0.8;
 const _v2 = new Vector3();
 
 /** world-space capsule of one hurtbox, refreshed once per sim step */
@@ -881,6 +887,111 @@ export class Fighter {
   setLastHit(dx: number, dz: number): void {
     this.hitDx = dx;
     this.hitDz = dz;
+  }
+
+  // ---- contact -------------------------------------------------------------------------------------
+
+  /** hurt indices [forearm, hand] per arm index (0 lead, 1 rear), resolved on first use */
+  private armHurt: number[][] | null = null;
+  /** diagnostics: summed hand correction this step (m) */
+  contactPush = 0;
+
+  private readonly cNeed = [new Vector3(), new Vector3()];
+  /** applied (smoothed) hand correction per arm, world space */
+  private readonly cOff = [new Vector3(), new Vector3()];
+
+  /** world-space push that takes arm `i` (hand + forearm) out of the opponent's capsules; false when there is no overlap */
+  private contactNeed(i: number, armShare: number, out: Vector3): boolean {
+    const opp = this.opp;
+    let px = 0, py = 0, pz = 0;
+    for (let c = 0; c < 2; c++) {
+      const hi = this.armHurt![i][c];
+      if (hi < 0) continue;
+      const h = this.hurt[hi];
+      if (!h.alive) continue;
+      for (let j = 0; j < opp.hurt.length; j++) {
+        const o = opp.hurt[j];
+        if (!o.alive) continue;
+        const reach = (h.r + o.r) * VIS_R;
+        const dsq = segSegDistSq(h.ax, h.ay, h.az, h.bx, h.by, h.bz, o.ax, o.ay, o.az, o.bx, o.by, o.bz, _cseg);
+        if (dsq >= reach * reach) continue;
+        const d = Math.sqrt(dsq);
+        const s = _cseg.s, t = _cseg.t;
+        let nx = h.ax + (h.bx - h.ax) * s - (o.ax + (o.bx - o.ax) * t);
+        let ny = h.ay + (h.by - h.ay) * s - (o.ay + (o.by - o.ay) * t);
+        let nz = h.az + (h.bz - h.az) * s - (o.az + (o.bz - o.az) * t);
+        if (d > 1e-4) { nx /= d; ny /= d; nz /= d; } else { nx = this.x - opp.x; ny = 0; nz = this.z - opp.z; const l = hyp2(nx, nz) || 1; nx /= l; nz /= l; }
+        const oArm = o.part === 'armL' || o.part === 'armR' || o.part === 'fistL' || o.part === 'fistR';
+        // the hand moves its own capsule fully; the forearm only near the wrist; arm-on-arm is shared with the other bot
+        const w = (c === 1 ? 1 : 0.25 + 0.75 * s) * (oArm ? armShare : 1);
+        const pen = (reach - d) * w;
+        px += nx * pen; py += ny * pen; pz += nz * pen;
+      }
+    }
+    if (hyp3(px, py, pz) < 0.004) return false;
+    out.set(px, py, pz);
+    return true;
+  }
+
+  /**
+   * Real contact (after both bodies are posed and hits were tested): a fist or forearm that would sink into the other bot's head, body or
+   * arms is pushed back to the surface and the arm is re-solved, so a guard stops a punch on the gloves, a landed punch stops on the plate
+   * and two guards rest against each other instead of passing through. Arm-on-arm contact is split between the two bots.
+   */
+  contactPass(armShare = 0.5): void {
+    this.contactPush = 0;
+    const opp = this.opp;
+    const cm = this.runner.cm;
+    if (this.state === 'clinch' || this.state === 'ko' || this.lyingAmt() > 0.05 || opp.lyingAmt() > 0.3 || (this.state === 'move' && cm && (cm.def.hit?.grab || cm.def.hit?.push))) {
+      this.cOff[0].set(0, 0, 0);
+      this.cOff[1].set(0, 0, 0);
+      return;
+    }
+    if (!this.armHurt) {
+      this.armHurt = [0, 1].map((i) => {
+        const sd = this.anim.sideOf(i);
+        return [this.hurt.findIndex((h) => h.id === `forearm.${sd}`), this.hurt.findIndex((h) => h.id === `hand.${sd}`)];
+      });
+    }
+    const chest = this.bot.joints.chest;
+    const need = this.cNeed;
+    need[0].set(0, 0, 0);
+    need[1].set(0, 0, 0);
+    // two passes measure the full correction (the first push can slide a forearm onto something else)
+    for (let it = 0; it < 2; it++) {
+      let moved = false;
+      for (let i = 0; i < 2; i++) {
+        if (!this.armPresent(i) || this.anim.limp[i]) continue;
+        if (!this.contactNeed(i, armShare, _cp)) continue;
+        need[i].add(_cp);
+        chest.getWorldQuaternion(_cq).invert();
+        this.anim.contactArm(i, _cp.copy(need[i]).applyQuaternion(_cq));
+        moved = true;
+      }
+      if (!moved) break;
+      this.updateHurt();
+    }
+    // the applied correction is a servo, not a teleport: it engages fast (a guard stops a fist within a frame or two) and lets go smoothly
+    const dt = 1 / 60;
+    for (let i = 0; i < 2; i++) {
+      const off = this.cOff[i];
+      const n = need[i];
+      const nl = n.length();
+      if (nl > 0.3) n.multiplyScalar(0.3 / nl);
+      const ol = off.length();
+      if (nl >= ol) {
+        _cp.subVectors(n, off);
+        const l = _cp.length();
+        const mx = 0.075;
+        off.addScaledVector(_cp, l > mx ? mx / l : 1);
+      } else off.lerp(n, 1 - Math.exp(-14 * dt));
+      if (off.lengthSq() < 1e-6 && nl === 0) { off.set(0, 0, 0); if (ol === 0) continue; }
+      chest.getWorldQuaternion(_cq).invert();
+      this.anim.contactArm(i, _cp.copy(off).applyQuaternion(_cq));
+      this.contactPush += off.length();
+    }
+    this.updateHurt();
+    if (this.contactPush > 0) this.refreshSources();
   }
 
   // ---- animation ------------------------------------------------------------------------------------

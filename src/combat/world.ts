@@ -126,6 +126,10 @@ export class World {
     if (this.live && !this.over) {
       this.detect(a, b);
       this.detect(b, a);
+    }
+    a.contactPass();
+    b.contactPass(1);
+    if (this.live && !this.over) {
       this.tickBleed(a, dt);
       this.tickBleed(b, dt);
     }

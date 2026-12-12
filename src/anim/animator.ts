@@ -55,6 +55,13 @@ const FOOT_SLEW = 8.5;
  * for legs (planted/stepping or kicking) and arms (pose targets blended with the attack-aim target), spine
  * / chest twist with head look-at. Results are stored for render interpolation between sim steps.
  */
+/** slerp `q` back toward `p` so it is at most MAX_JOINT_STEP away */
+function capStep(q: Quaternion, p: Quaternion): void {
+  const d = Math.min(1, Math.abs(p.x * q.x + p.y * q.y + p.z * q.z + p.w * q.w));
+  const ang = 2 * Math.acos(d);
+  if (ang > MAX_JOINT_STEP) q.copy(_ql.copy(p).slerp(q, MAX_JOINT_STEP / ang));
+}
+
 export class Animator {
   readonly bot: Bot;
   readonly runner: MoveRunner;
@@ -841,6 +848,9 @@ export class Animator {
       }
       _pole.set(side * out[CHI.aex[i]], out[CHI.aey[i]], -0.15);
       if (this.armPerpOk[i] && !instant) limitPoleTwist(_v2, _v1, _pole, this.armPerp[i], 0.42);
+      this.armT[i].copy(_v1);
+      this.armPole[i].copy(_pole);
+      this.armTOk[i] = true;
       solveTwoBone(_v2, _v1, r.upper, r.fore, _pole, _res, 1);
       this.armPerp[i].copy(_res.perp);
       this.armPerpOk[i] = true;
@@ -855,6 +865,43 @@ export class Animator {
       eul(J.hand[k].quaternion, out[CHI.awp[i]], out[CHI.awr[i]] * side, 0);
       this.lim(J.hand[k].quaternion, JI.hand + ao);
     }
+  }
+
+  /** final IK target and pole of each arm this step (chest space): the contact pass re-solves from here */
+  readonly armT = [new Vector3(), new Vector3()];
+  readonly armPole = [new Vector3(), new Vector3()];
+  readonly armTOk = [false, false];
+
+  /**
+   * Contact pass (World, after both bodies are posed): arm `i` is re-solved with its hand target moved by `off` (chest space), so a fist or
+   * forearm that would sink into the other bot rests on its surface instead. The hand keeps its wrist pose. Callable repeatedly: it always
+   * starts from the step's own target, `off` is the total correction.
+   */
+  contactArm(i: number, off: Vector3): void {
+    if (!this.armPresent[i] || !this.armTOk[i]) return;
+    const r = this.bot.rig;
+    const J = this.bot.joints;
+    const k = this.sideOf(i);
+    _v2.set(this.signOf(i) * r.shoulderX, r.shoulderY, 0);
+    _v1.copy(this.armT[i]).add(off);
+    _v3.subVectors(_v1, _v2);
+    const d = _v3.length();
+    const reach = this.A * 0.982;
+    if (d > reach) _v1.copy(_v2).addScaledVector(_v3, reach / d);
+    _pole.copy(this.armPole[i]);
+    limitPoleTwist(_v2, _v1, _pole, this.armPerp[i], 0.42);
+    solveTwoBone(_v2, _v1, r.upper, r.fore, _pole, _res, 1);
+    this.armPerp[i].copy(_res.perp);
+    applyLimbPole(_res, -1, _qa, _qb);
+    const ao = k === 'L' ? 0 : 1;
+    // the correction never turns a joint faster than the servo budget (a hand shoved across the shoulder would whip the arm)
+    capStep(_qa, this.prevQ[JI.upperArm + ao]);
+    capStep(_qb, this.prevQ[JI.forearm + ao]);
+    J.upperArm[k].quaternion.copy(_qa);
+    J.forearm[k].quaternion.copy(_qb);
+    this.currQ[JI.upperArm + ao].copy(_qa);
+    this.currQ[JI.forearm + ao].copy(_qb);
+    J.upperArm[k].updateMatrixWorld(true);
   }
 
   /** hands flagged here are re-solved by `resolveArms` */
