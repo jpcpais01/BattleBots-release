@@ -257,6 +257,98 @@ export function buildArenaGeometry(theme: ArenaTheme): ArenaGeometry {
     });
   }
 
+  // ---- ringside set dressing: corner stations, ring steps, broadcast desk, camera operators, tunnel gate ------------------
+  /** a simple seated / standing person built from the kit (silhouette quality: seen across the media zone) */
+  const person = (gg: Geo, p: V3, yaw: number, o: { sit?: boolean; shirt: number; skin?: number; headset?: boolean }): void => {
+    gg.group({ p, r: [0, yaw, 0] }, (pg) => {
+      const sit = !!o.sit;
+      const hipY = sit ? 0.46 : 0.92;
+      if (sit) {
+        pg.cbox([0.34, 0.12, 0.46], 0.04, { p: [0, 0.46, 0.08], m: D, v: Var.B });
+        for (const sx of [-1, 1]) pg.cbox([0.13, 0.12, 0.46], 0.04, { p: [sx * 0.11, 0.5, 0.3], m: D, v: Var.B });
+        for (const sx of [-1, 1]) pg.cbox([0.12, 0.46, 0.12], 0.04, { p: [sx * 0.11, 0.24, 0.52], m: D, v: Var.B });
+      } else {
+        for (const sx of [-1, 1]) pg.cbox([0.14, 0.9, 0.16], 0.05, { p: [sx * 0.1, 0.45, 0], m: D, v: Var.B });
+      }
+      pg.cbox([0.4, 0.55, 0.24], 0.1, { p: [0, hipY + 0.3, 0], m: o.shirt, v: Var.C });
+      pg.cbox([0.5, 0.14, 0.24], 0.06, { p: [0, hipY + 0.52, 0], m: o.shirt, v: Var.C });
+      for (const sx of [-1, 1]) pg.cbox([0.11, 0.5, 0.12], 0.04, { p: [sx * 0.29, hipY + 0.3, sit ? 0.12 : 0.02], r: [sit ? -0.9 : 0, 0, sx * 0.08], m: o.shirt, v: Var.C });
+      pg.cbox([0.1, 0.1, 0.1], 0.03, { p: [0, hipY + 0.66, 0], m: M, v: Var.C });
+      pg.sphere(0.115, { p: [0, hipY + 0.84, 0], radial: 10, rings: 6, m: M, v: Var.C });
+      if (o.headset) {
+        pg.cbox([0.26, 0.03, 0.03], 0.01, { p: [0, hipY + 0.97, 0], m: D });
+        pg.cbox([0.03, 0.03, 0.1], 0.01, { p: [0.1, hipY + 0.82, 0.1], m: D });
+      }
+    });
+  };
+  const atEdge = (gg: Geo, k: number, apothem: number, fn: (g2: Geo) => void, dx = 0, y0 = 0): void => {
+    const th = k * (Math.PI / 4);
+    const nx = Math.cos(th), nz = Math.sin(th), tx = -nz, tz = nx;
+    gg.group({ p: [nx * apothem + tx * dx, y0, nz * apothem + tz * dx], r: [0, HP - th, 0] }, fn);
+  };
+  // corner stations at two opposite ring corners: stool, bucket, towel rack, water bottles, cornerman
+  for (const k of [2, 6]) {
+    const th = (k + 0.5) * (Math.PI / 4);
+    const r = (A.platA + 0.85) / C8;
+    const cs = Math.cos(th), sn = Math.sin(th);
+    const station = k === 2 ? P : S;
+    g.group({ p: [cs * r, A.apronY, sn * r], r: [0, HP - th, 0] }, (gg) => {
+      gg.cbox([1.3, 0.05, 1.1], 0.02, { p: [0, 0.03, 0], m: station, v: Var.C });
+      gg.cyl(0.17, 0.2, 0.7, 10, 0.012, { p: [-0.3, 0.38, 0.1], m: S, v: Var.C });
+      gg.cyl(0.17, 0.17, 0.46, 10, 0.012, { p: [0.0, 0.28, -0.15], m: M, v: Var.A });
+      gg.cyl(0.16, 0.19, 0.04, 10, 0.006, { p: [0.0, 0.52, -0.15], m: D, v: Var.A });
+      gg.cbox([0.55, 0.03, 0.03], 0.008, { p: [0.45, 1.05, 0.25], m: M, v: Var.A });
+      for (const sx of [-1, 1]) gg.cbox([0.03, 1.05, 0.03], 0.008, { p: [0.45 + sx * 0.27, 0.55, 0.25], m: M, v: Var.A });
+      gg.cbox([0.18, 0.5, 0.02], 0.006, { p: [0.4, 0.78, 0.26], m: station === P ? S : P, v: Var.C });
+      for (let i = 0; i < 3; i++) gg.cyl(0.03, 0.03, 0.2, 8, 0.004, { p: [0.45 + i * 0.07 - 0.35, 0.14, 0.35], m: i % 2 ? M : P });
+    });
+    person(g, [cs * r + sn * 0.0, A.apronY + 0.05, sn * r - cs * 0.0], HP - th + Math.PI, { sit: true, shirt: station, headset: false });
+    person(g, [cs * (r - 0.6) - sn * 0.5, A.apronY + 0.05, sn * (r - 0.6) + cs * 0.5], HP - th + 2.6, { shirt: station });
+  }
+  // ring steps on two sides: three treads up to the platform, side rails
+  for (const k of [0, 4]) atEdge(g, k, A.platA + 0.5, (gg) => {
+    for (let i = 0; i < 3; i++) gg.cbox([1.1, 0.18, 0.4], 0.03, { p: [0, A.apronY + 0.09 + i * 0.18 + (i === 0 ? 0 : 0), 0.45 - i * 0.18], m: M, v: Var.A });
+    for (const sx of [-1, 1]) gg.cbox([0.05, 0.55, 1.1], 0.015, { p: [sx * 0.57, A.apronY + 0.35, 0.28], r: [0.36, 0, 0], m: D, v: Var.A });
+    led.box([0.9, 0.02, 0.03], { p: [0, A.apronY + 0.2, 0.62], m: E, v: 2 }, 0.1);
+  }, 0, 0);
+  // broadcast commentary desk with monitors, between the media barrier and the stands (south edge)
+  atEdge(g, 6, 8.75, (gg) => {
+    gg.cbox([3.0, 0.08, 0.9], 0.02, { p: [0, 0.78 + A.apronY, 0], m: M, v: Var.A });
+    gg.cbox([3.0, 0.72, 0.1], 0.02, { p: [0, 0.4 + A.apronY, 0.4], m: D, v: Var.A });
+    for (const sx of [-1.3, 0, 1.3]) gg.cbox([0.1, 0.72, 0.8], 0.02, { p: [sx, 0.4 + A.apronY, 0], m: D, v: Var.B });
+    for (const sx of [-0.95, 0, 0.95]) {
+      gg.cbox([0.5, 0.32, 0.03], 0.01, { p: [sx, 1.0 + A.apronY, -0.1], r: [-0.12, 0, 0], m: D, v: Var.A });
+      gg.cbox([0.04, 0.2, 0.04], 0.01, { p: [sx, 0.88 + A.apronY, -0.1], m: D });
+    }
+    gg.cbox([0.9, 0.05, 0.3], 0.015, { p: [0, 0.83 + A.apronY, 0.05], m: D, v: Var.A });
+    gg.cbox([1.2, 0.03, 0.03], 0.01, { p: [0, 0.66 + A.apronY, 0.45], m: S });
+  });
+  atEdge(led, 6, 8.75, (gg) => {
+    for (const sx of [-0.95, 0, 0.95]) gg.box([0.44, 0.26, 0.012], { p: [sx, 1.0 + A.apronY, -0.12], r: [-0.12, 0, 0], m: E, v: 3 }, 0.1);
+    gg.box([2.9, 0.025, 0.02], { p: [0, 0.68 + A.apronY, 0.46], m: E, v: 1 }, 0.1);
+  });
+  for (const dx of [-0.65, 0.65]) atEdge(g, 6, 8.75, (gg) => person(gg, [dx, A.apronY + 0.05, -0.55], Math.PI, { sit: true, shirt: P, headset: true }), 0, 0);
+  // camera operators beside each broadcast camera
+  for (const k of [1, 3, 5, 7]) {
+    const th = k * (Math.PI / 4) + (k % 4 === 1 ? 0.12 : -0.12);
+    const yaw = HP - th;
+    const cx = Math.cos(th) * 8.75 + Math.cos(yaw) * 0.0, cz = Math.sin(th) * 8.75;
+    person(g, [cx - Math.sin(th) * 0.0 + Math.cos(th) * 0.9, A.apronY + 0.05, cz + Math.sin(th) * 0.9], yaw + Math.PI, { shirt: D, headset: true });
+  }
+  // tunnel gate at the foot of the stands (west edge): dark portal, LED arch, entrance sign
+  atEdge(g, 4, A.tierA0 + 0.1, (gg) => {
+    gg.cbox([0.35, 2.5, 0.8], 0.05, { p: [-1.5, A.apronY + 1.25, 0.2], m: S, v: Var.A });
+    gg.cbox([0.35, 2.5, 0.8], 0.05, { p: [1.5, A.apronY + 1.25, 0.2], m: S, v: Var.A });
+    gg.cbox([3.35, 0.42, 0.85], 0.06, { p: [0, A.apronY + 2.55, 0.2], m: S, v: Var.A });
+    gg.cbox([2.7, 2.2, 0.2], 0.02, { p: [0, A.apronY + 1.1, 0.55], m: D, v: Var.B });
+    for (let i = 0; i < 4; i++) gg.cbox([0.1, 0.1, 0.9], 0.02, { p: [-1.5 + i * 1.0, A.apronY + 2.76, 0.2], m: M, v: Var.A });
+  });
+  atEdge(led, 4, A.tierA0 + 0.1, (gg) => {
+    gg.box([2.7, 0.06, 0.04], { p: [0, A.apronY + 2.28, -0.18], m: E, v: 0 }, 0.1);
+    for (const sx of [-1.28, 1.28]) gg.box([0.05, 2.2, 0.04], { p: [sx, A.apronY + 1.1, -0.18], m: E, v: 2 }, 0.1);
+    gg.box([1.2, 0.12, 0.03], { p: [0, A.apronY + 2.58, -0.22], m: E, v: 3 }, 0.1);
+  });
+
   // ---- hall: columns, ring beam, back screens' frames -----------------------------------------
   const beamY = 9.6;
   eachVertex(g, A.backA, (gg) => {

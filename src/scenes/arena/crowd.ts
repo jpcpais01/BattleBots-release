@@ -144,6 +144,14 @@ export function personNear(): PersonLod {
   }
   // phone (rides the right hand)
   loft(g, [{ y: 0.74, rx: 0.026, rz: 0.006, x: 0.28, z: 0.04, t: 1.1 }, { y: 0.88, rx: 0.026, rz: 0.006, x: 0.28, z: 0.04, t: 1.1 }], 4, 5, { side: 1, capTop: true, capBot: true, rot: Math.PI / 4 });
+  // cap: crown + flat brim (part 7, only drawn for "cap" people)
+  ellipsoid(g, 0, 1.665, -0.008, 0.103, 0.075, 0.112, 6, 2, 7, true);
+  loft(g, [{ y: 1.652, rx: 0.075, rz: 0.058, z: 0.135 }, { y: 1.658, rx: 0.07, rz: 0.05, z: 0.14 }], 6, 7, { capTop: true, capBot: true });
+  // long hair / ponytail behind the head and shoulders (part 8, only drawn for "long hair" people)
+  loft(g, [{ y: 1.7, rx: 0.095, rz: 0.06, z: -0.065 }, { y: 1.52, rx: 0.108, rz: 0.06, z: -0.095 }, { y: 1.3, rx: 0.1, rz: 0.04, z: -0.115 }, { y: 1.16, rx: 0.05, rz: 0.03, z: -0.12 }], 6, 8, { capTop: true, capBot: true });
+  // hand-held sign: pole + board (part 9, aArm follows the right hand like the phone, board extends along the raised arm)
+  loft(g, [{ y: 0.8, rx: 0.012, rz: 0.012, x: 0.285, z: 0.03, t: 1.1 }, { y: 0.1, rx: 0.012, rz: 0.012, x: 0.285, z: 0.03, t: 1.1 }], 4, 9, { side: 1, capTop: true, capBot: true, rot: Math.PI / 4 });
+  loft(g, [{ y: -0.12, rx: 0.3, rz: 0.008, x: 0.285, z: 0.03, t: 1.1 }, { y: 0.34, rx: 0.3, rz: 0.008, x: 0.285, z: 0.03, t: 1.1 }], 4, 9, { side: 1, capTop: true, capBot: true, rot: Math.PI / 4 });
   return finish(g);
 }
 
@@ -190,7 +198,7 @@ function perimeterPoint(a: number, e: number, s: number, out: Vector3): Vector3 
 const VERT = /* glsl */ `
 attribute vec4 aSeed; attribute vec4 aLook; attribute float aPart; attribute vec2 aArm;
 uniform float uTime; uniform float uCheer; uniform float uGasp; uniform float uWaveT; uniform float uFlashT; uniform float uFlashK;
-varying vec3 vN; varying vec4 vS; varying vec4 vL; varying float vPart; varying vec3 vW; varying float vDist; varying float vHeight; varying float vFlash; varying float vPhone;
+varying vec3 vN; varying vec4 vS; varying vec4 vL; varying float vPart; varying vec3 vW; varying float vDist; varying float vHeight; varying float vFlash; varying float vPhone; varying vec3 vP0;
 mat2 rot(float a){ float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
 void main(){
   vec3 p = position;
@@ -225,6 +233,8 @@ void main(){
   float angZ = side * 0.07 + sway;
   float angX = 0.04;
   float elbow = 0.18;
+  // pointing: the right arm straight out towards the ring (a few people, more when it is loud)
+  float bPoint = step(0.93, fract(aSeed.x * 11.7 + floor(t * 0.16 + aSeed.y * 5.0) * 0.37)) * env * step(0.2, cheer) * (1.0 - bUp);
   // clap
   float clapP = 0.5 + 0.5 * sin(t * 8.5 + aSeed.x * 9.0);
   angZ = mix(angZ, -side * (0.5 + 0.3 * clapP), bClap);
@@ -238,6 +248,11 @@ void main(){
     angX = mix(angX, 1.5, ph);
     elbow = mix(elbow, 1.2, ph);
   }
+  if (side > 0.0) {
+    angZ = mix(angZ, -0.05, bPoint);
+    angX = mix(angX, 1.48, bPoint);
+    elbow = mix(elbow, 0.06, bPoint);
+  }
   // arms up, waving
   float wv = sin(t * (5.0 + aSeed.x * 3.0) + aSeed.z * 30.0 + side * 1.6);
   float up = bUp * (0.55 + 0.45 * step(0.4, aSeed.w));
@@ -249,11 +264,12 @@ void main(){
   angX = mix(angX, 1.5, gasp);
   elbow = mix(elbow, 2.1, gasp);
 
-  if (aPart > 2.5 && aPart < 3.5 || aPart > 4.5 && aPart < 5.5) {
+  float propHand = (aPart > 4.5 && aPart < 5.5) || aPart > 8.5 ? 1.0 : 0.0;
+  if (aPart > 2.5 && aPart < 3.5 || propHand > 0.5) {
     vec3 S = vec3(side * 0.26, 1.36, 0.0);
     vec3 d = p - S;
     float fa = smoothstep(0.44, 0.58, aArm.y);
-    if (aPart > 4.5) fa = 1.0;
+    if (propHand > 0.5) fa = 1.0;
     // elbow flex about the elbow point
     vec3 E = vec3(0.0, -0.26, 0.0);
     vec3 q = d - E;
@@ -264,21 +280,24 @@ void main(){
     p = S + d;
   }
   // head nods with the cheering and snaps back on a gasp
-  if (aPart > 0.5 && aPart < 2.5 || aPart > 5.5) {
+  if ((aPart > 0.5 && aPart < 2.5) || (aPart > 5.5 && aPart < 8.5)) {
     vec3 N0 = vec3(0.0, 1.42, 0.0);
     vec3 d = p - N0;
     d.yz = rot(gasp * 0.35 + 0.05 * sin(t * 3.0 + aSeed.x * 20.0) * (0.3 + cheer)) * d.yz;
     p = N0 + d;
   }
   // lean back on a gasp, jump with the crowd
-  if (aPart < 4.5 || aPart > 5.5) {
+  if (aPart < 4.5 || (aPart > 5.5 && aPart < 8.5)) {
     p.yz = rot(-gasp * 0.12) * p.yz;
   }
+  // sitters (a share of the upper rows): hunched down until the crowd is on its feet
+  float sitK = step(0.84, fract(aSeed.y * 3.7 + aSeed.z * 1.3)) * (1.0 - smoothstep(0.3, 0.85, cheer + 0.5 * wave + 0.4 * gasp));
+  p.y *= 1.0 - 0.26 * sitK;
   p.y += hop * smoothstep(0.0, 0.9, position.y + 0.1);
   vec4 wp = modelMatrix * instanceMatrix * vec4(p, 1.0);
   vW = wp.xyz;
   vN = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * normal);
-  vS = aSeed; vL = aLook; vPart = aPart; vHeight = position.y;
+  vS = aSeed; vL = aLook; vPart = aPart; vHeight = position.y; vP0 = position;
   // phones: visible only for holders that raise them; camera flashes on events and now and then at random
   float show = ph;
   float flashEvt = exp(-max(t - uFlashT - aSeed.x * 0.45, 0.0) * 6.0) * step(0.0, t - uFlashT - aSeed.x * 0.45) * uFlashK;
@@ -289,6 +308,13 @@ void main(){
     // hide the phone when it is not being held up
     if (show < 0.5) { wp.xyz = vec3(0.0, -500.0, 0.0); }
   }
+  // per-person accessories: caps (~22%), long hair (~28%), signs (~11% of the people who raise their arms)
+  float capF = step(0.78, fract(aLook.y * 13.7 + aLook.x * 3.1));
+  float longF = step(0.72, fract(aLook.w * 9.3 + aLook.x * 5.7)) * (1.0 - capF);
+  float signF = step(0.89, fract(aLook.z * 3.7 + aLook.w * 5.1)) * step(0.5, aSeed.w) * step(0.35, up);
+  if (aPart > 6.5 && aPart < 7.5 && capF < 0.5) wp.xyz = vec3(0.0, -500.0, 0.0);
+  if (aPart > 7.5 && aPart < 8.5 && longF < 0.5) wp.xyz = vec3(0.0, -500.0, 0.0);
+  if (aPart > 8.5 && signF < 0.5) wp.xyz = vec3(0.0, -500.0, 0.0);
   vec4 mv = viewMatrix * wp;
   vDist = length(mv.xyz);
   gl_Position = projectionMatrix * mv;
@@ -296,7 +322,7 @@ void main(){
 
 const FRAG = /* glsl */ `
 uniform float uTime; uniform vec3 uTint; uniform vec3 uKey; uniform vec3 uRim; uniform vec3 uFog; uniform float uFogD; uniform vec3 uPhone; uniform vec3 uTeam; uniform vec3 uTeam2; uniform float uCheer;
-varying vec3 vN; varying vec4 vS; varying vec4 vL; varying float vPart; varying vec3 vW; varying float vDist; varying float vHeight; varying float vFlash; varying float vPhone;
+varying vec3 vN; varying vec4 vS; varying vec4 vL; varying float vPart; varying vec3 vW; varying float vDist; varying float vHeight; varying float vFlash; varying float vPhone; varying vec3 vP0;
 vec3 skin(float k){
   if (k < 0.16) return vec3(0.52, 0.33, 0.24);
   if (k < 0.32) return vec3(0.38, 0.22, 0.15);
@@ -335,18 +361,30 @@ void main(){
   if (vPart < 0.5) { base = shirt(vL.z, vL.w); if (vL.x > 0.8 && vHeight > 1.12) base = mix(base, uTeam * 0.9, 0.9); }
   else if (vPart < 1.5) base = skin(vL.x);
   else if (vPart < 2.5) { base = vL.y > 0.93 ? uTeam * 0.9 : hair(vL.y); }
+  else if (vPart > 8.5) {
+    // sign: wooden pole, board with dashed 'lettering'
+    if (vP0.y > 0.36) base = vec3(0.16, 0.1, 0.05);
+    else {
+      vec3 bc = vS.x < 0.33 ? vec3(0.9, 0.9, 0.86) : vS.x < 0.66 ? uTeam * 1.3 : vec3(0.95, 0.75, 0.1);
+      float row = step(abs(fract(vP0.y * 9.0 + 0.2) - 0.5), 0.2);
+      float dash = step(0.3, fract(floor((vP0.x + 0.3) * 14.0) * 0.618 + vS.y * 7.0));
+      base = mix(bc, vec3(0.03), row * dash * 0.9);
+    }
+  }
+  else if (vPart > 7.5) base = hair(vL.y * 0.6 + 0.05);
+  else if (vPart > 6.5) base = vL.z < 0.5 ? uTeam * 0.9 : (vL.w < 0.5 ? vec3(0.04, 0.05, 0.08) : vec3(0.55, 0.12, 0.08));
   else if (vPart < 3.5) { base = vHeight < 0.95 ? skin(vL.x) : shirt(vL.z, vL.w) * (vL.y > 0.5 ? 1.0 : 0.85); }
   else if (vPart < 4.5) { float q = fract(vL.x * 7.3 + vL.y * 3.1); base = q < 0.45 ? vec3(0.03, 0.045, 0.1) : q < 0.75 ? vec3(0.03, 0.03, 0.035) : vec3(0.1, 0.085, 0.06); }
   else if (vPart < 5.5) base = vec3(0.02);
-  else base = skin(vL.x);
+  else if (vPart < 6.5) base = skin(vL.x);
   // calmer, slightly desaturated clothes so the ring stays the brightest thing in the room
-  base = mix(vec3(dot(base, vec3(0.3, 0.55, 0.15))), base, 0.55);
+  base = mix(vec3(dot(base, vec3(0.3, 0.55, 0.15))), base, 0.95);
   // dark venue: the hall is nearly black, the people nearest the ring catch a little neutral spill from it, and the LED boards
   // rim their shoulders. Phones and camera flashes (below) are the bright points of the stands.
   float spill = exp(-max(rad - 8.8, 0.0) * 0.38);
   float hemi = 0.5 + 0.5 * N.y;
-  vec3 col = base * (0.010 + 0.022 * hemi);
-  col += base * uKey * front * spill * 0.085;
+  vec3 col = base * (0.016 + 0.032 * hemi);
+  col += base * uKey * front * spill * 0.16;
   col += uRim * pow(1.0 - abs(N.y), 2.0) * front * 0.07 * (0.3 + spill);
   col *= 0.5 + 0.5 * smoothstep(0.0, 1.5, vHeight + 0.3);
   col *= 0.8 + 0.4 * vS.w;
@@ -385,6 +423,7 @@ export function createCrowd(theme: ArenaTheme, u: ArenaUniforms, tiers: TierSpec
       for (let j = 0; j < per; j++) {
         if ((j + ti + e) % stride !== 0 && stride > 1) continue;
         const s = -0.86 + (1.72 * (j + 0.5)) / per;
+        if (e === 4 && ti < 3 && Math.abs(s) < 0.46) continue; // tunnel gate at the foot of the west stands
         if (rng.next() > 0.94) continue;
         perimeterPoint(t.a + rng.range(-0.1, 0.1), e, s + rng.range(-0.012, 0.012), v);
         const yaw = Math.atan2(-v.x, -v.z) + rng.range(-0.22, 0.22);
