@@ -42,7 +42,8 @@ import {
   createScreenMaterial,
   type ArenaUniforms,
 } from './shaders';
-import { ARENA, buildArenaGeometry, C8 } from './structure';
+import { ARENA, buildArenaGeometry, C8, T8 } from './structure';
+import { createRingMaterial, type RingMaterial } from './ringMaterial';
 import { arenaLivery, themeFor, type ArenaTheme } from './themes';
 
 export { THEMES, THEME_IDS } from './themes';
@@ -117,6 +118,7 @@ export class ArenaScene implements GameScene {
   private strip: Texture;
   private card: MatchCard;
   private structMat: BotMaterialHandle;
+  private ringMat: RingMaterial;
   /** meshes the camera must never look through (padded wall, posts, trim); used by the occlusion tools */
   private solids: Mesh[] = [];
   private ray = new Raycaster();
@@ -156,8 +158,8 @@ export class ArenaScene implements GameScene {
 
     // ---- architecture --------------------------------------------------------------------------
     const geo = buildArenaGeometry(theme);
-    this.geos.push(geo.structure, geo.led, geo.screens, geo.cones, geo.pools, geo.ribbons, geo.barrier);
-    this.structTris = (geo.structure.getIndex()!.count + geo.led.getIndex()!.count) / 3;
+    this.geos.push(geo.structure, geo.ring, geo.led, geo.screens, geo.cones, geo.pools, geo.ribbons, geo.barrier);
+    this.structTris = (geo.structure.getIndex()!.count + geo.ring.getIndex()!.count + geo.led.getIndex()!.count) / 3;
     this.structMat = new BotMaterialHandle({ livery: arenaLivery(theme), seed: 31 });
     this.structMat.material.envMap = this.envTex;
     this.structMat.material.envMapIntensity = 0.28;
@@ -166,6 +168,13 @@ export class ArenaScene implements GameScene {
     structure.frustumCulled = false;
     this.scene.add(structure);
     this.solids.push(structure);
+    // the ring: padded wall, corner pads, quilted apron skirt, steel frame (own procedural material)
+    this.ringMat = createRingMaterial(theme, this.envTex, ARENA.wallA + ARENA.wallT / 2, ARENA.platA, T8);
+    const ring = new Mesh(geo.ring, this.ringMat.material);
+    ring.receiveShadow = true;
+    ring.frustumCulled = false;
+    this.scene.add(ring);
+    this.solids.push(ring);
 
     const ledMat = createLedMaterial(theme, this.uniforms);
     const led = new Mesh(geo.led, ledMat);
@@ -466,6 +475,7 @@ export class ArenaScene implements GameScene {
   dispose(): void {
     for (const b of this.bots) b.dispose();
     this.structMat.dispose();
+    this.ringMat.dispose();
     this.crowd.dispose();
     this.motes?.dispose();
     this.contact.dispose();
