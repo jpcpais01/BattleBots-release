@@ -76,6 +76,8 @@ export interface Raw {
   n: number[];
   e: number[];
   i: number[];
+  /** decal channel (4 floats per vertex: u, v, atlas cell, ink); only decal quads carry it */
+  d?: number[];
 }
 
 export const newRaw = (): Raw => ({ p: [], n: [], e: [], i: [] });
@@ -889,6 +891,8 @@ export class Geo {
   e: number[] = [];
   i: number[] = [];
   b: number[] = [];
+  /** decal channel: u, v, cell, ink per vertex */
+  dc: number[] = [];
   skinned: boolean;
   private cur = new Matrix4();
   private stack: Matrix4[] = [];
@@ -961,6 +965,8 @@ export class Geo {
       this.n.push(tx, ty, tz);
       this.m.push(mat);
       this.e.push(clamp(raw.e[k] + eo, -1, 1));
+      if (raw.d) this.dc.push(raw.d[k * 4], raw.d[k * 4 + 1], raw.d[k * 4 + 2], raw.d[k * 4 + 3]);
+      else this.dc.push(0, 0, 0, 0);
       if (this.skinned) this.b.push(bone);
     }
     const I = raw.i;
@@ -1101,6 +1107,40 @@ export class Geo {
     return this;
   }
 
+  /**
+   * Decal / stencil quad (atlas cell from render/materials/decalTex `Decal`), `w` x `h` metres, facing +Z in the current frame. It is painted
+   * in the host material `m` (the shader overlays the ink). `ink` 0 dark, 1 light, 2 secondary paint, 3 primary paint, 4 glow.
+   * `curve` > 0 wraps the quad around a cylinder of that radius (axis = Y, the patch faces +Z at its centre).
+   */
+  decal(cell: number, w: number, h: number, o: Opt & { ink?: number; curve?: number; flip?: boolean } = {}): this {
+    const seg = o.curve ? 6 : 1;
+    const raw = newRaw();
+    raw.d = [];
+    const R = o.curve ?? 0;
+    for (let sx = 0; sx <= seg; sx++) {
+      const t = sx / seg;
+      for (const v of [0, 1]) {
+        let x = (t - 0.5) * w, z = 0, nx = 0, nz = 1;
+        if (R > 0) {
+          const a = (t - 0.5) * (w / R);
+          x = Math.sin(a) * R;
+          z = Math.cos(a) * R - R;
+          nx = Math.sin(a);
+          nz = Math.cos(a);
+        }
+        raw.p.push(x, (v - 0.5) * h, z);
+        raw.n.push(nx, 0, nz);
+        raw.e.push(0);
+        raw.d.push(o.flip ? 1 - t : t, v, cell, o.ink ?? 0);
+      }
+    }
+    for (let k = 0; k < seg; k++) {
+      const a = k * 2, b = k * 2 + 1, c2 = k * 2 + 2, d = k * 2 + 3;
+      raw.i.push(a, c2, b, b, c2, d);
+    }
+    return this.add(raw, o);
+  }
+
   /** Finish: one indexed BufferGeometry with all kit attributes. */
   toGeometry(): BufferGeometry {
     const g = new BufferGeometry();
@@ -1109,6 +1149,7 @@ export class Geo {
     g.setAttribute('normal', new BufferAttribute(new Float32Array(this.n), 3));
     g.setAttribute('aMat', new BufferAttribute(new Float32Array(this.m), 1));
     g.setAttribute('aEdge', new BufferAttribute(new Float32Array(this.e), 1));
+    g.setAttribute('aDec', new BufferAttribute(new Float32Array(this.dc), 4));
     if (this.skinned) {
       const si = new Uint16Array(nv * 4);
       const sw = new Float32Array(nv * 4);
@@ -1139,6 +1180,9 @@ export function mirrorX(src: BufferGeometry): BufferGeometry {
     pos.setX(k, -pos.getX(k));
     nor.setX(k, -nor.getX(k));
   }
+  // decal text must still read left to right on the mirrored limb
+  const dec = g.getAttribute('aDec') as BufferAttribute | undefined;
+  if (dec) for (let k = 0; k < dec.count; k++) if (dec.getZ(k) > 0.5) dec.setX(k, 1 - dec.getX(k));
   const idx = g.getIndex()!;
   for (let t = 0; t < idx.count; t += 3) {
     const b = idx.getX(t + 1), c = idx.getX(t + 2);

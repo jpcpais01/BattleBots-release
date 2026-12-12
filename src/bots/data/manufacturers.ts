@@ -57,7 +57,7 @@ export const MANUFACTURERS: Record<MakerId, Manufacturer> = {
     livery: {
       primary: 0x3f1f86, secondary: 0x141c44, metal: 0xa3adc9, dark: 0x0b0a1b,
       emissive: 0xa855ff, emissive2: 0x17f0d4, glass: 0x4a2c9c,
-      paintRough: 0.2, paintMetal: 0.55, secRough: 0.3, secMetal: 0.45, rust: 0, glow: 3.8,
+      paintRough: 0.2, paintMetal: 0.55, secRough: 0.3, secMetal: 0.45, rust: 0, glow: 2.1,
     },
     setBonus: { label: 'Overcharge', desc: '+20% energy regen' },
   },
