@@ -285,12 +285,12 @@ export function createBackdropMaterial(theme: ArenaTheme, u: ArenaUniforms): Sha
 export function createRibbonMaterial(theme: ArenaTheme, u: ArenaUniforms, strip: Texture): ShaderMaterial {
   return new ShaderMaterial({
     // single-sided: every ribbon faces the ring, so seen from behind (over the wall, from the stands) it is culled instead of mirrored
-    uniforms: { uTime: u.uTime, tStrip: new Uniform(strip), uGain: new Uniform(1.55), uColA: new Uniform(new Color(theme.led)) },
+    uniforms: { uTime: u.uTime, tStrip: new Uniform(strip), uGain: new Uniform(1.55), uColA: new Uniform(new Color(theme.led)), uBleach: new Uniform(theme.id === 'sandstorm' ? 1 : 0) },
     vertexShader: /* glsl */ `
       attribute vec4 aInfo; varying vec2 vUv; varying vec4 vInfo;
       void main(){ vUv = uv; vInfo = aInfo; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: /* glsl */ `
-      uniform float uTime; uniform sampler2D tStrip; uniform float uGain; uniform vec3 uColA;
+      uniform float uTime; uniform sampler2D tStrip; uniform float uGain; uniform vec3 uColA; uniform float uBleach;
       varying vec2 vUv; varying vec4 vInfo;
       void main(){
         vec2 uv = vUv;
@@ -307,6 +307,14 @@ export function createRibbonMaterial(theme: ArenaTheme, u: ArenaUniforms, strip:
         c *= dip * uGain * vInfo.y * (0.92 + 0.08 * sin(uTime * 2.1 + vInfo.z)) * (1.0 + 0.5 * sweep);
         c += uColA * 0.025;
         c *= 0.7 + 0.3 * smoothstep(0.0, 0.14, min(vUv.y, 1.0 - vUv.y));
+        if (uBleach > 0.5) {
+          // sun-bleached boards: the print has faded to pastel, a chalky sand film lies over it, and the dust streaks it vertically
+          float l = dot(c, vec3(0.3, 0.55, 0.15));
+          c = mix(c, vec3(l), 0.55);
+          float streak = fract(sin(floor(vUv.x * 90.0) * 12.9898) * 43758.5453);
+          c = mix(c, vec3(0.78, 0.66, 0.5) * (0.55 + 0.45 * l), 0.3 + 0.12 * streak * (1.0 - vUv.y));
+          c *= 0.8;
+        }
         gl_FragColor = vec4(c, 1.0);
       }`,
   });

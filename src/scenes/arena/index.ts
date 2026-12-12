@@ -30,6 +30,7 @@ import type { GradeConfig } from '../../render/post';
 import type { GameScene, SceneContext } from '../types';
 import { createCrowd, type Crowd, type CrowdCue } from './crowd';
 import { createMotes, type Motes } from './motes';
+import { createSandDrifts, type Drifts } from './drifts';
 import { createHaze, type Haze } from './haze';
 import { buildFloorTextures, type FloorTextures } from './floorTex';
 import { MatchCard, buildScreenAtlas2, buildSponsorStrip, type ScreenInfo } from './signage';
@@ -127,6 +128,7 @@ export class ArenaScene implements GameScene {
   private ray = new Raycaster();
   private crowd: Crowd;
   private motes: Motes | null = null;
+  private drifts: Drifts | null = null;
   private haze: Haze | null = null;
   private props: ThemeProps | null = null;
   private wallCard: { mesh: Mesh; dispose(): void } | null = null;
@@ -267,6 +269,11 @@ export class ArenaScene implements GameScene {
     barrier.renderOrder = 6;
     this.scene.add(barrier);
     this.mats.push(screenMat, coneMat, poolMat, bdMat, ribbonMat, barrierMat);
+    // Sandstorm: sand drifted against the apron and barrier (one merged mesh, kept on every tier)
+    if (theme.id === 'sandstorm') {
+      this.drifts = createSandDrifts(theme, this.uniforms);
+      this.scene.add(this.drifts.mesh);
+    }
 
     // ---- theme set dressing: back-wall backdrop card + ceiling / stands props (<= 4 extra draw calls) ----------------------------------
     this.wallCard = buildWallCard(theme, this.uniforms);
@@ -280,9 +287,10 @@ export class ArenaScene implements GameScene {
     for (const m of this.crowd.meshes) this.scene.add(m);
 
     // dust drifting through the key light (a lot of the 'expensive' look of a TV arena for one draw call)
-    const moteN = quality.tier === 'high' ? 520 : quality.tier === 'med' ? 300 : 0;
+    const sandy = theme.id === 'sandstorm';
+    const moteN = quality.tier === 'high' ? (sandy ? 760 : 520) : quality.tier === 'med' ? (sandy ? 440 : 300) : 0;
     if (moteN > 0) {
-      this.motes = createMotes(this.uniforms, moteN, this.keyLight.position, this.keyLight.target.position, 0.5);
+      this.motes = createMotes(this.uniforms, moteN, this.keyLight.position, this.keyLight.target.position, 0.5, sandy);
       this.scene.add(this.motes.points);
     }
     this.scene.add(this.contact.mesh);
@@ -497,6 +505,7 @@ export class ArenaScene implements GameScene {
     this.ringMat.dispose();
     this.crowd.dispose();
     this.motes?.dispose();
+    this.drifts?.dispose();
     this.haze?.dispose();
     this.props?.dispose();
     this.wallCard?.dispose();

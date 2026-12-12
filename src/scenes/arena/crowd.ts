@@ -287,6 +287,21 @@ vec3 rowFog(vec3 col, vec3 w){
   col = mix(col, vec3(l), 0.5 * d);
   return mix(col, uFog * 1.7 + uRim * 0.02, d * 0.55);
 }
+/** the rows right behind the fight are lit by the same key as the ring: pull them down and mute them so the fighters own the frame */
+vec3 nearMute(vec3 col, vec3 w){
+  float n = 1.0 - smoothstep(9.4, 14.0, length(w.xz));
+  float l = dot(col, vec3(0.3, 0.55, 0.15));
+  col = mix(col, vec3(l), 0.4 * n);
+  return col * (1.0 - 0.34 * n);
+}
+/** pseudo depth-of-field: toward the top of the frame (rows far behind the focal plane) contrast and saturation sink into the fog colour */
+vec3 dofFade(vec3 col, float ny){
+  float k = smoothstep(-0.1, 0.85, ny);
+  float l = dot(col, vec3(0.3, 0.55, 0.15));
+  col = mix(col, vec3(l), 0.4 * k);
+  col = mix(col, mix(uFog * 1.6, vec3(l), 0.5) + 0.01, 0.28 * k);
+  return col;
+}
 vec3 pants(float k){ float q = fract(k * 7.3); return q < 0.45 ? vec3(0.03, 0.045, 0.1) : q < 0.75 ? vec3(0.03, 0.03, 0.035) : vec3(0.1, 0.085, 0.06); }
 `;
 
@@ -326,7 +341,7 @@ const VERT = /* glsl */ `
 attribute vec4 aSeed; attribute vec4 aLook; attribute float aPart; attribute vec2 aArm;
 ${BEHAVE}
 ${IRR}
-varying vec3 vN; varying vec4 vS; varying vec4 vL; varying float vPart; varying vec3 vW; varying float vDist; varying float vHeight; varying float vFlash; varying vec3 vP0; varying vec3 vIrr;
+varying vec3 vN; varying vec4 vS; varying vec4 vL; varying float vPart; varying vec3 vW; varying float vDist; varying float vHeight; varying float vFlash; varying vec3 vP0; varying vec3 vIrr; varying float vNy;
 mat2 rot(float a){ float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
 void main(){
   vec3 p = position;
@@ -359,9 +374,13 @@ void main(){
   // arms up, waving
   float wv = sin(t * (5.0 + aSeed.x * 3.0) + aSeed.z * 30.0 + side * 1.6);
   float up = gUp * (0.55 + 0.45 * step(0.4, aSeed.w));
-  angZ = mix(angZ, side * (2.55 + 0.35 * wv), up);
-  angX = mix(angX, 0.15, up);
-  elbow = mix(elbow, 0.3 + 0.35 * wv * wv, up);
+  // arm-raise variety: some raise one arm only, the reach ranges from a half-hearted fist at head height to a full stretch, bent or straight
+  float oneArm = step(0.68, fract(aLook.y * 4.1 + aLook.w * 1.7));
+  float upS = up * (1.0 - oneArm * step(0.0, side * (fract(aLook.x * 5.3) - 0.5)));
+  float reach = 1.95 + 0.9 * fract(aLook.w * 3.3 + aLook.z);
+  angZ = mix(angZ, side * (reach + 0.3 * wv), upS);
+  angX = mix(angX, 0.15 + 0.5 * fract(aLook.x * 7.1), upS);
+  elbow = mix(elbow, (0.3 + 0.9 * fract(aLook.z * 2.9)) * (0.4 + wv * wv), upS);
   // gasp: hands to the head
   angZ = mix(angZ, -side * 0.7, gasp);
   angX = mix(angX, 1.5, gasp);
@@ -389,8 +408,21 @@ void main(){
     p = N0 + d;
   }
   if (aPart < 4.5 || (aPart > 5.5 && aPart < 8.5)) p.yz = rot(-gasp * 0.12) * p.yz;
+  // body variety per person: shoulder width, head size / shape, a lazy idle sway and its own bob rhythm
+  float sw = 0.84 + 0.34 * fract(aLook.z * 5.3 + aLook.x * 1.9);
+  float hs = 0.9 + 0.2 * fract(aLook.w * 7.1 + aLook.y * 2.3);
+  float hlong = 0.94 + 0.14 * fract(aLook.x * 11.3 + aLook.z * 3.9);
+  if (aPart < 0.5 || (aPart > 2.5 && aPart < 3.5) || (aPart > 4.5 && aPart < 5.5) || (aPart > 8.5 && aPart < 9.5)) p.x *= sw;
+  else if (aPart > 9.5) p.x *= mix(1.0, sw, 0.8);
+  if ((aPart > 0.5 && aPart < 2.5) || (aPart > 5.5 && aPart < 6.5) || (aPart > 6.5 && aPart < 8.5)) {
+    vec3 N1 = vec3(0.0, 1.42, 0.0);
+    vec3 dh = p - N1;
+    dh.x *= hs; dh.z *= hs * (0.95 + 0.1 * fract(aLook.y * 3.1)); dh.y *= hs * hlong;
+    p = N1 + dh;
+  }
+  p.x += sin(t * (0.5 + aSeed.y * 0.7) + aSeed.z * 31.0) * 0.018 * smoothstep(0.7, 1.7, position.y) * (1.0 - 0.6 * gUp);
   p.y *= 1.0 - 0.26 * gSit;
-  p.y += gHop * smoothstep(0.0, 0.9, position.y + 0.1);
+  p.y += gHop * (0.7 + 0.6 * fract(aSeed.w * 7.7)) * smoothstep(0.0, 0.9, position.y + 0.1);
   vec4 wp = modelMatrix * instanceMatrix * vec4(p, 1.0);
   vW = wp.xyz;
   vN = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * normal);
@@ -410,11 +442,12 @@ void main(){
   vec4 mv = viewMatrix * wp;
   vDist = length(mv.xyz);
   gl_Position = projectionMatrix * mv;
+  vNy = gl_Position.y / max(gl_Position.w, 1e-3);
 }`;
 
 const FRAG = /* glsl */ `
 ${PALETTE}
-varying vec3 vN; varying vec4 vS; varying vec4 vL; varying float vPart; varying vec3 vW; varying float vDist; varying float vHeight; varying float vFlash; varying vec3 vP0; varying vec3 vIrr;
+varying vec3 vN; varying vec4 vS; varying vec4 vL; varying float vPart; varying vec3 vW; varying float vDist; varying float vHeight; varying float vFlash; varying vec3 vP0; varying vec3 vIrr; varying float vNy;
 void main(){
   vec3 N = normalize(vN);
   vec3 toC = normalize(vec3(-vW.x, 0.0, -vW.z));
@@ -452,9 +485,14 @@ void main(){
       base *= 1.0 - 0.1 * eyes - 0.08 * mouth;
       if (vL.w > 0.72 && vP0.y < 1.6) base = mix(base, hair(vL.y * 0.7), 0.7 * smoothstep(1.6, 1.56, vP0.y));
     }
+    // per-person complexion (warm / cool, lighter / darker), brow line, cheek warmth, hairline shadow
+    float cx = fract(vL.w * 13.7 + vL.z * 3.3);
+    base *= vec3(0.9 + 0.2 * cx, 0.94 + 0.1 * fract(cx * 7.0), 0.92 + 0.14 * (1.0 - cx));
+    base = mix(base, base * vec3(1.18, 0.9, 0.86), 0.45 * smoothstep(0.03, 0.08, abs(vP0.x)) * step(0.0, vP0.z) * smoothstep(1.6, 1.57, vP0.y));
+    base *= 1.0 - 0.14 * smoothstep(0.012, 0.0, abs(vP0.y - 1.655)) * step(0.0, vP0.z);
     base *= 0.8 + 0.2 * smoothstep(1.5, 1.66, vP0.y);
   }
-  else if (vPart < 2.5) { base = vL.y > 0.93 ? uTeam * 0.9 : hair(vL.y); }
+  else if (vPart < 2.5) { base = vL.y > 0.93 ? uTeam * 0.9 : hair(vL.y); base *= 0.85 + 0.3 * fract(vL.x * 17.0) + 0.12 * smoothstep(1.62, 1.78, vP0.y); }
   else if (vPart > 9.5) base = shirtA * 0.9;
   else if (vPart > 8.5) {
     // sign: wooden pole, board with dashed 'lettering'
@@ -492,7 +530,7 @@ void main(){
     // a third are lighters: a small warm flickering point instead of a cold screen
     bool lighter = fract(vS.y * 17.3) < 0.34;
     col = lighter ? vec3(1.0, 0.55, 0.16) * (2.4 + 1.2 * sin(uTime * 17.0 + vS.x * 60.0) + 4.0 * vFlash * 0.5) : uPhone * (1.6 * blink + 7.0 * vFlash);
-  } else col = rowFog(col, vW);
+  } else col = dofFade(rowFog(nearMute(col, vW), vW), vNy);
   float fogF = 1.0 - exp(-pow(vDist * uFogD, 2.0));
   col = mix(col, uFog, clamp(fogF, 0.0, 1.0));
   gl_FragColor = vec4(col, 1.0);
@@ -504,7 +542,7 @@ const IMP_VERT = /* glsl */ `
 attribute vec4 aSeed; attribute vec4 aLook;
 ${BEHAVE}
 ${IRR}
-varying vec3 vIrr;
+varying vec3 vIrr; varying float vNy;
 varying vec2 vLoc; varying vec4 vS; varying vec4 vL; varying vec3 vW; varying float vDist;
 varying vec4 vArmL; varying vec4 vArmR; varying vec4 vSt; varying float vBW; varying float vSign; varying float vHop;
 vec4 armPose(float s, float bw, vec4 sd, float holder){
@@ -554,11 +592,12 @@ void main(){
   vec4 mv = viewMatrix * vec4(wp, 1.0);
   vDist = length(mv.xyz);
   gl_Position = projectionMatrix * mv;
+  vNy = gl_Position.y / max(gl_Position.w, 1e-3);
 }`;
 
 const IMP_FRAG = /* glsl */ `
 ${PALETTE}
-varying vec3 vIrr;
+varying vec3 vIrr; varying float vNy;
 varying vec2 vLoc; varying vec4 vS; varying vec4 vL; varying vec3 vW; varying float vDist;
 varying vec4 vArmL; varying vec4 vArmR; varying vec4 vSt; varying float vBW; varying float vSign; varying float vHop;
 float sdSeg(vec2 p, vec2 a, vec2 b, float r){ vec2 pa = p - a, ba = b - a; float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0); return length(pa - ba * h) - r; }
@@ -569,7 +608,8 @@ void main(){
   vec2 q = vLoc + vec2(0.0, 0.2 * vSt.z - vHop);
   vec2 hc = vec2(0.0, 1.57 + vSt.w);
   vec2 shL = vec2(-0.235 * bw, 1.33), shR = vec2(0.235 * bw, 1.33);
-  float dHead = sdEll(q, hc, vec2(0.108, 0.13));
+  float hv = fract(vL.w * 7.1 + vL.y * 2.3);
+  float dHead = sdEll(q, hc, vec2(0.096 + 0.04 * hv, 0.118 + 0.03 * fract(vL.x * 11.3 + vL.z * 3.9)));
   float dNeck = sdSeg(q, vec2(0.0, 1.36), vec2(0.0, 1.48), 0.056);
   float dTor = sdBox(q, vec2(0.0, 0.98), vec2(0.225 * bw, 0.43), 0.1);
   float dLeg = sdBox(q, vec2(0.0, 0.3), vec2(0.17 * bw, 0.4), 0.04);
@@ -612,7 +652,8 @@ void main(){
   if (dNeck < 0.0) col = sk * 0.85;
   if (dHead < 0.0) {
     float hl = (q.y - hc.y) - 0.045 + 1.5 * q.x * q.x;
-    col = hl > 0.0 ? hair(vL.y) : sk;
+    float cx = fract(vL.w * 13.7 + vL.z * 3.3);
+    col = hl > 0.0 ? hair(vL.y) * (0.85 + 0.3 * fract(vL.x * 17.0)) : sk * vec3(0.9 + 0.2 * cx, 0.94 + 0.1 * fract(cx * 7.0), 0.92 + 0.14 * (1.0 - cx));
     if (vL.y > 0.93 && hl > 0.0) col = uTeam * 0.9;
     // shadow under the brow / chin
     if (hl <= 0.0) col *= 0.86 + 0.14 * smoothstep(1.5, 1.62, q.y);
@@ -642,7 +683,7 @@ void main(){
     float blink = 0.55 + 0.45 * step(0.4, fract(uTime * 0.37 + vS.y * 9.0));
     bool lighter = fract(vS.y * 17.3) < 0.34;
     lit = lighter ? vec3(1.0, 0.55, 0.16) * (2.4 + 1.2 * sin(uTime * 17.0 + vS.x * 60.0) + 2.0 * vSt.y) : uPhone * (1.6 * blink + 7.0 * vSt.y);
-  } else lit = rowFog(lit, vW);
+  } else lit = dofFade(rowFog(nearMute(lit, vW), vW), vNy);
   float fogF = 1.0 - exp(-pow(vDist * uFogD, 2.0));
   lit = mix(lit, uFog, clamp(fogF, 0.0, 1.0));
   gl_FragColor = vec4(lit, 1.0);
