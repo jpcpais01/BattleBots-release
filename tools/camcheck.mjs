@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Broadcast camera check (v2): plays a match frame by frame and measures what the camera director promises.
 //   node tools/camcheck.mjs <tag> <seed> [--a talon --b aegis --styleA aggressor --styleB counter --theme rustbelt]
-//        [--secs 62] [--stride 3] [--w 844 --h 390 --scale 0.4 --dpr 1 --quality low] [--sheet 10 --win 30,42 --out /tmp/g2/cc] [--skipTo fight]
+//        [--secs 62] [--koAt 8] [--stride 3] [--w 844 --h 390 --scale 0.4 --dpr 1 --quality low] [--sheet 10 --win 30,42 --out /tmp/g2/cc] [--skipTo fight]
 // Serves are expected on GFX_PORT (default 5741, a production build). The layout runs at the real viewport (so the HUD band is the real one:
 // it is measured from the DOM) while --scale shrinks only the render resolution, which keeps the run fast.
 // Per sampled frame:
@@ -30,6 +30,7 @@ const pin = flag('pin', '');
 const win = flag('win', '').split(',').map(Number);
 const skipTo = flag('skipTo', 'fight');
 const difficulty = flag('difficulty', '3');
+const koAt = Number(flag('koAt', '0')); // force a KO of fighter 2 at this time (s) to test the KO / replay / victory / stretcher cameras
 const [tag = 'cc', seed = '1'] = args;
 const PORT = Number(process.env.GFX_PORT ?? 5741);
 mkdirSync(out, { recursive: true });
@@ -197,7 +198,9 @@ const iters = Math.round((secs * 60) / stride);
 const dt = stride / 60;
 const t0 = Date.now();
 const rows = [];
+let koDone = false;
 for (let i = 0; i < iters; i++) {
+  if (koAt && !koDone && i * dt >= koAt) { koDone = true; await page.evaluate(() => __bb.scene().world.forceKO(1, 'CORE_COLLAPSE')); }
   await page.evaluate((n) => __bb.step(n), stride);
   const row = await page.evaluate((dt) => window.__ccSample(dt), dt);
   if (sheet && i % sheet === 0 && (win.length < 2 || (i * dt >= win[0] && i * dt <= win[1]))) { const fn = `${out}/${tag}_f${String(Math.floor(i / sheet)).padStart(4, '0')}.png`; await page.screenshot({ path: fn }); rows.push({ ...row, file: fn }); }
@@ -222,7 +225,7 @@ if (logs.length) res.logs = logs.slice(0, 6);
 writeFileSync(`${out}/${tag}.json`, JSON.stringify(res, null, 1));
 if (sheet) writeFileSync(`${out}/${tag}_rows.json`, JSON.stringify(rows));
 // shots ended by a replay or a knockdown are event cuts; the rhythm numbers are the director's own
-const lens = res.cutLens.filter((c) => !['replay', 'knock'].includes(c.next) && !['replay', 'knock'].includes(c.shot)).map((c) => c.len);
+const lens = res.cutLens.filter((c) => !['replay', 'knock', 'impact'].includes(c.next) && !['replay', 'knock'].includes(c.shot)).map((c) => c.len);
 const shortCuts = lens.filter((l) => l < 1.5).length;
 const pct = (v) => +((100 * v) / Math.max(1, res.n)).toFixed(2);
 const sumBy = (o, k) => Object.fromEntries(Object.entries(o).filter(([, v]) => v[k]).map(([s, v]) => [s, v[k]]));

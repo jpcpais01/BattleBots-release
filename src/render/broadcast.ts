@@ -341,6 +341,8 @@ export interface BcTelemetry {
   why: Record<string, number>;
   /** why forced cuts happened: head (a head fully hidden), over (a lens too wide for this camera), blocked, blind (no placement), pin */
   cutWhy: Record<string, number>;
+  /** shots cut before 1.5 s: 'from>to:length:reason' (diagnostics) */
+  shortLog: string[];
   /** cost of `compute` (ms): total, worst frame */
   ms: number;
   msMax: number;
@@ -408,7 +410,7 @@ export class Broadcast {
   private overT = 0;
   readonly tele: BcTelemetry = {
     cuts: 0, impacts: 0, lineCrosses: 0, lengths: [], lenMin: 99, lenSum: 0, lenN: 0, shortCuts: 0, history: [], closeCuts: 0,
-    frames: 0, blocked: 0, fixes: 0, noPlace: 0, why: { wall: 0, barrier: 0, post: 0, bot: 0 }, ms: 0, msMax: 0, cutWhy: {},
+    frames: 0, blocked: 0, fixes: 0, noPlace: 0, why: { wall: 0, barrier: 0, post: 0, bot: 0 }, ms: 0, msMax: 0, cutWhy: {}, shortLog: [],
   };
   private why = '';
   // smoothed camera
@@ -514,7 +516,13 @@ export class Broadcast {
 
   // ---- shot selection -------------------------------------------------------------------------------------------
 
+  private cutTag = '';
+
   private enter(k: Kind, forced = false): void {
+    if (this.shotT < 1.45 && this.shotT > 0.02 && !this.replay.on && this.mode === 'live' && this.tele.shortLog.length < 60) {
+      this.tele.shortLog.push(`${this.kind}>${k}:${this.shotT.toFixed(2)}:${this.cutTag || (forced ? 'forced' : 'normal')}`);
+    }
+    this.cutTag = '';
     if (this.shotT > 0.05 && !this.replay.on) {
       this.tele.lengths.push(+this.shotT.toFixed(2));
       if (!forced) this.tele.lenMin = Math.min(this.tele.lenMin, this.shotT);
@@ -847,6 +855,28 @@ export class Broadcast {
     else this.headHidT = 0;
   }
 
+  /**
+   * HUD-safe framing for the scripted cameras (KO): sets the aim HEIGHT of L so both fighters' full bodies are centred in the safe
+   * window (head tops under the scorebug, feet above the bottom bar) and returns the vertical lens (deg, at least minFov) that fits them
+   * from P. With `lens` given it only measures: the lens the bodies need from the real pose P -> L.
+   */
+  frameBoth(P: Vector3, L: Vector3, a: BcFighter, b: BcFighter, ctx: BcContext, minFov: number, lens = 0): number {
+    this.fa = a;
+    this.fb = b;
+    this.aspect = ctx.aspect;
+    WIN_TOP = clamp(ctx.hudTop - 0.085, 0.4, 0.84);
+    WIN_BOT = clamp(0.02 - ctx.hudBot, 0.6, 0.92);
+    FIT_MODE = 0;
+    if (lens > 0) return this.fitFov(P, L, a, b, ctx.aspect);
+    let fov = Math.max(minFov, 18);
+    for (let i = 0; i < 3; i++) {
+      this.frameAim(P, L, Math.tan((fov * Math.PI) / 360));
+      fov = Math.max(minFov, this.fitFov(P, L, a, b, ctx.aspect));
+    }
+    this.frameAim(P, L, Math.tan((fov * Math.PI) / 360));
+    return fov;
+  }
+
   /** would a visible fighter's head (crown) project above the HUD-safe window at this lens? */
   private headOverHud(P: Vector3, L: Vector3, fov: number): boolean {
     this.setBasis(P, L, this.aspect);
@@ -982,6 +1012,7 @@ export class Broadcast {
           const k = this.pick(ctx, false, false);
           if (k) {
             this.tele.fixes++;
+            this.cutTag = 'pinfix';
             this.enter(k, true);
             this.shotLen = 1.6;
           }
@@ -995,6 +1026,7 @@ export class Broadcast {
       const k = this.pick(ctx, true, false, true);
       if (k) {
         const why = this.headHidT > 0.07 ? 'head' : this.overT > 0.2 ? 'over' : 'blocked';
+        this.cutTag = why;
         this.tele.cutWhy[why] = (this.tele.cutWhy[why] ?? 0) + 1;
         this.tele.fixes++;
         this.enter(k, true);
@@ -1008,6 +1040,7 @@ export class Broadcast {
       const k = this.pick(ctx, true, false, true);
       if (k) {
         this.tele.cutWhy.blind = (this.tele.cutWhy.blind ?? 0) + 1;
+        this.cutTag = 'blind';
         this.enter(k, true);
       } else if (this.noPlaceT > 0.5) this.flipRescue(ctx);
     } else if (this.shotT >= minLen || (phaseWant && this.shotT >= 1.5 && phaseWant !== this.kind)) {

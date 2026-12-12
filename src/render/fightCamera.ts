@@ -221,7 +221,18 @@ export class FightCamera {
         P.set(this.focus.x + Math.sin(base) * dist, 0.9 + u * 0.25, this.focus.z + Math.cos(base) * dist);
         this.inside(P, 4.3);
         L.set(this.focus.x, Math.max(0.35, this.focus.y * 0.9 + 0.15), this.focus.z);
-        fovT = narrow ? 44 : 32;
+        // HUD-safe headroom: the standing winner's head must stay under the scorebug and the fallen body above the bottom bar. The lens
+        // fits both bodies; when that is wider than a KO close-up allows, the aim slides towards the winner first
+        this.bctx.aspect = this.aspect;
+        const cap = narrow ? 62 : 50;
+        let f2 = this.bc.frameBoth(P, L, this.bfa, this.bfb, this.bctx, narrow ? 40 : 26);
+        for (let i = 1; i <= 2 && f2 > cap; i++) {
+          const wx = hyp2(this.bfa.x - this.focus.x, this.bfa.z - this.focus.z) > hyp2(this.bfb.x - this.focus.x, this.bfb.z - this.focus.z) ? this.bfa : this.bfb;
+          L.x = lerp(this.focus.x, wx.x, 0.25 * i);
+          L.z = lerp(this.focus.z, wx.z, 0.25 * i);
+          f2 = this.bc.frameBoth(P, L, this.bfa, this.bfb, this.bctx, narrow ? 40 : 26);
+        }
+        fovT = Math.min(f2, 64);
         posRate = 9;
         lookRate = 12;
         break;
@@ -346,6 +357,11 @@ export class FightCamera {
       this.pos.lerp(P, pk);
       this.look.lerp(L, lk);
       this.fov = k > 1 ? fovT : damp(this.fov, fovT, 4, dt);
+      if (this.mode === 'ko') {
+        // the lens on air always holds both bodies in the HUD-safe window (the smoothed lens may lag a leaping winner)
+        const need = this.bc.frameBoth(this.pos, this.look, this.bfa, this.bfb, this.bctx, 0, 1);
+        if (need > this.fov) this.fov = Math.min(64, need);
+      }
     }
 
     // trauma shake (noise, not random: smooth). The live broadcast camera shakes like a long lens on a tripod: a few arc-minutes of
