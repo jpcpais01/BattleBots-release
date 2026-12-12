@@ -45,7 +45,8 @@ class Builder {
   constructor(private alpha = false) {}
   add(g: BufferGeometry, p: [number, number, number], r: [number, number, number], s: [number, number, number] | number, c: Color, lit = true, a = 1): void {
     const sc = typeof s === 'number' ? [s, s, s] : s;
-    _q.setFromEuler(_e.set(r[0], r[1], r[2], 'YXZ'));
+    // r = [yaw about Y, tilt about X, roll about Z]
+    _q.setFromEuler(_e.set(r[1], r[0], r[2], 'YXZ'));
     _m.compose(_p.set(p[0], p[1], p[2]), _q, _s.set(sc[0], sc[1], sc[2]));
     const base = this.pos.length / 3;
     const pa = g.getAttribute('position'), na = g.getAttribute('normal');
@@ -187,7 +188,7 @@ function sandstorm(s: Builder, g: Builder, lite: boolean): void {
   const rng = new Rng(7);
   const stone = C(0x5a4630), brass = C(0x6a5226), gold = C(0xffc24a);
   // sun shafts from the high windows of the back wall, slanting down over the stands
-  const shafts = lite ? 3 : 6;
+  const shafts = lite ? 4 : 8;
   for (let i = 0; i < shafts; i++) {
     const a = ((i + 0.5) / shafts) * Math.PI * 2 + 0.3;
     const top = polar(17.6, a), bot = polar(9.6 + (i % 2) * 1.5, a + 0.12);
@@ -195,44 +196,63 @@ function sandstorm(s: Builder, g: Builder, lite: boolean): void {
     const w0 = 0.9 + rng.next() * 0.5, w1 = w0 * 2.6;
     const T = (u: number): [number, number, number] => [top[0] + tx * u * w0, 9.0, top[1] + tz * u * w0];
     const B = (u: number): [number, number, number] => [bot[0] + tx * u * w1, 1.6, bot[1] + tz * u * w1];
-    const c = gold.clone().multiplyScalar(0.8);
-    g.poly([T(-1), T(0), B(0), B(-1)], [c], [0, 0.17, 0.02, 0]);
-    g.poly([T(0), T(1), B(1), B(0)], [c], [0.17, 0, 0, 0.02]);
+    const c = gold.clone().multiplyScalar(0.95);
+    g.poly([T(-1), T(0), B(0), B(-1)], [c], [0, 0.3, 0.07, 0]);
+    g.poly([T(0), T(1), B(1), B(0)], [c], [0.3, 0, 0, 0.07]);
   }
   // soft dust sheets drifting over the stands
   if (!lite) for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2 + 0.5;
     const [x, z] = polar(13.5 + (i % 3), a);
     const tx = -Math.sin(a), tz = Math.cos(a);
-    const w = 4.5, h = 2.4, y0 = 4.6 + (i % 3) * 0.8;
-    const c = C(0xd9a45e).multiplyScalar(0.5);
+    const w = 4.5, h = 2.4, y0 = 4.4 + (i % 3) * 0.8;
+    const c = C(0xd9a45e).multiplyScalar(0.6);
     const P = (u: number, v: number): [number, number, number] => [x + tx * u * w, y0 + v * h, z + tz * u * w];
-    g.poly([P(0, 0), P(-1, -1), P(1, -1), P(1, 1), P(-1, 1), P(-1, -1)], [c], [0.12, 0, 0, 0, 0, 0]);
+    g.poly([P(0, 0), P(-1, -1), P(1, -1), P(1, 1), P(-1, 1), P(-1, -1)], [c], [0.2, 0, 0, 0, 0, 0]);
   }
-  // hanging banners (crimson / teal with a gold border and a swallow tail) and brass lanterns on cables
-  const nb = lite ? 8 : 12;
+  // hanging canvas banners over the stands (crimson / teal / ochre with a gold border, swallow tail and a sun emblem), low enough to hang in the
+  // upper edge of the master shot, strung from a rope ring; plus brass lanterns on cables
+  const nb = lite ? 8 : 16;
+  const RB = 12.6, topY = 7.0;
+  for (let k = 0; k < 8; k++) {
+    const th = k * (Math.PI / 4);
+    const L = 2 * RB * Math.tan(Math.PI / 8);
+    s.add(CYL6, [Math.cos(th) * RB, topY + 0.02, Math.sin(th) * RB], [Math.PI / 2 - th, 0, Math.PI / 2], [0.025, L, 0.025], C(0x2a2016));
+  }
+  const cols = [0x8a2218, 0x1c6a76, 0xb07a24];
   for (let i = 0; i < nb; i++) {
     const a = ((i + 0.5) / nb) * Math.PI * 2;
-    const [x, z] = polar(13.2, a);
-    const tx = -Math.sin(a), tz = Math.cos(a);
-    const w = 0.62, top = 9.2, bot = 5.3 + (i % 3) * 0.35;
-    const body = C(i % 2 ? 0x7a1f1a : 0x1c5a66), tipy = bot - 0.5;
-    const P = (u: number, y: number, o = 0): [number, number, number] => [x + tx * u * w - Math.cos(a) * o, y, z + tz * u * w - Math.sin(a) * o];
+    // sit exactly on the rope octagon (apothem RB)
+    const kk = Math.floor(((a / (Math.PI / 4)) + 0.5) % 8), tk = kk * (Math.PI / 4);
+    const off = a - tk;
+    const rr = RB / Math.cos(off);
+    const [x, z] = polar(rr, a);
+    const nx = Math.cos(tk), nz = Math.sin(tk);
+    const tx = -nz, tz = nx;
+    const w = 0.55 + (i % 2) * 0.08, top = topY, bot = 3.3 + (i % 3) * 0.3;
+    const body = C(cols[i % 3]), tipy = bot - 0.55;
+    const P = (u: number, y: number, o = 0): [number, number, number] => [x + tx * u * w - nx * o, y, z + tz * u * w - nz * o];
     for (const side of [0, 1]) {
       const o = side ? 0.02 : -0.02;
-      s.poly([P(-1, top, o), P(1, top, o), P(1, bot, o), P(0, tipy, o), P(-1, bot, o)], [body.clone().multiplyScalar(side ? 0.5 : 0.7)]);
+      s.poly([P(-1, top, o), P(1, top, o), P(1, bot, o), P(0, tipy, o), P(-1, bot, o)], [body.clone().multiplyScalar(side ? 0.55 : 0.8)]);
     }
-    s.poly([P(-0.78, top - 0.1, -0.025), P(0.78, top - 0.1, -0.025), P(0.78, bot + 0.05, -0.025), P(0, tipy + 0.22, -0.025), P(-0.78, bot + 0.05, -0.025)], [body.clone().multiplyScalar(0.9)]);
-    // gold border strips + a diamond emblem
-    g.poly([P(-1, top - 0.02, -0.03), P(1, top - 0.02, -0.03), P(1, top - 0.16, -0.03), P(-1, top - 0.16, -0.03)], [gold.clone().multiplyScalar(1.1)], [1]);
-    g.poly([P(0, top - 1.2, -0.03), P(0.4, top - 1.7, -0.03), P(0, top - 2.2, -0.03), P(-0.4, top - 1.7, -0.03)], [gold.clone().multiplyScalar(1.3)], [1]);
-    s.add(CYL6, [x, top + 0.02, z], [Math.atan2(-tz, tx), 0, Math.PI / 2], [0.04, w * 2.4, 0.04], brass);
+    // lighter centre panel with a darker stripe pair (woven canvas look)
+    s.poly([P(-0.6, top - 0.1, -0.025), P(0.6, top - 0.1, -0.025), P(0.6, bot + 0.1, -0.025), P(0, tipy + 0.3, -0.025), P(-0.6, bot + 0.1, -0.025)], [body.clone().multiplyScalar(1.1)]);
+    for (const sd of [-0.78, 0.78]) s.poly([P(sd - 0.08, top - 0.1, -0.03), P(sd + 0.08, top - 0.1, -0.03), P(sd + 0.08, bot + 0.05, -0.03), P(sd - 0.08, bot + 0.05, -0.03)], [body.clone().multiplyScalar(0.45)]);
+    // gold border strip, a glowing sun disc and the pointed hem
+    g.poly([P(-1, top - 0.02, -0.03), P(1, top - 0.02, -0.03), P(1, top - 0.2, -0.03), P(-1, top - 0.2, -0.03)], [gold.clone().multiplyScalar(1.1)], [1]);
+    const sy = (top + bot) * 0.5 + 0.1;
+    g.poly([P(0, sy + 0.3, -0.035), P(0.3, sy, -0.035), P(0, sy - 0.3, -0.035), P(-0.3, sy, -0.035)], [gold.clone().multiplyScalar(1.5)], [1]);
+    g.poly([P(-0.95, bot + 0.02, -0.03), P(0, tipy + 0.03, -0.03), P(0.95, bot + 0.02, -0.03), P(0.95, bot + 0.1, -0.03), P(0, tipy + 0.12, -0.03), P(-0.95, bot + 0.1, -0.03)], [gold.clone().multiplyScalar(0.9)], [0.9]);
+    // brass finials where the banner meets the rope
+    s.add(OCTA, [x + tx * w, top + 0.05, z + tz * w], [0, 0, 0], 0.05, brass);
+    s.add(OCTA, [x - tx * w, top + 0.05, z - tz * w], [0, 0, 0], 0.05, brass);
     if (i % 2 === 0) {
-      const [lx, lz] = polar(11.3, a + 0.13);
+      const [lx, lz] = polar(11.0, a + 0.13);
       s.add(CYL6, [lx, 9.6 - 1.4, lz], [0, 0, 0], [0.012, 2.8, 0.012], C(0x222222));
-      s.add(CYL8, [lx, 7.8, lz], [0, 0, 0], [0.17, 0.42, 0.17], brass);
-      s.add(CONE6, [lx, 8.12, lz], [0, 0, 0], [0.22, 0.2, 0.22], stone);
-      g.add(CYL8, [lx, 7.8, lz], [0, 0, 0], [0.12, 0.3, 0.12], gold.clone().multiplyScalar(2.4), false);
+      s.add(CYL8, [lx, 7.5, lz], [0, 0, 0], [0.17, 0.42, 0.17], brass);
+      s.add(CONE6, [lx, 7.82, lz], [0, 0, 0], [0.22, 0.2, 0.22], stone);
+      g.add(CYL8, [lx, 7.5, lz], [0, 0, 0], [0.12, 0.3, 0.12], gold.clone().multiplyScalar(2.4), false);
     }
   }
 }
@@ -264,6 +284,42 @@ function ice(s: Builder, g: Builder, lite: boolean): void {
       }
     }
   };
+  // icicle fringe along the lip of the cross-over aisle wall (stand fascia, hangs into the master shot) and a frosted rim cap on it
+  const stepYc = -0.5 + 0.32 * 5 + 0.8, aisleA = 13.55 + 0.02;
+  {
+    const apo = aisleA;
+    for (let k = 0; k < 8; k++) {
+      const th = k * (Math.PI / 4);
+      const L = 2 * apo * Math.tan(Math.PI / 8);
+      const tx = -Math.sin(th), tz = Math.cos(th);
+      const nx = Math.cos(th), nz = Math.sin(th);
+      s.add(BOX, [nx * (apo + 0.03), stepYc + 0.01, nz * (apo + 0.03)], [Math.PI / 2 - th, 0, 0], [L, 0.07, 0.24], C(0xcfe6f4));
+      const n = lite ? 16 : 34;
+      for (let i = 0; i < n; i++) {
+        const t = ((i + 0.2 + rng.next() * 0.6) / n - 0.5) * L;
+        const len = 0.18 + rng.next() * rng.next() * 0.85, rad = 0.035 + rng.next() * 0.04;
+        const cx = nx * (apo - 0.04) + tx * t, cz = nz * (apo - 0.04) + tz * t;
+        s.add(CONE6, [cx, stepYc - len * 0.5, cz], [0, 0, Math.PI], [rad, len, rad], i % 3 ? cold : C(0xdff2ff));
+        if (i % 2 === 0) g.add(CONE6, [cx, stepYc - len * 0.78, cz], [0, 0, Math.PI], [rad * 0.35, len * 0.42, rad * 0.35], tip.clone().multiplyScalar(1.7), false);
+      }
+    }
+  }
+  // frost cap and a fine icicle fringe on the inner face of the media barrier (seen across the ring in every master shot)
+  {
+    const apo = 7.7 - 0.02, y = -0.5 + 1.04;
+    for (let k = 0; k < 8; k++) {
+      const th = k * (Math.PI / 4);
+      const L = 2 * apo * Math.tan(Math.PI / 8);
+      const tx = -Math.sin(th), tz = Math.cos(th), nx = Math.cos(th), nz = Math.sin(th);
+      s.add(BOX, [nx * apo, y + 0.045, nz * apo], [Math.PI / 2 - th, 0, 0], [L * 0.97, 0.05, 0.44], C(0xd6ecf8));
+      const n = lite ? 22 : 46;
+      for (let i = 0; i < n; i++) {
+        const t = ((i + 0.2 + rng.next() * 0.6) / n - 0.5) * L * 0.96;
+        const len = 0.06 + rng.next() * rng.next() * 0.3, rad = 0.018 + rng.next() * 0.02;
+        s.add(CONE6, [nx * (apo - 0.2) + tx * t, y - len * 0.5, nz * (apo - 0.2) + tz * t], [0, 0, Math.PI], [rad, len, rad], i % 3 ? cold : C(0xe4f4ff));
+      }
+    }
+  }
   icicles(A, 8.75, lite ? 5 : 9, 1);
   icicles(6.2, 8.3, lite ? 3 : 6, 0.7);
   icicles(18.1, 9.35, lite ? 4 : 7, 1.1);
@@ -278,9 +334,10 @@ function ice(s: Builder, g: Builder, lite: boolean): void {
       const h = 1.2 + rng.next() * 2.6, r = 0.14 + rng.next() * 0.16;
       const ox = (rng.next() - 0.5) * 1.1, oz = (rng.next() - 0.5) * 1.1;
       const lean = [(rng.next() - 0.5) * 0.5, 0, (rng.next() - 0.5) * 0.5] as [number, number, number];
+      const lr: [number, number, number] = [0, lean[0], lean[2]];
       const y0 = 3.0;
-      g.add(PRISM, [x + ox, y0 + h * 0.5, z + oz], lean, [r, h, r], C(0x66c8ff).multiplyScalar(0.7 + rng.next() * 0.5), false);
-      g.add(CONE6, [x + ox + lean[2] * -h * 0.5, y0 + h + r * 0.9, z + oz + lean[0] * h * 0.5], lean, [r, r * 1.8, r], tip.clone().multiplyScalar(1.4), false);
+      g.add(PRISM, [x + ox, y0 + h * 0.5, z + oz], lr, [r, h, r], C(0x66c8ff).multiplyScalar(0.7 + rng.next() * 0.5), false);
+      g.add(CONE6, [x + ox + lean[2] * -h * 0.5, y0 + h + r * 0.9, z + oz + lean[0] * h * 0.5], lr, [r, r * 1.8, r], tip.clone().multiplyScalar(1.4), false);
     }
   }
 }
@@ -391,6 +448,36 @@ function orbital(s: Builder, g: Builder, lite: boolean): void {
       const p0 = pt(a, (i / seg) * phiMax), p1 = pt(a, ((i + 1) / seg) * phiMax);
       span(s, p0, p1, 0.26, 0.34, rib);
       if (i > 0) span(g, p0.clone().multiplyScalar(0.996), p1.clone().multiplyScalar(0.996), 0.06, 0.06, vio.clone().multiplyScalar(1.8), false);
+    }
+  }
+  // low lattice arches: 16 rib arcs spring from the back of the stands (y 3.6, r 15.5) and curve over the hall, so they sweep through the
+  // top of the master / ringside frame; Earth-light fills the panes between them and a glowing spring ring runs along their feet
+  {
+    const nA = lite ? 8 : 16;
+    const q = (a: number, t: number): [number, number, number] => {
+      const r = (1 - t) * (1 - t) * 15.5 + 2 * t * (1 - t) * 14.6 + t * t * 6;
+      const y = (1 - t) * (1 - t) * 3.6 + 2 * t * (1 - t) * 9.5 + t * t * 13;
+      return [Math.cos(a) * r, y, Math.sin(a) * r];
+    };
+    const earthGlow = C(0x4a9cff);
+    const ts = [0, 0.1, 0.2, 0.3, 0.4, 0.5];
+    for (let k = 0; k < nA; k++) {
+      const a0 = (k / nA) * Math.PI * 2, a1 = ((k + 1) / nA) * Math.PI * 2;
+      for (let i = 0; i < ts.length - 1; i++) {
+        const p0 = new Vector3(...q(a0, ts[i])), p1 = new Vector3(...q(a0, ts[i + 1]));
+        span(s, p0, p1, 0.2, 0.22, rib);
+        if (i > 0) span(g, p0.clone().add(new Vector3(0, 0, 0)), p1, 0.04, 0.04, vio.clone().multiplyScalar(2.0), false);
+        // Earth-light pane between this rib and the next
+        const fade = 0.2 * (1 - ts[i] / 0.5);
+        const fade1 = 0.2 * (1 - ts[i + 1] / 0.5);
+        g.poly([q(a0, ts[i]), q(a0, ts[i + 1]), q(a1, ts[i + 1]), q(a1, ts[i])], [earthGlow, earthGlow, earthGlow, earthGlow], [fade * 0.45, fade1 * 0.45, fade1 * 0.45, fade * 0.45]);
+      }
+      // brace between neighbouring ribs at two heights
+      for (const t of [0.12, 0.3]) span(s, new Vector3(...q(a0, t)), new Vector3(...q(a1, t)), 0.1, 0.12, rib);
+    }
+    for (let k = 0; k < nA * 2; k++) {
+      const p0 = new Vector3(...q((k / (nA * 2)) * Math.PI * 2, 0.0)), p1 = new Vector3(...q(((k + 1) / (nA * 2)) * Math.PI * 2, 0.0));
+      span(g, p0.clone().setY(3.75), p1.setY(3.75), 0.07, 0.07, C(0x7ad8ff).multiplyScalar(2.2), false);
     }
   }
   const rings = lite ? [0.5] : [0.33, 0.66, 0.95];
