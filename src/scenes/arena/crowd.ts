@@ -341,7 +341,7 @@ const VERT = /* glsl */ `
 attribute vec4 aSeed; attribute vec4 aLook; attribute float aPart; attribute vec2 aArm;
 ${BEHAVE}
 ${IRR}
-varying vec3 vN; varying vec4 vS; varying vec4 vL; varying float vPart; varying vec3 vW; varying float vDist; varying float vHeight; varying float vFlash; varying vec3 vP0; varying vec3 vIrr; varying float vNy;
+varying vec3 vN; varying vec4 vS; varying vec4 vL; varying float vPart; varying vec3 vW; varying float vDist; varying float vHeight; varying float vFlash; varying vec3 vP0; varying vec3 vIrr; varying float vNy; varying vec2 vMood;
 mat2 rot(float a){ float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
 void main(){
   vec3 p = position;
@@ -443,12 +443,29 @@ void main(){
   vDist = length(mv.xyz);
   gl_Position = projectionMatrix * mv;
   vNy = gl_Position.y / max(gl_Position.w, 1e-3);
+  // face mood: how wide the mouth is open (cheering / waving crowd, a talking flutter on top) and the gasp
+  float talk = 0.5 + 0.5 * sin(t * (7.0 + 4.0 * aSeed.x) + aSeed.z * 40.0);
+  vMood = vec2(clamp(gUp * 0.9 + gCheer * 0.45 - 0.1, 0.0, 1.0) * (0.55 + 0.45 * talk), gasp);
 }`;
 
 const FRAG = /* glsl */ `
 ${PALETTE}
-varying vec3 vN; varying vec4 vS; varying vec4 vL; varying float vPart; varying vec3 vW; varying float vDist; varying float vHeight; varying float vFlash; varying vec3 vP0; varying vec3 vIrr; varying float vNy;
+varying vec3 vN; varying vec4 vS; varying vec4 vL; varying float vPart; varying vec3 vW; varying float vDist; varying float vHeight; varying float vFlash; varying vec3 vP0; varying vec3 vIrr; varying float vNy; varying vec2 vMood;
+/** hairline height at head-local x: rounded, widow's peak, ragged fringe or receding M (a few people are bald); the head's front is +z */
+float hairlineY(float x, vec4 L){
+  float ax = abs(x);
+  float m = fract(L.x * 23.1 + L.w * 5.7);
+  float q = pow(min(ax / 0.09, 1.4), 2.0);
+  if (m < 0.34) return 1.69 - 0.03 * q;
+  if (m < 0.58) return 1.678 + 0.014 * (1.0 - smoothstep(0.0, 0.035, ax)) - 0.024 * q;
+  if (m < 0.8) return 1.666 + 0.006 * sin(x * 210.0 + L.z * 40.0) - 0.008 * smoothstep(0.05, 0.09, ax);
+  return 1.695 + 0.012 * smoothstep(0.0, 0.04, ax) - 0.035 * q;
+}
+vec3 hairColA(vec4 L){ return L.y > 0.93 ? uTeam * 0.9 : hair(L.y); }
+float soft(float d, float w){ return 1.0 - smoothstep(0.0, w, d); }
 void main(){
+  float fd = 1.0 - smoothstep(8.5, 20.0, vDist);   // face detail fades out with distance so the far rows stay calm
+  float faceSpec = 0.0;
   vec3 N = normalize(vN);
   vec3 toC = normalize(vec3(-vW.x, 0.0, -vW.z));
   float front = max(dot(N, toC), 0.0);
@@ -478,21 +495,91 @@ void main(){
   }
   else if (vPart < 1.5) {
     base = skin(vL.x);
-    // faceless but shaded: eye band shadow, a jaw / cheek gradient, a beard on some, ears a touch darker
-    if (vP0.z > 0.02) {
-      float eyes = smoothstep(0.016, 0.0, abs(vP0.y - 1.635)) * smoothstep(0.012, 0.03, abs(vP0.x)) * step(abs(vP0.x), 0.065);
-      float mouth = smoothstep(0.008, 0.0, abs(vP0.y - 1.568)) * step(abs(vP0.x), 0.028);
-      base *= 1.0 - 0.1 * eyes - 0.08 * mouth;
-      if (vL.w > 0.72 && vP0.y < 1.6) base = mix(base, hair(vL.y * 0.7), 0.7 * smoothstep(1.6, 1.56, vP0.y));
-    }
-    // per-person complexion (warm / cool, lighter / darker), brow line, cheek warmth, hairline shadow
+    // per-person complexion (warm / cool, lighter / darker) + cheek warmth
     float cx = fract(vL.w * 13.7 + vL.z * 3.3);
     base *= vec3(0.9 + 0.2 * cx, 0.94 + 0.1 * fract(cx * 7.0), 0.92 + 0.14 * (1.0 - cx));
     base = mix(base, base * vec3(1.18, 0.9, 0.86), 0.45 * smoothstep(0.03, 0.08, abs(vP0.x)) * step(0.0, vP0.z) * smoothstep(1.6, 1.57, vP0.y));
-    base *= 1.0 - 0.14 * smoothstep(0.012, 0.0, abs(vP0.y - 1.655)) * step(0.0, vP0.z);
+    // ---- procedural face (head-local coords; front is +z). Soft shapes, all faded out with distance.
+    float fx = vP0.x, fy = vP0.y, ax = abs(fx);
+    float F = fd * smoothstep(0.03, 0.075, vP0.z);
+    float open = vMood.x, gaspM = vMood.y;
+    vec3 hc = vL.y > 0.93 ? vec3(0.07, 0.05, 0.04) : hair(vL.y);
+    float bald = step(0.95, fract(vL.y * 3.3 + vL.z * 5.1));
+    // hairline: hair colour above it, a soft forehead shadow just below
+    float hl = mix(1.655, mix(hairlineY(fx, vL), 9.0, bald), fd);
+    vec3 hb = hairColA(vL) * (0.85 + 0.3 * fract(vL.x * 17.0) + 0.12 * smoothstep(1.62, 1.78, fy));
+    base *= 1.0 - 0.2 * fd * (1.0 - smoothstep(0.0, 0.014, hl - fy)) * step(fy, hl) * smoothstep(0.0, 0.02, vP0.z + 0.02);
+    base = mix(base, hb, smoothstep(hl - 0.002, hl + 0.003, fy) * (1.0 - bald * fd));
+    // ears + flushed cheeks that deepen when the person cheers
+    base *= 1.0 - 0.16 * fd * smoothstep(0.076, 0.088, ax) * exp(-pow((fy - 1.6) / 0.02, 2.0));
+    base = mix(base, base * vec3(1.12, 0.88, 0.86), F * (0.2 + 0.5 * open) * exp(-(pow((ax - 0.052) / 0.026, 2.0) + pow((fy - 1.592) / 0.02, 2.0))));
+    // beard (full / goatee / moustache) on ~22%
+    float beardF = step(0.78, fract(vL.z * 17.3 + vL.y * 3.9));
+    float bst = fract(vL.x * 29.0 + vL.z * 7.0);
+    float bfz = smoothstep(-0.03, 0.02, vP0.z) * fd;
+    float bm = bst < 0.5 ? smoothstep(1.602, 1.584, fy) : bst < 0.78 ? smoothstep(0.03, 0.02, ax) * smoothstep(1.552, 1.536, fy) : 0.0;
+    bm = max(bm, smoothstep(0.038, 0.028, ax) * smoothstep(1.564, 1.57, fy) * smoothstep(1.586, 1.578, fy));
+    bm *= beardF * bfz * (0.8 + 0.2 * sin(fx * 420.0 + fy * 310.0));
+    base = mix(base, hc * (0.9 + 0.35 * fract(vL.w * 5.1)), clamp(bm, 0.0, 1.0) * 0.72);
+    // nose: shadow under the tip, shaded sides, nostrils
+    vec2 nd = vec2(fx / 0.026, (fy - 1.589) / 0.0085);
+    base *= 1.0 - F * (0.3 * exp(-dot(nd, nd)) + 0.1 * soft(abs(ax - 0.021), 0.006) * step(1.592, fy) * step(fy, 1.626));
+    base *= 1.0 - 0.35 * F * soft(length(vec2(ax - 0.0085, fy - 1.588)), 0.004);
+    // eyes: soft socket, white, iris, tiny specular, lid; blink now and then, wide on a gasp
+    vec2 ec = vec2(ax - 0.037, fy - 1.627);
+    float bl = step(0.965, fract(uTime * 0.21 + vS.x * 9.0));
+    float eh = (0.0062 + 0.002 * gaspM + 0.0016 * open) * (1.0 - 0.9 * bl);
+    float sock = exp(-dot(ec / vec2(0.026, 0.0145), ec / vec2(0.026, 0.0145)));
+    base = mix(base, base * vec3(0.72, 0.58, 0.6), 0.55 * sock * F);
+    float eW = smoothstep(1.0, 0.55, length(ec / vec2(0.0125, eh)));
+    float gz = 0.0026 * sin(uTime * 0.6 + vS.z * 30.0);
+    float iR = length((ec - vec2(gz - sign(fx) * 0.0012, 0.0)) / vec2(0.0058, min(0.0058, eh * 1.15)));
+    vec3 irisC = vL.w < 0.12 ? vec3(0.08, 0.14, 0.2) : vL.w < 0.2 ? vec3(0.1, 0.15, 0.08) : vec3(0.06, 0.035, 0.025);
+    base = mix(base, base * 0.35 + vec3(0.62, 0.6, 0.58) * 0.65 * (1.0 - 0.5 * bl), eW * 0.8 * F * (1.0 - bl));
+    base = mix(base, irisC, smoothstep(1.0, 0.7, iR) * eW * F);
+    base *= 1.0 - 0.28 * F * soft(abs(ec.y - eh * 1.05), 0.0035) * smoothstep(0.016, 0.01, abs(ec.x));
+    faceSpec += F * (1.0 - bl) * eW * smoothstep(0.0034, 0.0008, length(ec - vec2(gz + 0.0022, 0.0022)));
+    // brows (lift on a cheer, jump on a gasp), thicker on some
+    float by = 1.649 + 0.0035 * smoothstep(0.015, 0.055, ax) - 0.0025 * smoothstep(0.045, 0.06, ax) + 0.003 * open + 0.005 * gaspM;
+    float bth = 0.0028 + 0.0022 * fract(vL.x * 31.0);
+    float brow = soft(abs(fy - by), bth) * smoothstep(0.026, 0.018, abs(ax - 0.037));
+    base = mix(base, hc * 0.8, 0.6 * brow * F);
+    // mouth: a lip line that smiles and opens (teeth) on cheers, a small round O on a gasp, lip colour
+    float mw = 0.027 * (1.0 + 0.22 * open) * (1.0 - 0.38 * gaspM);
+    float mxn = ax / mw;
+    float cl = 1.558 + 0.0045 * (0.3 + 0.7 * open) * mxn * mxn * (1.0 - gaspM);
+    float oh = (0.0012 + 0.0125 * open + 0.012 * gaspM) * sqrt(max(0.0, 1.0 - mxn * mxn));
+    float lipA = exp(-(mxn * mxn * 0.8 + pow((fy - 1.5585) / 0.0058, 2.0)));
+    base = mix(base, base * vec3(1.28, 0.78, 0.78), 0.4 * lipA * F);
+    float ln = soft(abs(fy - cl), 0.0022) * smoothstep(1.0, 0.7, mxn);
+    float dm = abs(fy - cl + oh * 0.5) - oh * 0.5;
+    float inM = (1.0 - smoothstep(-0.0008, 0.0012, dm)) * smoothstep(1.0, 0.8, mxn) * step(0.0009, oh);
+    base *= 1.0 - 0.5 * F * ln * (1.0 - inM);
+    base = mix(base, vec3(0.09, 0.012, 0.018), inM * F);
+    base = mix(base, vec3(0.8, 0.76, 0.7), inM * F * smoothstep(0.35, 0.65, open) * (1.0 - gaspM) * soft(max(cl - fy - 0.0008, 0.0), 0.0046));
+    // glasses (~16%, a quarter of them sunglasses): rings, bridge, arms, a lens glint
+    float glF = step(0.84, fract(vL.w * 5.9 + vL.x * 3.3));
+    if (glF > 0.5) {
+      float sun = step(0.75, fract(vL.y * 9.7));
+      vec2 gd = vec2((ax - 0.04) / 0.0225, (fy - 1.626) / 0.0175);
+      float gr = length(gd);
+      float frame = soft(abs(gr - 1.0), 0.16) + soft(abs(fy - 1.634), 0.0028) * step(ax, 0.02) + soft(abs(fy - 1.636), 0.0026) * step(0.062, ax);
+      vec3 fcol = fract(vL.z * 13.0) < 0.5 ? vec3(0.03) : vec3(0.28, 0.16, 0.07);
+      float lens = 1.0 - smoothstep(0.95, 1.05, gr);
+      base = mix(base, vec3(0.015, 0.016, 0.022), sun * lens * 0.9 * fd * step(0.0, vP0.z));
+      base = mix(base, fcol, clamp(frame, 0.0, 1.0) * 0.85 * fd * step(0.0, vP0.z));
+      faceSpec += fd * lens * soft(abs(gd.x * 0.7 + gd.y - 0.35), 0.18) * (0.4 + 0.6 * sun) * 0.6 * F;
+    }
     base *= 0.8 + 0.2 * smoothstep(1.5, 1.66, vP0.y);
   }
-  else if (vPart < 2.5) { base = vL.y > 0.93 ? uTeam * 0.9 : hair(vL.y); base *= 0.85 + 0.3 * fract(vL.x * 17.0) + 0.12 * smoothstep(1.62, 1.78, vP0.y); }
+  else if (vPart < 2.5) {
+    base = hairColA(vL); base *= 0.85 + 0.3 * fract(vL.x * 17.0) + 0.12 * smoothstep(1.62, 1.78, vP0.y);
+    // hairline instead of a flat cap: the front of the hair is cut away along the person's own hairline (bald people lose it all)
+    float bald = step(0.95, fract(vL.y * 3.3 + vL.z * 5.1));
+    float hl = mix(1.655, mix(hairlineY(vP0.x, vL), 9.0, bald), fd);
+    if (vP0.y < hl && (vP0.z > 0.0 || bald * fd > 0.5)) discard;
+    base *= (1.0 + 0.1 * fd * sin(vP0.x * 170.0 + vP0.y * 30.0)) * (1.0 - 0.3 * fd * step(0.0, vP0.z) * (1.0 - smoothstep(0.0, 0.014, vP0.y - hl)));
+  }
   else if (vPart > 9.5) base = shirtA * 0.9;
   else if (vPart > 8.5) {
     // sign: wooden pole, board with dashed 'lettering'
@@ -525,6 +612,7 @@ void main(){
   col += uRim * (pow(1.0 - abs(N.y), 2.0) * front * 0.05 + pow(max(N.y, 0.0), 2.0) * 0.045) * ringL * (0.4 + irr.r);
   col *= 0.5 + 0.5 * smoothstep(0.0, 1.5, vHeight + 0.3);
   col *= 0.8 + 0.4 * vS.w;
+  col += vec3(1.0, 0.97, 0.92) * faceSpec * (0.04 + 0.7 * dot(irr, vec3(0.33)));
   if (vPart > 4.5 && vPart < 5.5) {
     float blink = 0.55 + 0.45 * step(0.4, fract(uTime * 0.37 + vS.y * 9.0));
     // a third are lighters: a small warm flickering point instead of a cold screen
