@@ -1658,7 +1658,8 @@ export class Brain {
     const skill = this.skill;
     // a foe that keeps throwing the same shot is read early: the bot is already moving by the time the shot is clearly on its way
     const fam = LOW.has(id) || AOE.has(id) || CHARGE.has(id) || specialOfMove(id) ? 0 : this.familiarity(id);
-    const rd = (this.reactDelay() + this.rng.range(0, 0.03)) * (1 - 0.75 * fam);
+    // a part special is a device the defender has not seen before: it reads it late
+    const rd = (this.reactDelay() + this.rng.range(0, 0.03)) * (1 - 0.75 * fam) * (specialOfMove(id)?.reactive === false ? 1.3 : 1);
     const avail = tta - rd;
     // the bot is about to throw something itself: trade blows (when its shot is there first or the mood is for it) or bail out and defend
     if (this.planActive) {
@@ -1766,6 +1767,12 @@ export class Brain {
     }
     // a part special is a device the defender has not seen before: it reads it late and hesitates
     const dev = specialOfMove(id);
+    if (dev && !dev.reactive && !LOW.has(id) && !AOE.has(id)) {
+      w.slip *= 0.6;
+      w.duck *= 0.6;
+      w.back *= 0.7;
+      w.side *= 0.7;
+    }
     // ... but each one has its answer: step out of the saw, do not stand behind a guard the Piston breaks, duck the knee, sidestep the dash
     if (dev && !dev.reactive) {
       switch (dev.id) {

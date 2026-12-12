@@ -51,6 +51,8 @@ export interface SpecialStat {
   uses: number;
   hits: number;
   blocked: number;
+  /** guarded contacts that still did something that counts (guard broken, arc through the plating, flames on the forearm, the guard shredded) */
+  partial: number;
   /** summed damage of its hits (including the effects it applied) */
   damage: number;
 }
@@ -156,7 +158,7 @@ export class SpecialsSystem {
   }
 
   stat(id: SpecialId): SpecialStat {
-    return (this.stats[id] ??= { uses: 0, hits: 0, blocked: 0, damage: 0 });
+    return (this.stats[id] ??= { uses: 0, hits: 0, blocked: 0, partial: 0, damage: 0 });
   }
 
   // ---- hooks -------------------------------------------------------------------------------------------------------------------------------
@@ -185,7 +187,11 @@ export class SpecialsSystem {
       // the parry itself was counted above; the counter strike only adds its damage
       if (!e.blocked) st.damage += e.damage;
     } else if (e.blocked) {
-      if (this.lastHitSerial[a.idx] !== serial) st.blocked++;
+      if (this.lastHitSerial[a.idx] !== serial) {
+        st.blocked++;
+        // every special has its own answer to a guard (applyBlocked): the guarded contact still counts as a meaningful partial hit
+        if (spec.id !== 'quake') st.partial++;
+      }
     } else if (this.lastHitSerial[a.idx] !== serial || spec.id === 'saw') {
       if (this.lastHitSerial[a.idx] !== serial) st.hits++;
       st.damage += e.damage;
@@ -480,15 +486,32 @@ export class SpecialsSystem {
         }
         break;
       case 'jet':
+        // the dash arrives with its whole speed: the guard is driven back and the cells behind it drain
+        d.kbx += p.dx * 1.8;
+        d.kbz += p.dz * 1.8;
+        d.energy = Math.max(0, d.energy - 14);
+        d.poise = Math.min(d.poise, d.poiseMax * 0.35);
+        this.onTactic?.('press', a, 1.2);
+        break;
       case 'knee':
-        // the impact shoves the guard back a step
-        d.kbx += p.dx * 1.4;
-        d.kbz += p.dz * 1.4;
+        // the flying knee drives the arms into the face: the guard is knocked open, the bot reels
+        d.kbx += p.dx * 2.0;
+        d.kbz += p.dz * 2.0;
+        d.energy = Math.max(0, d.energy - 12);
+        if (d.state !== 'stagger' && d.state !== 'zapped') {
+          d.poise = Math.min(d.poise, d.poiseMax * 0.14);
+          this.rock(d);
+          d.enterStagger();
+          w.sink.callout?.('KNEE THROUGH THE GUARD', 'warn', d);
+        }
         break;
       case 'flame':
-        // the flames lick over the guard and catch the forearm
-        this.ignite(a, d, p.part || 'armL', 5, 2.6, p.x, p.y, p.z);
-        this.onTactic?.('retreat', d, 0.9);
+        // the flames lick over and round the guard and catch the forearm and the body behind it; the heat drives the bot off
+        this.ignite(a, d, p.part || 'armL', 6.5, 3.2, p.x, p.y, p.z);
+        d.energy = Math.max(0, d.energy - 9);
+        d.kbx += p.dx * 1.2;
+        d.kbz += p.dz * 1.2;
+        this.onTactic?.('retreat', d, 1.1);
         break;
       default:
         break;

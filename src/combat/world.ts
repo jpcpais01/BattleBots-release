@@ -714,10 +714,35 @@ export class World {
     // a mismatch is softened: a strong hitter against a frail frame lands less per blow, so a fight does not end in one exchange
     dmg *= this.mismatchDamper(pw, d);
 
-    const blocked = d.blocking && front && h.height !== 'low' && d.energy > 0;
+    // the Blade Kick comes round the guard to the body and the legs: a bot that has its guard up can only check it with a lifted leg (a chance), a bot that
+    // steps back or slips out of it has already avoided it (i-frames)
+    let around = false;
+    if (h.special === 'blade' && d.blocking && front && d.energy > 0 && !rng.chance(0.22 + 0.2 * clamp(d.energy / d.energyMax, 0, 1))) {
+      around = true;
+      let alt: WorldHurt | null = null;
+      let altScore = -1;
+      for (const q of d.hurt) {
+        if (!q.alive || !(q.part === 'core' || q.part === 'legL' || q.part === 'legR')) continue;
+        const sc = (q.part === 'core' ? 0.4 : 0.6) + rng.next() * 0.5;
+        if (sc > altScore) {
+          altScore = sc;
+          alt = q;
+        }
+      }
+      if (alt) {
+        // the damage was figured for the original target: re-figure it for the part the blade really takes (a little less than a clean hit)
+        if (w.part === 'head') dmg /= (h.headBonus ?? 1) * TUNE.headDmgMul;
+        if (alt.part !== 'core') dmg *= TUNE.legDmgMul;
+        dmg *= 0.8;
+        w = alt;
+      } else around = false;
+      if (around) this.sink.callout?.('SLICED UNDER THE GUARD', 'warn', d);
+    }
+    const blocked = !around && d.blocking && front && h.height !== 'low' && d.energy > 0;
     if (blocked) {
       const bm = d.runner.cm?.def.blockMul ?? 1;
-      const through = dmg * TUNE.blockChip * d.stats.blockChip * bm;
+      // the flames spray through and round a guard: a share of the hit gets through (and the forearm catches fire, specials.ts)
+      const through = dmg * TUNE.blockChip * d.stats.blockChip * bm * (h.special === 'flame' ? 3.2 : 1);
       // only a genuine guard-breaker (piston, haymaker, saw, ram) can empty a guard in one go: a plain shot drains a bounded share of the energy
       const breaker = h.special === 'piston' || h.special === 'haymaker' || h.special === 'wreck' || h.special === 'saw' || h.special === 'ram';
       let drain = dmg * TUNE.blockEnergy * (0.6 + h.force * 0.5) * (0.5 + 0.5 * bm);
