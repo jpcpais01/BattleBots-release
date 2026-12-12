@@ -150,7 +150,7 @@ export class ArenaScene implements GameScene {
     // the TV key rig: one hard shadow-casting spot over the ring + two coloured rim spots behind the fighters.
     // The cones are fit to the ring and die out (distance + penumbra) before the stands: the venue stays dark.
     const centre = new Vector3(0, 0.5, 0);
-    this.keyLight = createKeySpot(quality, theme.key, KEY_CD, new Vector3(-1.6, 11.6, 4.2), centre, 0.5, 0.62);
+    this.keyLight = createKeySpot(quality, theme.key, KEY_CD * theme.keyIntensity, new Vector3(-1.6, 11.6, 4.2), centre, 0.5, 0.62);
     this.scene.add(this.keyLight, this.keyLight.target);
     this.scene.add(
       createRimSpot(softRim(theme.rimA), RIM_CD, new Vector3(6.0, 6.4, -6.0), new Vector3(-0.5, 1.3, 0.5), 0.36, 13),
