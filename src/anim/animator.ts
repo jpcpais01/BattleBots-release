@@ -1,4 +1,4 @@
-import { Euler, Quaternion, Vector3, type Object3D } from 'three';
+import { Euler, Matrix4, Quaternion, Vector3, type Object3D } from 'three';
 import type { Bot } from '../bots/assemble';
 import { poseHand, type HandPoseName, type SideKey } from '../bots/rig';
 import { angleDiff, clamp, damp, E, ease, noise1, hyp2 } from './curves';
@@ -21,6 +21,7 @@ const _v1 = new Vector3();
 const _v2 = new Vector3();
 const _v3 = new Vector3();
 const _v4 = new Vector3();
+const _qinvChest = new Matrix4();
 const _pole = new Vector3();
 const _res = makeTwoBoneResult();
 const _loc = { x: 0, z: 0, yaw: 0 };
@@ -33,6 +34,8 @@ const eul = (q: Quaternion, x: number, y: number, z: number): Quaternion => {
 
 /** joints that are interpolated between sim steps (render smoothing under hit-stop / slow-mo) */
 const NJ = 17;
+/** lowest world height of a wrist (the fist shell rests on the floor) */
+const HAND_FLOOR = 0.11;
 const _ra = new Quaternion();
 const _rb = new Quaternion();
 /** joint slots in `joints` / `currQ` */
@@ -874,12 +877,30 @@ export class Animator {
         }
         _v1.copy(_v2).addScaledVector(pd, hr);
       }
+      // the floor is solid: a hand reaching down while lying (or thrown) rests on the mat instead of sinking through it
+      _v4.copy(_v1).applyMatrix4(J.chest.matrixWorld);
+      if (_v4.y < HAND_FLOOR) {
+        _v4.y = HAND_FLOOR;
+        J.chest.worldToLocal(_v4);
+        _v1.copy(_v4);
+      }
       _pole.set(side * out[CHI.aex[i]], out[CHI.aey[i]], -0.15);
       if (this.armPerpOk[i] && !instant) limitPoleTwist(_v2, _v1, _pole, this.armPerp[i], 0.42);
       this.armT[i].copy(_v1);
       this.armPole[i].copy(_pole);
       this.armTOk[i] = true;
+      // nor does an elbow sink into the floor: while it is near the mat the elbow plane eases toward world up (with hysteresis, so it
+      // never flips back and forth frame to frame)
+      const eu = this.elbowUp[i];
+      if (eu > 0.001) {
+        _v4.set(0, 1, 0).transformDirection(_qinvChest.copy(J.chest.matrixWorld).invert());
+        const pl = _pole.length();
+        _pole.multiplyScalar(1 - eu).addScaledVector(_v4, pl * eu);
+      }
       solveTwoBone(_v2, _v1, r.upper, r.fore, _pole, _res, 1);
+      _v4.copy(_v2).addScaledVector(_res.dir1, r.upper).applyMatrix4(J.chest.matrixWorld);
+      const ew = _v4.y < HAND_FLOOR + 0.04 ? 1 : _v4.y > HAND_FLOOR + 0.2 ? 0 : eu;
+      this.elbowUp[i] = instant ? ew : damp(eu, ew, 6, dt);
       this.armPerp[i].copy(_res.perp);
       this.armPerpOk[i] = true;
       const dg = this.dbgArm[i];
@@ -897,6 +918,8 @@ export class Animator {
 
   /** final IK target and pole of each arm this step (chest space): the contact pass re-solves from here */
   readonly armT = [new Vector3(), new Vector3()];
+  /** 0..1: how far each elbow plane is turned toward world up (an elbow that came near the floor) */
+  private readonly elbowUp = [0, 0];
   readonly armPole = [new Vector3(), new Vector3()];
   readonly armTOk = [false, false];
 

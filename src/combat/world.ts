@@ -140,10 +140,9 @@ export class World {
       this.detect(a, b);
       this.detect(b, a);
     }
-    if (!this.gs.active) {
-      a.contactPass();
-      b.contactPass(1);
-    }
+    // grapples too: the hands on a hold are skipped (pinned to their anchors), a free arm still stops on the partner's plating
+    a.contactPass();
+    b.contactPass(1);
     if (this.live && !this.over) {
       this.tickBleed(a, dt);
       this.tickBleed(b, dt);

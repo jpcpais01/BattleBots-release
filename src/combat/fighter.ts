@@ -598,8 +598,6 @@ export class Fighter {
       this.tgtX = this.postX = this.x;
       this.tgtZ = this.postZ = this.z;
       this.svx = this.svz = 0;
-      this.cOff[0].set(0, 0, 0);
-      this.cOff[1].set(0, 0, 0);
       return;
     }
     // stiffer for light bots; a knocked-back or falling body follows the hit almost rigidly (the impulse itself is the event)
@@ -1075,7 +1073,8 @@ export class Fighter {
     for (let it = 0; it < 2; it++) {
       let moved = false;
       for (let i = 0; i < 2; i++) {
-        if (!this.armPresent(i) || this.anim.limp[i]) continue;
+        // a hand gripping the partner in a grapple is pinned to its hold: the choreography owns it
+        if (!this.armPresent(i) || this.anim.limp[i] || this.anim.holdHand[i]) continue;
         if (!this.contactNeed(i, armShare, _cp)) continue;
         need[i].add(_cp);
         chest.getWorldQuaternion(_cq).invert();
@@ -1089,6 +1088,10 @@ export class Fighter {
     const dt = 1 / 60;
     for (let i = 0; i < 2; i++) {
       const off = this.cOff[i];
+      if (this.anim.holdHand[i]) {
+        off.set(0, 0, 0);
+        continue;
+      }
       const n = need[i];
       const nl = n.length();
       if (nl > 0.3) n.multiplyScalar(0.3 / nl);
