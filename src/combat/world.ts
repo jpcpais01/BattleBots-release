@@ -490,8 +490,8 @@ export class World {
       }
     }
     const n = hyp2(px, pz);
-    if (n < 1e-4 || worst < 0.02) return;
-    const step = Math.min(worst * 0.5, 0.045);
+    if (n < 1e-4 || worst < 0.01) return;
+    const step = Math.min(worst * 0.6, 0.06);
     o.x += (px / n) * step;
     o.z += (pz / n) * step;
   }

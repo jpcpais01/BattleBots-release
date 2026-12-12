@@ -1288,6 +1288,16 @@ export class Fighter {
         lo.avoidN++;
       }
       lo.avoidR = (this.footW + opp.footW) * 0.75 + 0.06;
+    } else {
+      // a body on the floor: never plant a foot on it (head, chest, hips and both legs are keep-out discs)
+      for (const h of opp.hurt) {
+        if (!h.alive || lo.avoidN >= 6) continue;
+        if (h.part !== 'head' && h.part !== 'chest' && h.part !== 'core' && h.part !== 'legL' && h.part !== 'legR') continue;
+        lo.avoid[lo.avoidN * 2] = (h.ax + h.bx) * 0.5;
+        lo.avoid[lo.avoidN * 2 + 1] = (h.az + h.bz) * 0.5;
+        lo.avoidN++;
+      }
+      lo.avoidR = 0.42 + this.footW * 0.5;
     }
     // on the floor during the count the body is alive: heavy breathing, a leg that slides and draws up, an arm that paws at the canvas,
     // the head lifting to look for the referee, more often as the count runs (a bot that will be counted out stirs less)
