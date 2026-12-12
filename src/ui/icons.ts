@@ -50,6 +50,13 @@ export const ICONS = {
   nut: '<path d="M12 2.8l7.9 4.5v9.4L12 21.2l-7.9-4.5V7.3z"/><circle cx="12" cy="12" r="3.3"/>',
   bag: '<path d="M4.8 8.2h14.4l-1.1 12.3H5.9z"/><path d="M8.6 8.2V7.4a3.4 3.4 0 016.8 0v.8"/>',
   user: '<circle cx="12" cy="8.3" r="3.8"/><path d="M4.5 20.5a7.5 7.5 0 0115 0"/>',
+  // maker marks (filled glyphs: one per manufacturer, used on the garage / shop maker tabs)
+  mk_kodiak: `<path fill-rule="evenodd" d="M7 3.6a3.1 3.1 0 012.9 4.2 8.2 8.2 0 014.2 0A3.1 3.1 0 1117 3.6a3.1 3.1 0 012.6 4.7 7.6 7.6 0 01.9 3.5c0 4.6-3.5 8.6-8.5 8.6S3.5 16.4 3.5 11.8c0-1.3.3-2.5.9-3.5A3.1 3.1 0 017 3.6zM8.6 11a1.3 1.3 0 100 2.6 1.3 1.3 0 000-2.6zm6.8 0a1.3 1.3 0 100 2.6 1.3 1.3 0 000-2.6zM12 14.2c-1.5 0-2.6 1-2.6 2s1.2 1.6 2.6 1.6 2.6-.6 2.6-1.6-1.1-2-2.6-2z" ${F}/>`,
+  mk_zephyr: '<path d="M3 8.6h10.4a3.1 3.1 0 10-3.1-3.1M3 13.2h15.6a3.2 3.2 0 11-3.2 3.2M3 17.8h7.4"/>',
+  mk_talon: `<path d="M4.6 3.6l5.1 0-3.3 16.8-4.2.0zM10.9 3.6l5 0-1.7 16.8-4.2 0zM17.2 3.6h3.9l-.1 16.8h-3.4z" ${F} opacity=".95"/>`,
+  mk_volta: `<path d="M13.4 2.2L4.6 13.6h6l-1.4 8.2 9.6-12.2h-6.3z" ${F}/>`,
+  mk_aegis: `<path fill-rule="evenodd" d="M12 2.4l8 2.9v6.2c0 4.7-3.2 8.2-8 10.1-4.8-1.9-8-5.4-8-10.1V5.3zm0 4.2l-4 1.4v3.5c0 2.6 1.6 4.6 4 5.9 2.4-1.3 4-3.3 4-5.9V8z" ${F}/>`,
+  mk_scrapyard: `<path fill-rule="evenodd" d="${gearPath(8, 7.3, 10, 12, 12)}M12 8.4a3.6 3.6 0 100 7.2 3.6 3.6 0 000-7.2z" ${F}/>`,
   // body slots
   head: `<path d="M6.5 9.4A5.5 5.5 0 0112 4a5.5 5.5 0 015.5 5.4V15a3 3 0 01-3 3h-5a3 3 0 01-3-3z"/><rect x="8.2" y="10.2" width="7.6" height="3" rx="1" ${F}/><path d="M10 18v2.6h4V18M4 10.5v3.5M20 10.5v3.5"/>`,
   chest: `<path d="M4.4 6.8L8 4.4h8l3.6 2.4-1.6 7.6-3.3 4.6H9.3L6 14.4z"/><circle cx="12" cy="11.2" r="2.6" ${F}/>`,
@@ -89,6 +96,14 @@ export const ICONS = {
 } as const;
 
 export type IconName = keyof typeof ICONS;
+
+/** a maker's mark glyph (falls back to the gear for unknown ids) */
+export const makerIcon = (id: string, cls = ''): string => icon((`mk_${id}` in ICONS ? `mk_${id}` : 'mk_scrapyard') as IconName, cls);
+export const makerIconEl = (id: string, cls = ''): SVGSVGElement => {
+  const t = document.createElement('template');
+  t.innerHTML = makerIcon(id, cls);
+  return t.content.firstElementChild as SVGSVGElement;
+};
 
 export const icon = (name: IconName, cls = ''): string =>
   `<svg class="ic${cls ? ' ' + cls : ''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${ICONS[name]}</svg>`;

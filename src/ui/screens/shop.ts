@@ -6,7 +6,7 @@ import { haptics } from '../../core/haptics';
 import type { GarageScene } from '../../scenes/garage';
 import { button, price, stars, toast } from '../kit';
 import { clear, h, hex, stagger } from '../dom';
-import { iconEl } from '../icons';
+import { iconEl, makerIconEl } from '../icons';
 import { specialOf } from '../partInfo';
 import { BaseScreen, type Params } from '../screen';
 import { SLOT_ICON, SLOT_LABEL } from './garage';
@@ -90,7 +90,7 @@ export class ShopScreen extends BaseScreen {
   private renderList(): void {
     const game = this.app.game;
     const mf = MANUFACTURERS[this.maker];
-    this.head.replaceChildren(h('i', { class: 'mono' }, mf.name[0]), h('b', { class: 'disp' }, mf.name), h('span', { class: 'sp' }), h('span', { class: 'tx3' }, `${partsOf(this.maker).filter((x) => game.owns(x.id)).length}/6 owned`));
+    this.head.replaceChildren(h('i', { class: 'mono' }, makerIconEl(mf.id)), h('b', { class: 'disp' }, mf.name), h('span', { class: 'sp' }), h('span', { class: 'tx3' }, `${partsOf(this.maker).filter((x) => game.owns(x.id)).length}/6 owned`));
     clear(this.list);
     partsOf(this.maker).forEach((p, i) => {
       const owned = game.owns(p.id);

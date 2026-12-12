@@ -123,6 +123,7 @@ i.coin,.ic.coin.fly{flex:0 0 auto}
 .g-head{display:flex;align-items:center;gap:calc(var(--u)*2);flex:0 0 auto;font-size:var(--t-xs);padding:0 calc(var(--u)*.5)}
 .g-head .ic{font-size:calc(var(--u)*4.6);color:var(--brand)}
 .g-head b{font-size:var(--t-l);line-height:1}
+.g-head .mono .ic{font-size:1.35em}
 .g-head .mono{display:flex;align-items:center;justify-content:center;width:calc(var(--u)*5.6);height:calc(var(--u)*5.6);border-radius:calc(var(--u)*1.4);background:var(--ac);color:#12100a;font:900 italic var(--t-s)/1 var(--f-disp)}
 .g-list{flex:1 1 0;min-height:0;overflow-y:auto;overflow-x:hidden;display:flex;flex-direction:column;gap:calc(var(--u)*1.4);touch-action:pan-y;scrollbar-width:none;overscroll-behavior:contain;margin:0 calc(var(--u)*-1);padding:calc(var(--u)*.8)}
 .g-list::-webkit-scrollbar{display:none}
@@ -137,7 +138,7 @@ i.coin,.ic.coin.fly{flex:0 0 auto}
 .g-mk::-webkit-scrollbar{display:none}
 .mkc{position:relative;flex:0 0 44px;width:44px;height:44px;min-width:44px;padding:0;border:0;background:none;cursor:pointer;display:flex;align-items:center;justify-content:center;color:var(--tx2)}
 .mkc .md{display:flex;align-items:center;justify-content:center;width:calc(var(--u)*9);min-width:27px;height:calc(var(--u)*9);min-height:27px;border-radius:0;clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%);font:900 italic var(--t-m)/1 var(--f-disp);color:var(--ac,var(--tx2));background:color-mix(in srgb,var(--ac,#fff) 14%,#0a0d14);box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--ac,#fff) 45%,transparent);transition:transform .2s var(--spring),background .2s,color .2s,box-shadow .2s}
-.mkc .md .ic{font-size:1.25em;color:var(--tx2)}
+.mkc .md .ic{font-size:1.5em;color:inherit}
 .mkc.on .md{background:var(--ac,var(--brand));color:#12100a;transform:scale(1.12);box-shadow:inset 0 0 0 2px rgba(255,255,255,.55)}
 .mkc.on .md .ic{color:#12100a}
 .mkc.eq::after{content:'';position:absolute;bottom:calc(var(--u)*.9);left:50%;width:calc(var(--u)*2.4);height:calc(var(--u)*.7);min-width:6px;min-height:2px;margin-left:calc(var(--u)*-1.2);background:var(--brand)}

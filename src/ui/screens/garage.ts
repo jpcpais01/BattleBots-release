@@ -8,7 +8,7 @@ import { haptics } from '../../core/haptics';
 import type { GarageScene } from '../../scenes/garage';
 import { accentOf, button, price, stars, toast } from '../kit';
 import { clear, fmt, h, hex, stagger } from '../dom';
-import { icon, iconEl, type IconName } from '../icons';
+import { icon, iconEl, makerIconEl, type IconName } from '../icons';
 import { partRole, specialOf } from '../partInfo';
 import { BaseScreen, type Params } from '../screen';
 
@@ -157,7 +157,7 @@ export class GarageUiScreen extends BaseScreen {
     const chip = (id: MakerId | null): HTMLElement => {
       const m = id ? MANUFACTURERS[id] : null;
       const b = h('button', { class: 'mkc' + (this.maker === id ? ' on' : '') + (id && id === eqMaker ? ' eq' : ''), type: 'button', role: 'tab', 'aria-selected': this.maker === id ? 'true' : 'false', 'aria-label': m ? m.name : 'All makers', style: m ? `--ac:${hex(m.accent)}` : '', data: { maker: id ?? 'all', snd: 'tab' } },
-        h('span', { class: 'md' }, m ? m.name[0] : iconEl('grid')));
+        h('span', { class: 'md' }, m ? makerIconEl(m.id) : iconEl('grid')));
       b.addEventListener('click', () => this.setMaker(this.maker === id ? null : id));
       return b;
     };

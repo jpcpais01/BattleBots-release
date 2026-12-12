@@ -39,6 +39,9 @@ const SIL: Array<{ k: PartKey; slot: 'head' | 'chest' | 'core' | 'arms' | 'legs'
   { k: 'legL', slot: 'legs', x: 22.5, y: 47, w: 9.5, h: 22, r: 3 },
 ];
 
+/** thin engraved detail over the doll cells (visor slit, chest seam, elbow / knee joints) */
+const SIL_DETAIL = 'M18.2 7h7.6M22 15v18M14 25h16M15 40.5h14M1.4 29h7.2M35.4 29h7.2M12.4 58h8.7M22.9 58h8.7';
+
 /** sfx fire ids -> the names the players read (fallback when no `special:used` event arrives) */
 const FX_NAME: Record<string, string> = { haymaker: 'Haymaker', piston: 'Piston Punch', jet: 'Jet Fist', buzz: 'Buzzsaw', buzzsaw: 'Buzzsaw', tesla: 'Tesla Knuckle', parry: 'Bulwark Parry' };
 
@@ -198,6 +201,7 @@ export class FightHud {
       const cx = c.x + c.w / 2, cy = c.y + c.h / 2, d = Math.min(c.w, c.h) * 0.3;
       xs += `<g data-x="${c.k}"><path d="M${cx - d} ${cy - d}L${cx + d} ${cy + d}M${cx + d} ${cy - d}L${cx - d} ${cy + d}"/></g>`;
     }
+    xs = `<path class="bb-dt" d="${SIL_DETAIL}"/>` + xs;
     const sp = specialOf(getPart(f.build.fists));
     const portrait = cachedPortrait(f.build);
     const mono = escapeHtml(name.split(/\s+/).map((w) => w[0] ?? '').join('').slice(0, 2).toUpperCase() || '?');
@@ -340,12 +344,16 @@ export class FightHud {
     const wf = this.fighters[wi];
     const m = MANUFACTURERS[wf.dominantMaker()];
     const decision = /DECISION/i.test(sub);
+    const loser = this.names[1 - wi];
+    // the card says who won and who lost in plain words: "<WINNER> WINS" over "<LOSER> COUNTED OUT"
+    const how = /COUNTED/i.test(sub) ? 'counted out' : /HEAD/i.test(sub) ? 'lost its head' : /ARMS/i.test(sub) ? 'disarmed' : /LEGS/i.test(sub) ? 'legs taken out' : /REACTOR/i.test(sub) ? 'reactor overload' : /CORE/i.test(sub) ? 'core collapsed' : sub.toLowerCase();
+    const second = decision
+      ? '<em class="l">on the judges’ cards</em>'
+      : `<em class="l">${escapeHtml(loser)} ${escapeHtml(how)}</em>`;
     this.resultEl.className = `bb-result ${win ? 'win' : 'lose'} in`;
     this.resultEl.style.setProperty('--wc', hex(m.accent));
-    this.resultEl.innerHTML = `<div class="rs-tag"><span>${win ? 'Victory' : 'Defeat'}</span></div>
-      <b class="rs-big"><span>${decision ? 'WINNER' : 'KNOCKOUT'}</span></b>
-      <div class="rs-who"><i></i><em>${escapeHtml(this.names[wi])}</em><small>${m.name}</small><i></i></div>
-      <i class="rs-sub">${escapeHtml(sub)}</i>`;
+    this.resultEl.innerHTML = `<div class="rs-top"><div class="rs-tag"><span>${win ? 'Victory' : 'Defeat'}</span></div><b class="rs-big"><span>${decision ? 'DECISION' : 'KNOCKOUT'}</span></b></div>
+      <div class="rs-who"><em class="w"><b>${escapeHtml(this.names[wi])}</b> <small>${m.name}</small> wins</em><i></i>${second}</div>`;
   }
 
   hideResultCard(): void {
@@ -384,6 +392,8 @@ export class FightHud {
     let ticks = '';
     for (let k = 1; k <= 10; k++) ticks += `<i${k <= n ? ' class=on' : ''}></i>`;
     e.innerHTML = `<small>${escapeHtml(this.names[idx])} down</small><b>${Math.min(10, n)}</b><span class="tk">${ticks}</span>`;
+    // one shared slot under the clock: a stale count from the other side must not stack with this one
+    this.refEls[1 - idx].classList.remove('pop');
     e.className = `bb-ref ${idx === 0 ? 'l' : 'r'}${final || n >= 8 ? ' final' : ''}`;
     void e.offsetWidth;
     e.classList.add('pop');
@@ -466,7 +476,7 @@ export class FightHud {
           s.bar.classList.toggle('low', tone === 2);
         }
         if (hp < s.lastHp) {
-          s.flash = 0.5;
+          s.flash = 0.1;
           // hit flash on the bar + a small shake of the plate; two alternating classes restart the CSS animation without a forced reflow
           const a = s.hitAlt ? 'hitA' : 'hitB';
           s.bar.classList.remove(s.hitAlt ? 'hitB' : 'hitA');
@@ -479,8 +489,9 @@ export class FightHud {
       }
       // delayed trail: holds, then drains
       if (s.trailV > hp) {
+        // holds ~0.1 s, then closes the gap fast (about 0.4 s to vanish)
         if (s.flash > 0) s.flash -= dt;
-        else s.trailV = Math.max(hp, s.trailV - dt * 0.28);
+        else s.trailV = Math.max(hp, s.trailV - Math.max(0.1, (s.trailV - hp) * 7) * dt);
         s.trail.style.transform = `scaleX(${s.trailV.toFixed(4)})`;
       } else if (s.trailV < hp) {
         s.trailV = hp;
