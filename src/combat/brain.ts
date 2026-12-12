@@ -28,6 +28,25 @@ const PUNCHES = new Set(['jab', 'cross', 'hook', 'uppercut']);
 /** seconds before the strike's hit window that each answer has to START to be in place (its protective window is open by then) */
 const LEAD: Record<DefenseId, number> = { block: 0.07, slip: 0.085, duck: 0.1, deflect: 0.075, back: 0.09, side: 0.1, cover: 0.08, eat: 0 };
 
+/** where in the strike the contact happens, seconds after its hit window opens (the middle of the spread: a shot at a head that moves lands late in its window) */
+const CONTACT_OFF: Record<string, number> = { jab: 0.1, cross: 0.105, frontKick: 0.13, hook: 0.135, uppercut: 0.11, lowKick: 0.1, roundhouse: 0.15 };
+/** the middle of each evasion's protective window, seconds after the move starts (the i-frames of the move library) */
+const EVADE_MID: Partial<Record<DefenseId, number>> = { slip: 0.115, duck: 0.17, back: 0.15, side: 0.125, deflect: 0.11 };
+
+/** seconds before the hit window opens that answer `k` has to start so that its protective window is centred on the contact of strike `id` */
+function leadFor(id: string, k: DefenseId): number {
+  const mid = EVADE_MID[k];
+  if (mid === undefined) return LEAD[k];
+  const base = id.replace('~', '');
+  return Math.max(0.03, mid - (CONTACT_OFF[base] ?? (specialOfMove(base) ? 0.14 : 0.11)));
+}
+
+/** can the evasive move `mv` (slipL, duck) get out of the way of strike `id`? (dodges without a list avoid everything) */
+function evasionCovers(mv: string, id: string): boolean {
+  const ev = MOVES[mv]?.def.evades;
+  return !ev || ev.includes(id.replace('~', ''));
+}
+
 /** what follows what in a string (the first entry of a row is the most natural continuation) */
 const NEXT: Record<string, StrikeId[]> = {
   '': ['jab', 'cross', 'hook', 'uppercut', 'frontKick', 'roundhouse', 'lowKick'],
@@ -228,6 +247,12 @@ export class Brain {
   private standoffT = 0;
   /** the foe was just rocked: the swarm window (match clock) */
   private swarmUntil = -1;
+  /** what the foe has thrown lately (brain clock): a defender that has seen a pattern reads it earlier */
+  private foeSeen: Array<{ id: string; t: number }> = [];
+  /** (tools) when set, every executed answer is logged: kind, strike, seconds to its hit window, ideal lead */
+  dbg: Array<[string, string, number, number]> | null = null;
+  /** the answer that last made a strike miss (slip / duck / back / side) and when: it sets up the counter */
+  private lastEvadeT = -99;
   /** specials are rationed: a bot picks its moment (a highlight a few times per fight), it does not spam them. The next one may start at this brain time */
   private spNextOk = 0;
   /** part specials thrown by this bot (telemetry) */
@@ -529,6 +554,7 @@ export class Brain {
     if (o.attacking && o.runner.serial !== this.seenSerial) {
       this.seenSerial = o.runner.serial;
       const cm = o.runner.cm;
+      if (cm) this.noteFoeStrike(cm.id.replace('~', ''));
       if (cm && dist < this.reachOfFoe(cm.id) + 0.7 && !(this.threat && !this.threat.done && this.threat.id === cm.id && this.t - this.lastAssessT < 0.5)) {
         let tta = o.timeToActive;
         // moves without a hit sphere (the Earthquake) report their impact moment through the specials system
@@ -1585,6 +1611,44 @@ export class Brain {
 
   // ---- reactions ------------------------------------------------------------------------------------------------
 
+  private noteFoeStrike(id: string): void {
+    this.foeSeen.push({ id, t: this.t });
+    if (this.foeSeen.length > 10) this.foeSeen.shift();
+  }
+
+  /**
+   * How well the bot has the foe's habit by now (0..1): the same shot thrown again and again inside the last few seconds (a repeated jab, a
+   * second hook) is read earlier; a shot of the same family counts for half. A skilled bot reads a pattern sooner.
+   */
+  private familiarity(id: string): number {
+    const grp = (x: string): number => (x === 'jab' || x === 'cross' || x === 'frontKick' ? 1 : x === 'hook' || x === 'roundhouse' || x === 'haymaker' ? 2 : x === 'uppercut' ? 3 : x === 'lowKick' ? 4 : 0);
+    const g = grp(id);
+    let s = 0;
+    for (const h of this.foeSeen) {
+      const age = this.t - h.t;
+      if (age > 6) continue;
+      const k = 1 - age / 7;
+      if (h.id === id) s += 0.62 * k + 0.2;
+      else if (g && grp(h.id) === g) s += 0.3 * k;
+    }
+    return clamp(s / 0.9, 0, 1) * (0.4 + 0.6 * this.skill);
+  }
+
+  /** the director saw the foe's strike go through the air: the answer was on time. A slip / duck / step-back is followed by a quick counter into the overextended foe */
+  noteEvaded(): void {
+    if (this.t - this.lastEvadeT < 0.2) return;
+    const th = this.threat;
+    const kind: DefenseId | '' = th && th.outcome !== 'eat' && th.outcome !== 'block' && th.outcome !== 'cover' && this.t - th.at < 0.9 ? th.outcome : '';
+    this.lastEvadeT = this.t;
+    this.tele.defenses.evaded = (this.tele.defenses.evaded ?? 0) + 1;
+    if (!kind || this.hurt !== 'none' || !(this.f.armUsable(0) || this.f.armUsable(1))) return;
+    const p = clamp(0.35 + 0.45 * this.skill + 0.3 * (this.style.counter - 0.5) + (this.heat > 1.2 ? 0.1 : 0), 0.25, 0.95);
+    if (!this.rng.chance(p)) return;
+    this.counterKind = kind;
+    this.counterAt = this.t + 0.02;
+    this.counterUntil = this.t + 0.75;
+  }
+
   private assess(id: string, tta: number, serial: number): void {
     const f = this.f;
     if (f.state !== 'idle' && !f.canAct) return;
@@ -1592,7 +1656,9 @@ export class Brain {
     this.lastAssessT = this.t;
     const st = this.style;
     const skill = this.skill;
-    const rd = this.reactDelay() + this.rng.range(0, 0.03);
+    // a foe that keeps throwing the same shot is read early: the bot is already moving by the time the shot is clearly on its way
+    const fam = LOW.has(id) || AOE.has(id) || CHARGE.has(id) || specialOfMove(id) ? 0 : this.familiarity(id);
+    const rd = (this.reactDelay() + this.rng.range(0, 0.03)) * (1 - 0.75 * fam);
     const avail = tta - rd;
     // the bot is about to throw something itself: trade blows (when its shot is there first or the mood is for it) or bail out and defend
     if (this.planActive) {
@@ -1627,17 +1693,19 @@ export class Brain {
     const energy = f.energy;
     const hands = f.armUsable(0) || f.armUsable(1);
     const w: Record<DefenseId, number> = { ...st.defense };
-    const lead = LEAD;
+    const lead = {} as Record<DefenseId, number>;
     const keys = Object.keys(w) as DefenseId[];
+    for (const k of keys) lead[k] = leadFor(id, k);
     for (const k of keys) {
       if (k === 'eat') continue;
       if (avail < lead[k] - 0.035) w[k] = 0;
     }
-    if (!straight) {
-      w.slip = 0;
-      w.deflect = 0;
-    } else w.slip *= 1.2;
-    if (!swing && id !== 'jab' && id !== 'cross') w.duck *= 0.35;
+    // a slip only takes a head off a punch line and a duck only goes under a swing: the answer has to be the one that works against this shot
+    if (!straight) w.deflect = 0;
+    if (!evasionCovers('slipL', id)) w.slip = 0;
+    else w.slip *= 1.2;
+    if (!evasionCovers('duck', id)) w.duck = 0;
+    else if (!swing) w.duck *= 0.6;
     if (LOW.has(id)) {
       // a guard does not stop a kick at the shins: get the leg out of the way (or take it)
       w.duck = 0;
@@ -1744,13 +1812,15 @@ export class Brain {
     // a shot that was loaded for a while (a power shot without a setup) is seen coming: with time to spare the bot gets out of it (slip / duck / step)
     // rather than eat it, and the slip or the duck is timed to the window so the shot goes over
     if (!dev) {
-      const slack = clamp((avail - 0.05) / 0.12, 0, 1);
-      if (slack > 0) {
-        w.slip *= 1 + 0.7 * slack;
-        w.duck *= 1 + 0.7 * slack;
-        w.side *= 1 + 0.5 * slack;
-        w.back *= 1 + 0.4 * slack;
-        w.eat *= 1 - 0.6 * slack;
+      const slack = clamp((avail - 0.04) / 0.1, 0, 1);
+      // a read pattern counts like extra time: the answer is chosen from the shot's family before it is thrown
+      const see = clamp(slack + 0.75 * fam, 0, 1.4);
+      if (see > 0) {
+        w.slip *= 1 + 1.5 * see;
+        w.duck *= 1 + 1.5 * see;
+        w.side *= 1 + 0.8 * see;
+        w.back *= 1 + 0.7 * see;
+        w.eat *= Math.max(0.12, 1 - 0.7 * see);
       }
     }
     const surprise = dev && !dev.reactive ? 0.8 : 1;
@@ -1815,18 +1885,39 @@ export class Brain {
     const th = this.threat;
     const f = this.f;
     if (!th || th.done || this.t < th.at) return;
+    // the answer is timed on what the foe is really doing, not on the plan it had a moment ago: a shot that waits for its cancel window or is
+    // thrown late is not answered early (the dodge would be over before it arrives); a feint that never comes is not answered at all
+    let activeAt = th.activeAt;
+    if (th.outcome !== 'eat' && this.t <= th.activeAt + 0.3) {
+      const o = f.opp;
+      const cm = o.runner.cm;
+      const live = o.state === 'move' && !!cm && !o.runner.done && !!cm.def.hit && !cm.def.hit.grab;
+      const bite = o.state === 'move' && cm?.id === 'feintJab';
+      if (!bite) {
+        if (!live) {
+          // the foe has not thrown it yet (or has stopped): keep waiting until the deadline
+          if (this.t < th.activeAt + 0.3 && o.state !== 'down' && o.state !== 'ko' && o.state !== 'stagger' && o.state !== 'stun') return;
+        } else {
+          const tn = o.timeToActive;
+          activeAt = this.t + (Number.isFinite(tn) ? tn : 0);
+          const lead = leadFor(th.id, th.outcome);
+          if (th.outcome !== 'block' && th.outcome !== 'cover' && tn > lead + 0.012 && Number.isFinite(tn)) return;
+        }
+      }
+    }
     th.done = true;
     // the threat ended before the answer was due (the opponent cancelled it)
     if (this.t > th.activeAt + 0.3) return;
+    if (this.dbg) this.dbg.push([th.outcome, th.id, +(activeAt - this.t).toFixed(3), +leadFor(th.id, th.outcome).toFixed(3)]);
     const inp = f.input;
     this.brace(0.9);
     switch (th.outcome) {
       case 'block':
-        this.blockUntil = th.activeAt + 0.2 + this.rng.next() * 0.22 + (this.rng.chance(0.3 + 0.5 * this.skill) ? 0.35 : 0);
+        this.blockUntil = activeAt + 0.2 + this.rng.next() * 0.22 + (this.rng.chance(0.3 + 0.5 * this.skill) ? 0.35 : 0);
         inp.move = 'block';
         break;
       case 'cover':
-        this.coverUntil = th.activeAt + 0.35 + this.rng.next() * 0.4;
+        this.coverUntil = activeAt + 0.35 + this.rng.next() * 0.4;
         inp.move = 'cover';
         break;
       case 'slip':

@@ -71,6 +71,7 @@ export class FightDirector {
   private lastActionT = 0;
   private nextTempoAt = 0;
   private downSeen = [false, false];
+  private readonly evadedSeen = [0, 0];
   private recoverUntil = 0;
   /** the bot on the floor was thrown on a fresh frame and scrambles up without a count */
   private quickUp = false;
@@ -446,6 +447,14 @@ export class FightDirector {
     const fa = A.f;
     const fb = B.f;
     this.specials.update(dt);
+    // a strike that went through the air (slip, duck, step out of it): the defender is set up for the counter
+    for (let i = 0; i < 2; i++) {
+      const f = i === 0 ? fa : fb;
+      if (f.evaded !== this.evadedSeen[i]) {
+        this.evadedSeen[i] = f.evaded;
+        this.brains[i].noteEvaded();
+      }
+    }
     this.coach.update();
     this.updateTemper(dt);
 
