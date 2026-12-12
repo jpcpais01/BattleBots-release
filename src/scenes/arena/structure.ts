@@ -4,6 +4,7 @@ import { Color } from 'three';
 import type { TierSpec } from './crowd';
 import type { ArenaTheme } from './themes';
 import { Ring } from './ringMaterial';
+import { STRIP_CELLS } from './signage';
 
 /** Octagon dimensions (metres). Edges face the +/-X and +/-Z axes. */
 export const ARENA = {
@@ -75,6 +76,8 @@ export interface ArenaGeometry {
   barrier: BufferGeometry;
   tiers: TierSpec[];
   spots: Array<{ pos: Vector3; target: Vector3; tint: Color }>;
+  /** index count of the floor pools belonging to the first n beams (pools are drawn only for beams that are drawn) */
+  poolIndexCount(n: number): number;
   /** index count of one cone (to limit how many beams are drawn per tier) */
   coneIndexPerBeam: number;
   beamCount: number;
@@ -88,20 +91,26 @@ export function buildArenaGeometry(theme: ArenaTheme): ArenaGeometry {
 
   // ---- sponsor ribbons + energy barrier (plain quads, animated in their own shaders) ------------------------
   const rp: number[] = [], ruv: number[] = [], rinfo: number[] = [], ridx: number[] = [];
-  /** one ribbon quad per octagon edge: apothem, centre height, height, scroll speed, gain */
+  /**
+   * One ribbon quad per octagon edge. The sponsor strip is a row of equal "cells" (one logo centred in each, see signage.ts), so every
+   * edge gets a whole number of cells and the quad ends (the octagon corners, hidden behind the posts) always fall in the gap between two
+   * logos: u = (k * cells + fraction * cells + offset) / STRIP_CELLS. aInfo = (scroll direction, gain, edge index, fraction along the edge).
+   */
   const ribbonRing = (apothem: number, yMid: number, h: number, speed: number, gain: number, seed: number): void => {
+    const L = 2 * apothem * T8;
+    const cells = Math.max(1, Math.round(L / (h * 4)));
     for (let k = 0; k < 8; k++) {
       const th = k * (Math.PI / 4);
-      const len = 2 * apothem * T8 * 0.955;
+      const trim = 0.045;
+      const len = L * (1 - trim);
       const cx = Math.cos(th) * apothem, cz = Math.sin(th) * apothem;
       const tx = -Math.sin(th), tz = Math.cos(th);
-      const rep = h * 16; // metres per texture repeat (strip is 16:1)
-      const ph = ((k * 5 + seed) % 8) / 8;
       const base = rp.length / 3;
       for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
         rp.push(cx + tx * sx * len * 0.5, yMid + sy * h * 0.5, cz + tz * sx * len * 0.5);
-        ruv.push((sx * len * 0.5 + len * 0.5) / rep + ph, sy * 0.5 + 0.5);
-        rinfo.push(speed, gain, k, seed);
+        const f = 0.5 + sx * (1 - trim) * 0.5;
+        ruv.push((k * cells + f * cells + seed * 3) / STRIP_CELLS, sy * 0.5 + 0.5);
+        rinfo.push(speed, gain, k, f);
       }
       ridx.push(base, base + 1, base + 2, base, base + 2, base + 3);
     }
@@ -213,7 +222,12 @@ export function buildArenaGeometry(theme: ArenaTheme): ArenaGeometry {
     gg.cbox([len * 0.98, 0.3, 0.4], 0.05, { p: [0, A.apronY + 0.22, 0], m: P, v: Var.C });
     gg.cbox([len + 0.2, 0.08, 0.42], 0.02, { p: [0, A.apronY + 1.04, 0], m: M, v: Var.A });
   });
-  eachEdge(led, A.barrierA, (gg, len) => gg.box([len * 0.96, 0.03, 0.05], { p: [0, A.apronY + 1.085, -0.05], m: E, v: 2 }, 0.1));
+  eachEdge(led, A.barrierA, (gg, len) => {
+    gg.box([len * 0.96, 0.03, 0.05], { p: [0, A.apronY + 1.085, -0.05], m: E, v: 2 }, 0.1);
+    // theme trim: a glowing band along the foot of the barrier and a fine line under the cap (the colour that tells the venues apart)
+    gg.box([len * 0.97, 0.05, 0.03], { p: [0, A.apronY + 0.38, -0.175], m: E, v: 6 }, 0.1);
+    gg.box([len * 0.97, 0.022, 0.03], { p: [0, A.apronY + 0.96, -0.175], m: E, v: 6 }, 0.1);
+  });
   eachVertex(g, A.barrierA, (gg) => gg.cyl(0.2, 0.22, 1.2, 8, 0.02, { p: [0, A.apronY + 0.6, 0], m: S, v: Var.B, facet: true }));
   ribbonRing(A.barrierA - 0.186, A.apronY + 0.62, 0.34, -0.4, 0.7, 3);
 
@@ -409,7 +423,7 @@ export function buildArenaGeometry(theme: ArenaTheme): ArenaGeometry {
   // ---- overhead truss ring + spotlights ---------------------------------------------------------
   const spots: Array<{ pos: Vector3; target: Vector3; tint: Color; pool: boolean }> = [];
   // beams are white-ish with only a hint of the theme colour (the venue is dark: coloured spill reads as a colour cast)
-  const tintA = new Color(theme.spot), tintB = new Color(theme.led).lerp(new Color(0xffffff), 0.6), tintC = new Color(theme.led2).lerp(new Color(0xffffff), 0.6);
+  const tintA = new Color(theme.spot).lerp(new Color(theme.led), 0.3), tintB = new Color(theme.led).lerp(new Color(0xffffff), 0.6), tintC = new Color(theme.led2).lerp(new Color(0xffffff), 0.6);
   const trussTargets: V3[] = [[-2.3, 0, -0.9], [2.3, 0, -0.9], [2.3, 0, 0.9], [-2.3, 0, 0.9]];
   const tw = 0.56;
   eachEdge(g, A.trussA, (gg, len, k) => {
@@ -626,6 +640,7 @@ export function buildArenaGeometry(theme: ArenaTheme): ArenaGeometry {
   return {
     structure: g.toGeometry(), ring: rg.toGeometry(), led: led.toGeometry(), screens, cones, pools, ribbons, barrier, tiers,
     spots: spots.map((x) => ({ pos: x.pos, target: x.target, tint: x.tint })),
+    poolIndexCount: (n: number) => spots.slice(0, n).filter((x) => x.pool).length * 6,
     coneIndexPerBeam: (rings.length - 1) * RAD * 6,
     beamCount: spots.length,
   };

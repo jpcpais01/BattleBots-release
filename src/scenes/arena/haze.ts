@@ -86,7 +86,7 @@ export function createHaze(theme: ArenaTheme, u: ArenaUniforms, spots: BeamSpot[
       uTgt: new Uniform(tgt),
       uTint: new Uniform(tint),
       uPh: new Uniform(ph),
-      uFogCol: new Uniform(new Color(theme.led).lerp(new Color(0xffffff), 0.5)),
+      uFogCol: new Uniform(new Color(theme.led).lerp(new Color(0xffffff), 0.2)),
       uSpread: new Uniform(1.7),
     },
     vertexShader: /* glsl */ `
@@ -142,7 +142,7 @@ export function createHaze(theme: ArenaTheme, u: ArenaUniforms, spots: BeamSpot[
           vec3 col = mix(vec3(0.05, 0.055, 0.065), uFogCol * 0.35, 0.25 + 0.5 * lightN);
           float view = smoothstep(0.0, 0.5, 1.0 - abs(V.y));
           float a = sm * hgt * view * smoothstep(1.2, 4.5, dCam);
-          gl_FragColor = vec4(col * a * 0.8, 1.0);
+          gl_FragColor = vec4(col * a * 0.4, 1.0);
         }
       }`,
   });

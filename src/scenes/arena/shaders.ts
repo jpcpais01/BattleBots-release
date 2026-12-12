@@ -17,7 +17,7 @@ export interface ArenaUniforms {
 /**
  * LED strips: one material for every strip in the arena. The strip "kind" is encoded in the Geo variant
  * (aMat = id + 0.05 + variant * 0.15 with id 4 = emissive):
- *   0 rail chase around the ring, 1 reverse base chase, 2 slow pulse, 3 alternating A/B blink.
+ *   0 rail chase around the ring, 1 reverse base chase, 2 slow pulse, 3 alternating A/B blink, 6 theme trim colour (4 / 5 are the red / blue corners).
  */
 export function createLedMaterial(theme: ArenaTheme, u: ArenaUniforms): ShaderMaterial {
   return new ShaderMaterial({
@@ -25,6 +25,7 @@ export function createLedMaterial(theme: ArenaTheme, u: ArenaUniforms): ShaderMa
       uTime: u.uTime,
       uColA: new Uniform(new Color(theme.led)),
       uColB: new Uniform(new Color(theme.led2)),
+      uColT: new Uniform(new Color(theme.trim)),
       uGain: new Uniform(1.55),
     },
     vertexShader: /* glsl */ `
@@ -38,7 +39,7 @@ export function createLedMaterial(theme: ArenaTheme, u: ArenaUniforms): ShaderMa
         gl_Position = projectionMatrix * viewMatrix * wp;
       }`,
     fragmentShader: /* glsl */ `
-      uniform float uTime; uniform vec3 uColA; uniform vec3 uColB; uniform float uGain;
+      uniform float uTime; uniform vec3 uColA; uniform vec3 uColB; uniform vec3 uColT; uniform float uGain;
       varying vec3 vW; varying float vKind;
       void main(){
         float a = atan(vW.z, vW.x) * 0.15915494; // -0.5 .. 0.5 turns
@@ -58,6 +59,10 @@ export function createLedMaterial(theme: ArenaTheme, u: ArenaUniforms): ShaderMa
           float s = step(0.5, fract(uTime * 0.5 + a * 4.0 + vW.y * 0.1));
           k = 0.55 + 0.45 * s;
           col = mix(uColA, uColB, s);
+        } else if (vKind > 5.5) {
+          // theme trim: a steady glow in the theme's own colour with a slow travelling highlight
+          k = 0.8 + 0.35 * sin(uTime * 0.9 + a * 24.0);
+          col = uColT;
         } else {
           // corner colours: red and blue, a slow breathing glow
           k = 0.7 + 0.3 * sin(uTime * 1.3 + vW.y * 2.0);
@@ -123,7 +128,7 @@ export function createPoolMaterial(theme: ArenaTheme, u: ArenaUniforms): ShaderM
     polygonOffset: true,
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
-    uniforms: { uTime: u.uTime, uCol: new Uniform(new Color(0xffffff)), uGain: new Uniform(0.3), uRadius: new Uniform(1.55) },
+    uniforms: { uTime: u.uTime, uCol: new Uniform(new Color(0xffffff)), uGain: new Uniform(0.15), uRadius: new Uniform(1.45) },
     vertexShader: /* glsl */ `
       attribute vec3 aApex; attribute vec3 aTarget; attribute float aPhase; attribute vec3 aTint;
       uniform float uTime; uniform float uRadius;
@@ -260,7 +265,7 @@ export function createBackdropMaterial(theme: ArenaTheme, u: ArenaUniforms): Sha
 /** LED sponsor ribbons: one scrolling strip texture, per-quad speed/gain/phase in `aInfo`. */
 export function createRibbonMaterial(theme: ArenaTheme, u: ArenaUniforms, strip: Texture): ShaderMaterial {
   return new ShaderMaterial({
-    side: DoubleSide,
+    // single-sided: every ribbon faces the ring, so seen from behind (over the wall, from the stands) it is culled instead of mirrored
     uniforms: { uTime: u.uTime, tStrip: new Uniform(strip), uGain: new Uniform(1.55), uColA: new Uniform(new Color(theme.led)) },
     vertexShader: /* glsl */ `
       attribute vec4 aInfo; varying vec2 vUv; varying vec4 vInfo;
@@ -270,10 +275,13 @@ export function createRibbonMaterial(theme: ArenaTheme, u: ArenaUniforms, strip:
       varying vec2 vUv; varying vec4 vInfo;
       void main(){
         vec2 uv = vUv;
-        uv.x += uTime * vInfo.x * 0.03;
+        // logos hop one cell every 9 s (a short slide), so at rest each name sits centred in its panel and never under a corner post
+        float ph = uTime / 9.0;
+        float slide = floor(ph) + smoothstep(0.93, 1.0, fract(ph));
+        uv.x += sign(vInfo.x) * slide / 8.0;
         vec3 c = texture2D(tStrip, uv).rgb;
         // gentle breathing + a bright sweep that passes now and then
-        float sweep = smoothstep(0.1, 0.0, abs(fract(uTime * 0.07 + vInfo.z * 0.13) - vUv.x * 0.2) - 0.02);
+        float sweep = smoothstep(0.1, 0.0, abs(fract(uTime * 0.07) - (vInfo.z + vInfo.w) * 0.125) - 0.02);
         c *= uGain * vInfo.y * (0.92 + 0.08 * sin(uTime * 2.1 + vInfo.z)) * (1.0 + 0.5 * sweep);
         c += uColA * 0.025;
         c *= 0.7 + 0.3 * smoothstep(0.0, 0.14, min(vUv.y, 1.0 - vUv.y));
