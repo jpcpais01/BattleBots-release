@@ -632,7 +632,7 @@ ${BEHAVE}
 ${IRR}
 varying vec3 vIrr; varying float vNy;
 varying vec2 vLoc; varying vec4 vS; varying vec4 vL; varying vec3 vW; varying float vDist;
-varying vec4 vArmL; varying vec4 vArmR; varying vec4 vSt; varying float vBW; varying float vSign; varying float vHop;
+varying vec4 vArmL; varying vec4 vArmR; varying vec4 vSt; varying float vBW; varying float vSign; varying float vHop; varying vec2 vMood;
 vec4 armPose(float s, float bw, vec4 sd, float holder){
   float t = uTime;
   float sway = sin(t * 1.3 + sd.x * 40.0 + s) * 0.03;
@@ -668,6 +668,7 @@ void main(){
   float ph = gPhoneB * holder * (1.0 - up);
   vSt = vec4(ph, phoneFlash(aSeed, ph), gSit, 0.012 * sin(uTime * 3.0 + aSeed.x * 20.0) * (0.3 + gCheer) + gGasp * 0.02);
   vBW = bw; vHop = gHop; vS = aSeed; vL = aLook;
+  vMood = vec2(clamp(gUp * 0.9 + gCheer * 0.45 - 0.1, 0.0, 1.0), gGasp);
   vSign = step(0.89, fract(aLook.z * 3.7 + aLook.w * 5.1)) * step(0.5, aSeed.w) * step(0.35, up);
   // cylindrical billboard: half towards the ring centre, half towards the camera, so the flat figure never turns edge-on
   vec2 toC = normalize(-ip.xz + 1e-4);
@@ -687,7 +688,7 @@ const IMP_FRAG = /* glsl */ `
 ${PALETTE}
 varying vec3 vIrr; varying float vNy;
 varying vec2 vLoc; varying vec4 vS; varying vec4 vL; varying vec3 vW; varying float vDist;
-varying vec4 vArmL; varying vec4 vArmR; varying vec4 vSt; varying float vBW; varying float vSign; varying float vHop;
+varying vec4 vArmL; varying vec4 vArmR; varying vec4 vSt; varying float vBW; varying float vSign; varying float vHop; varying vec2 vMood;
 float sdSeg(vec2 p, vec2 a, vec2 b, float r){ vec2 pa = p - a, ba = b - a; float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0); return length(pa - ba * h) - r; }
 float sdEll(vec2 p, vec2 c, vec2 r){ return (length((p - c) / r) - 1.0) * min(r.x, r.y); }
 float sdBox(vec2 p, vec2 c, vec2 hb, float r){ vec2 q = abs(p - c) - hb + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
@@ -697,7 +698,8 @@ void main(){
   vec2 hc = vec2(0.0, 1.57 + vSt.w);
   vec2 shL = vec2(-0.235 * bw, 1.33), shR = vec2(0.235 * bw, 1.33);
   float hv = fract(vL.w * 7.1 + vL.y * 2.3);
-  float dHead = sdEll(q, hc, vec2(0.096 + 0.04 * hv, 0.118 + 0.03 * fract(vL.x * 11.3 + vL.z * 3.9)));
+  vec2 hr = vec2(0.096 + 0.04 * hv, 0.118 + 0.03 * fract(vL.x * 11.3 + vL.z * 3.9));
+  float dHead = sdEll(q, hc, hr);
   float dNeck = sdSeg(q, vec2(0.0, 1.36), vec2(0.0, 1.48), 0.056);
   float dTor = sdBox(q, vec2(0.0, 0.98), vec2(0.225 * bw, 0.43), 0.1);
   float dLeg = sdBox(q, vec2(0.0, 0.3), vec2(0.17 * bw, 0.4), 0.04);
@@ -738,13 +740,77 @@ void main(){
     col *= ao;
   }
   if (dNeck < 0.0) col = sk * 0.85;
+  float faceSpec = 0.0;
   if (dHead < 0.0) {
-    float hl = (q.y - hc.y) - 0.045 + 1.5 * q.x * q.x;
     float cx = fract(vL.w * 13.7 + vL.z * 3.3);
+    vec2 hp = q - hc;
+    float fd = 1.0 - smoothstep(9.0, 21.0, vDist);   // face hints fade out with distance so the far rows stay calm
+    float ax = abs(hp.x);
+    float hl = hp.y - 0.045 + 1.5 * hp.x * hp.x;
+    float bald = 0.0;
+    if (fd > 0.01) {
+      // hairline variety (same hashes as the near people): rounded / widow's peak / ragged fringe / receding M / bald
+      float m = fract(vL.x * 23.1 + vL.w * 5.7);
+      bald = step(0.95, fract(vL.y * 3.3 + vL.z * 5.1)) * step(vL.y, 0.93);
+      float off = m < 0.34 ? 0.045 : m < 0.58 ? 0.04 - 0.012 * (1.0 - smoothstep(0.0, 0.035, ax)) : m < 0.8 ? -0.004 + 0.006 * sin(hp.x * 210.0 + vL.z * 40.0) : 0.072 - 0.03 * (1.0 - smoothstep(0.0, 0.045, ax));
+      float kq = m < 0.8 ? 1.5 : 1.0;
+      hl = mix(hl, hp.y - off + kq * hp.x * hp.x, fd);
+      hl = mix(hl, -0.2, bald * fd);
+    }
     col = hl > 0.0 ? hair(vL.y) * (0.85 + 0.3 * fract(vL.x * 17.0)) : sk * vec3(0.9 + 0.2 * cx, 0.94 + 0.1 * fract(cx * 7.0), 0.92 + 0.14 * (1.0 - cx));
     if (vL.y > 0.93 && hl > 0.0) col = uTeam * 0.9;
     // shadow under the brow / chin
     if (hl <= 0.0) col *= 0.86 + 0.14 * smoothstep(1.5, 1.62, q.y);
+    if (fd > 0.01 && hl <= 0.0) {
+      float ex = 0.4 * hr.x, eyc = -0.014;
+      float open = vMood.x, gaspM = vMood.y;
+      vec3 hcol = vL.y > 0.93 ? vec3(0.07, 0.05, 0.04) : hair(vL.y);
+      // forehead shadow under the hairline, bald scalp sheen
+      col *= 1.0 - 0.18 * fd * (1.0 - smoothstep(0.0, 0.02, -hl)) * (1.0 - bald);
+      col += sk * 0.12 * fd * bald * smoothstep(0.02, 0.1, hp.y);
+      // eye sockets + cheek flush + soft nose shadow
+      vec2 se = vec2((ax - ex) / 0.024, (hp.y - eyc) / 0.015);
+      col *= 1.0 - 0.28 * fd * exp(-dot(se, se));
+      vec2 ck = vec2((ax - ex * 1.2) / 0.03, (hp.y + 0.04) / 0.02);
+      col = mix(col, col * vec3(1.16, 0.88, 0.86), fd * (0.2 + 0.4 * open) * exp(-dot(ck, ck)));
+      vec2 nd = vec2(hp.x / 0.014, (hp.y + 0.045) / 0.011);
+      col *= 1.0 - 0.26 * fd * exp(-dot(nd, nd));
+      // eyes: two soft dark dots (blink now and then, wide on a gasp), brows that lift on a cheer
+      float bl = step(0.965, fract(uTime * 0.21 + vS.x * 9.0));
+      float eh = (0.0075 + 0.0025 * gaspM) * (1.0 - 0.85 * bl);
+      vec2 ec = vec2(ax - ex, hp.y - eyc);
+      float eye = 1.0 - smoothstep(0.5, 1.0, length(ec / vec2(0.0125, eh)));
+      col = mix(col, vec3(0.04, 0.03, 0.03), 0.8 * fd * eye);
+      faceSpec += fd * eye * (1.0 - bl) * (1.0 - smoothstep(0.0, 0.004, length(ec - vec2(0.003, 0.003))));
+      float by = 0.012 + 0.004 * smoothstep(0.0, 0.05, ax) + 0.003 * open + 0.005 * gaspM;
+      float brow = (1.0 - smoothstep(0.0, 0.0045 + 0.002 * fract(vL.x * 31.0), abs(hp.y - by))) * (1.0 - smoothstep(0.0, 0.026, abs(ax - ex)));
+      col = mix(col, hcol * 0.8, 0.55 * fd * brow);
+      // mouth: lip line that smiles and opens on a cheer, a small O on a gasp
+      float mw = 0.027 * (1.0 + 0.22 * open) * (1.0 - 0.38 * gaspM);
+      float mx = ax / mw;
+      float cl = -0.078 + 0.004 * (0.3 + 0.7 * open) * mx * mx * (1.0 - gaspM);
+      float oh = (0.0012 + 0.012 * open + 0.011 * gaspM) * sqrt(max(0.0, 1.0 - mx * mx));
+      float dm = abs(hp.y - cl + oh * 0.5) - oh * 0.5;
+      float inM = (1.0 - smoothstep(-0.0008, 0.0014, dm)) * smoothstep(1.0, 0.8, mx) * step(0.0009, oh);
+      float ln = (1.0 - smoothstep(0.0, 0.0026, abs(hp.y - cl))) * smoothstep(1.0, 0.7, mx);
+      col *= 1.0 - 0.4 * fd * ln * (1.0 - inM);
+      col = mix(col, vec3(0.09, 0.012, 0.018), inM * fd);
+      // beard on ~22% (full / goatee / moustache)
+      float beardF = step(0.78, fract(vL.z * 17.3 + vL.y * 3.9));
+      float bst = fract(vL.x * 29.0 + vL.z * 7.0);
+      float bm = bst < 0.5 ? smoothstep(-0.05, -0.065, hp.y) : bst < 0.78 ? smoothstep(0.03, 0.02, ax) * smoothstep(-0.085, -0.1, hp.y) : 0.0;
+      bm = max(bm, smoothstep(0.036, 0.026, ax) * smoothstep(-0.066, -0.06, hp.y) * smoothstep(-0.052, -0.058, hp.y));
+      col = mix(col, hcol * 0.9, clamp(bm, 0.0, 1.0) * beardF * 0.7 * fd * (1.0 - inM));
+      // glasses on ~16% (a quarter of those sunglasses)
+      if (step(0.84, fract(vL.w * 5.9 + vL.x * 3.3)) > 0.5) {
+        float sun = step(0.75, fract(vL.y * 9.7));
+        vec2 gd = vec2((ax - ex) / 0.022, (hp.y - eyc) / 0.0175);
+        float gr = length(gd);
+        float frame = (1.0 - smoothstep(0.0, 0.2, abs(gr - 1.0))) + (1.0 - smoothstep(0.0, 0.003, abs(hp.y - eyc - 0.006))) * step(ax, ex * 0.5);
+        col = mix(col, vec3(0.015, 0.016, 0.022), sun * (1.0 - smoothstep(0.95, 1.05, gr)) * 0.85 * fd);
+        col = mix(col, fract(vL.z * 13.0) < 0.5 ? vec3(0.03) : vec3(0.28, 0.16, 0.07), clamp(frame, 0.0, 1.0) * 0.8 * fd);
+      }
+    }
   }
   if (dCap < 0.0) col = vL.z < 0.5 ? uTeam * 0.9 : (vL.w < 0.5 ? vec3(0.04, 0.05, 0.08) : vec3(0.55, 0.12, 0.08));
   if (dA < 0.0) {
@@ -765,6 +831,7 @@ void main(){
   vec3 lit = col * (0.032 + 0.05 * topL) + col * irr * (0.5 + 0.7 * topL);
   lit += col * irr * 0.3 * step(dHead, 0.0) * step(d, 0.0);   // faces a touch lifted: soft shading, never a black band
   lit += uRim * edge * (0.045 + 0.12 * irr.r + 0.05 * topL) * smoothstep(0.3, 1.2, yy) * exp(-max(length(vW.xz) - 8.8, 0.0) * 0.18);
+  lit += vec3(1.0, 0.97, 0.92) * faceSpec * (0.03 + 0.5 * dot(irr, vec3(0.33)));
   lit *= 0.8 + 0.4 * vS.w;
   lit *= 0.55 + 0.45 * smoothstep(0.1, 1.0, yy);
   if (dPhone < 0.0) {
