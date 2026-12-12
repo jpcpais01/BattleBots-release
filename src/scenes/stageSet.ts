@@ -6,9 +6,14 @@ import {
   CylinderGeometry,
   DoubleSide,
   Group,
+  BufferAttribute,
+  BufferGeometry as BG,
   LinearMipmapLinearFilter,
   Mesh,
+  MeshBasicMaterial,
   PlaneGeometry,
+  Points,
+  PointsMaterial,
   ShaderMaterial,
   Vector3,
   type BufferGeometry,
@@ -73,8 +78,26 @@ varying vec3 vN; varying vec3 vV; varying float vT;
 uniform vec3 uColA; uniform vec3 uColB;
 void main(){
   float f = pow(abs(dot(normalize(vN), normalize(vV))), 1.6);
-  float a = f * pow(1.0 - vT, 1.8) * 0.2;
+  float a = f * pow(1.0 - vT, 1.8) * 0.3;
   gl_FragColor = vec4(mix(uColA, uColB, vT), a);
+}`;
+
+const HAZE_VERT = /* glsl */ `
+varying vec2 vUv; varying vec3 vW;
+void main(){ vUv = uv; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
+/** a low ground-fog band hugging the base of the wall: lifts the dark room into depth (additive, one draw) */
+const HAZE_FRAG = /* glsl */ `
+varying vec2 vUv; varying vec3 vW;
+uniform vec3 uCol; uniform vec3 uTintL; uniform vec3 uTintR; uniform float uVs; uniform float uTime;
+void main(){
+  float h = 1.0 - vUv.y;
+  float band = pow(1.0 - h, 2.4);
+  float swirl = 0.82 + 0.18 * sin(vW.x * 0.9 + uTime * 0.25) * sin(vW.x * 0.37 - uTime * 0.18 + h * 3.0);
+  vec3 c = uCol;
+  float side = smoothstep(-6.0, 6.0, vW.x);
+  c = mix(c, mix(uTintL, uTintR, side), 0.7 * uVs);
+  float edge = smoothstep(0.0, 0.14, vUv.x) * smoothstep(1.0, 0.86, vUv.x);
+  gl_FragColor = vec4(c * band * swirl * edge * 0.62, 1.0);
 }`;
 
 /** paint the wall mask: R light strips, G logo, B panel shading */
@@ -177,6 +200,11 @@ export class StageSet {
   private tex: CanvasTexture;
   private beams: Mesh;
   private beamMat: ShaderMaterial;
+  private hazeMat: ShaderMaterial;
+  private dust: Points;
+  private dustSeed: Float32Array;
+  private blobs: Mesh[] = [];
+  private blobTex: CanvasTexture | null = null;
   private names: { mesh: Mesh; tex: CanvasTexture; mat: ShaderMaterial } | null = null;
   private disposables: Array<{ dispose(): void }> = [];
   private time = 0;
@@ -236,16 +264,86 @@ export class StageSet {
     this.beams.frustumCulled = false;
     this.group.add(this.beams);
     this.disposables.push(merged, this.beamMat);
+
+    // ground haze: a soft fog band along the wall foot, tinted by the accent (and by the two corner colours in VS)
+    const hg = new CylinderGeometry(WALL_R - 0.25, WALL_R - 0.25, 4.4, 40, 1, true, Math.PI - WALL_ARC / 2, WALL_ARC);
+    hg.translate(0, 2.2, 0);
+    this.hazeMat = new ShaderMaterial({
+      vertexShader: HAZE_VERT, fragmentShader: HAZE_FRAG, side: BackSide, transparent: true, depthWrite: false, blending: AdditiveBlending, fog: false,
+      uniforms: { uCol: { value: new Color(0x2a4676).lerp(new Color(accent), 0.35) }, uTintL: { value: new Color(0x2f7dff) }, uTintR: { value: new Color(0xff6a2a) }, uVs: { value: 0 }, uTime: { value: 0 } },
+    });
+    const haze = new Mesh(hg, this.hazeMat);
+    haze.renderOrder = -4;
+    haze.frustumCulled = false;
+    this.group.add(haze);
+    this.disposables.push(hg, this.hazeMat);
+
+    // a few dust motes drifting through the beams (one Points draw, 64 vertices)
+    const N = 64;
+    const pos = new Float32Array(N * 3);
+    this.dustSeed = new Float32Array(N * 4);
+    for (let i = 0; i < N; i++) {
+      this.dustSeed[i * 4] = Math.random() * 6.28;
+      this.dustSeed[i * 4 + 1] = 0.15 + Math.random() * 0.35;
+      this.dustSeed[i * 4 + 2] = Math.random();
+      this.dustSeed[i * 4 + 3] = (Math.random() - 0.5) * 7;
+    }
+    const dg = new BG();
+    dg.setAttribute('position', new BufferAttribute(pos, 3));
+    const dm = new PointsMaterial({ color: 0xcfe0ff, size: 0.035, sizeAttenuation: true, transparent: true, opacity: 0.45, depthWrite: false, blending: AdditiveBlending, fog: false });
+    this.dust = new Points(dg, dm);
+    this.dust.frustumCulled = false;
+    this.dust.renderOrder = 5;
+    this.group.add(this.dust);
+    this.disposables.push(dg, dm);
+    this.update(0);
+  }
+
+  /** soft contact shadows + a tinted floor pool under standing bots (VS); pass null to clear. Each: world x, z, tint colour. */
+  setContact(spots: Array<{ x: number; z: number; color: number }> | null): void {
+    for (const m of this.blobs) {
+      this.group.remove(m);
+      m.geometry.dispose();
+      (m.material as { dispose(): void }).dispose();
+    }
+    this.blobs = [];
+    if (!spots) return;
+    if (!this.blobTex) {
+      const c = document.createElement('canvas');
+      c.width = c.height = 128;
+      const g = c.getContext('2d')!;
+      const gr = g.createRadialGradient(64, 64, 4, 64, 64, 62);
+      gr.addColorStop(0, 'rgba(255,255,255,1)');
+      gr.addColorStop(0.45, 'rgba(255,255,255,.55)');
+      gr.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = gr;
+      g.fillRect(0, 0, 128, 128);
+      this.blobTex = new CanvasTexture(c);
+    }
+    for (const sp of spots) {
+      // tinted pool (additive) under a dark core (normal blend): the bot stands in a puddle of its corner colour with a shadow at its feet
+      const pool = new Mesh(new PlaneGeometry(3.6, 2.6), new MeshBasicMaterial({ map: this.blobTex, color: new Color(sp.color).multiplyScalar(0.5), transparent: true, depthWrite: false, blending: AdditiveBlending, fog: false }));
+      const core = new Mesh(new PlaneGeometry(1.7, 1.15), new MeshBasicMaterial({ map: this.blobTex, color: 0x000000, transparent: true, opacity: 0.85, depthWrite: false, fog: false }));
+      for (const [m, y, o] of [[pool, 0.003, -2], [core, 0.005, -1]] as Array<[Mesh, number, number]>) {
+        m.rotation.x = -Math.PI / 2;
+        m.position.set(sp.x, y, sp.z);
+        m.renderOrder = o;
+        this.group.add(m);
+        this.blobs.push(m);
+      }
+    }
   }
 
   setAccent(c: number): void {
     (this.wall.uniforms.uAccent.value as Color).set(c);
     (this.beamMat.uniforms.uColB.value as Color).set(c);
+    (this.hazeMat.uniforms.uCol.value as Color).set(0x2a4676).lerp(new Color(c), 0.35);
   }
 
   /** VS staging: both corners lit in the fighters' colours and their names set huge behind the bots. Pass null to switch it off. */
   setVersus(sides: [VsSide, VsSide] | null): void {
     this.wall.uniforms.uVs.value = sides ? 1 : 0;
+    this.hazeMat.uniforms.uVs.value = sides ? 1 : 0;
     if (this.names) {
       this.group.remove(this.names.mesh);
       this.names.mesh.geometry.dispose();
@@ -256,6 +354,8 @@ export class StageSet {
     if (!sides) return;
     (this.wall.uniforms.uTintL.value as Color).set(sides[0].color);
     (this.wall.uniforms.uTintR.value as Color).set(sides[1].color);
+    (this.hazeMat.uniforms.uTintL.value as Color).set(sides[0].color);
+    (this.hazeMat.uniforms.uTintR.value as Color).set(sides[1].color);
     const W = 2048, H = 512;
     const c = document.createElement('canvas');
     c.width = W; c.height = H;
@@ -315,10 +415,20 @@ export class StageSet {
   update(dt: number): void {
     this.time += dt;
     this.wall.uniforms.uTime.value = this.time;
+    this.hazeMat.uniforms.uTime.value = this.time;
+    const pa = this.dust.geometry.getAttribute('position') as BufferAttribute;
+    const t = this.time;
+    for (let i = 0; i < pa.count; i++) {
+      const ph = this.dustSeed[i * 4], sp = this.dustSeed[i * 4 + 1], k = this.dustSeed[i * 4 + 2];
+      pa.setXYZ(i, this.dustSeed[i * 4 + 3] + Math.sin(t * 0.18 * sp + ph) * 0.8, ((k + t * 0.03 * sp * 3) % 1) * 5.2, -3.4 + Math.cos(t * 0.13 + ph) * 1.6 + k * 2.2);
+    }
+    pa.needsUpdate = true;
   }
 
   dispose(): void {
     this.setVersus(null);
+    this.setContact(null);
+    this.blobTex?.dispose();
     for (const d of this.disposables) d.dispose();
   }
 }
