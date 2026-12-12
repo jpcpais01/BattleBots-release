@@ -143,7 +143,7 @@ html.fx .panel.glass{background:linear-gradient(180deg,rgba(27,33,45,.8),rgba(14
 
 /* ---------- inputs ---------- */
 .seg{display:flex;gap:calc(var(--u)*.8);padding:calc(var(--u)*.8);background:rgba(0,0,0,.4);border-radius:var(--r2);box-shadow:inset 0 0 0 1px var(--line)}
-.seg button{flex:1;min-width:0;min-height:max(44px,calc(var(--u)*11));padding:0 calc(var(--u)*1.5);border:0;border-radius:calc(var(--u)*2.2);background:transparent;color:var(--tx2);font:700 var(--t-m)/1 var(--f-ui);letter-spacing:.04em;cursor:pointer;transition:background .15s,color .15s,transform .1s}
+.seg button{flex:1;min-width:48px;min-height:max(48px,calc(var(--u)*11.5));padding:0 calc(var(--u)*1.5);border:0;border-radius:calc(var(--u)*2.2);background:transparent;color:var(--tx2);font:700 var(--t-m)/1 var(--f-ui);letter-spacing:.04em;cursor:pointer;transition:background .15s,color .15s,transform .1s}
 .seg button.on{background:linear-gradient(180deg,#ffc43c,#ff9a1a);color:var(--ink)}
 .seg button.pressed{transform:scale(.96)}
 .slider{position:relative;height:var(--tap);display:flex;align-items:center;touch-action:none;cursor:pointer;min-width:calc(var(--u)*30)}

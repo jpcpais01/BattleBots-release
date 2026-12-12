@@ -65,7 +65,7 @@ export class VsScreen extends BaseScreen {
         const v = r.get(s), o = r.get(other), mx = Math.max(v, o, 1e-6);
         const win = v >= o;
         const bar = h('div', { class: 'bar' }, h('i', { style: `transform:scaleX(${Math.max(0.04, v / mx)})` }));
-        return h('div', { class: `vsr ${win ? 'win' : ''}` }, h('span', { class: 'kicker' }, r.label), bar, h('b', { class: 'num' }, r.fmt(v)));
+        return h('div', { class: `vsr ${win ? 'win' : ''}` }, h('span', { class: 'kicker' }, r.label), h('b', { class: 'num' }, r.fmt(v)), bar);
       });
       return h('div', { class: `panel flat vs-stats ${side} st ${side}`, style: `--ac:${hex(accent)}`, 'data-i': side === 'l' ? 4 : 5 }, ...rows);
     };

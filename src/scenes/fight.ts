@@ -293,6 +293,7 @@ export class FightScene implements GameScene {
     this.slowT = 0;
   }
   private skipFrameStart = 0;
+  private skipFrameNo = -1;
   private lastRenderSim = 0;
   private endSkip(): void {
     if (!this.skipping) return;
@@ -313,6 +314,13 @@ export class FightScene implements GameScene {
     if (this.disposed) return;
     if (this.skipping) {
       // spectator Skip: run sim steps back to back until the budget of this frame is used or the fight is over
+      // the budget window opens at the first update of each loop frame (it used to open at render time, so any frame longer than 11 ms left no budget and Skip never advanced)
+      const fr = this.loop?.frame ?? 0;
+      const nowMs = performance.now();
+      if (fr !== this.skipFrameNo || nowMs - this.skipFrameStart > 100) {
+        this.skipFrameNo = fr;
+        this.skipFrameStart = nowMs;
+      }
       let n = 0;
       while (this.skipping && n < 900 && performance.now() - this.skipFrameStart < 11) {
         this.simStep(dt);
