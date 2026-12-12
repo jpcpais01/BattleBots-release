@@ -294,23 +294,61 @@ export function buildFloorTextures(theme: ArenaTheme, size: number, extent: numb
   R.globalAlpha = 1;
 
   // ---- scuffs, rubber marks, scrapes on the base ----
-  for (let k = 0; k < S * 1.4; k++) {
-    const x = rng.next() * S, y = rng.next() * S;
-    const len = rng.range(3, L(0.55));
-    const a = rng.next() * Math.PI;
-    const dark = rng.next() < 0.55;
-    A.strokeStyle = dark ? `rgba(0,0,0,${rng.range(0.1, 0.32)})` : `rgba(205,210,220,${rng.range(0.04, 0.16)})`;
-    A.lineWidth = rng.range(0.6, 2.2);
-    A.beginPath();
-    A.moveTo(x, y);
-    A.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len);
-    A.stroke();
-    R.strokeStyle = dark ? 'rgba(235,235,235,0.35)' : 'rgba(40,40,40,0.35)';
-    R.lineWidth = A.lineWidth;
+  // tyre / boot skids: wide soft dark arcs (rubber), a little rougher than the steel so they do not glint
+  for (let k = 0; k < Math.round(S * 0.07); k++) {
+    const x = rng.range(S * 0.12, S * 0.88), y = rng.range(S * 0.12, S * 0.88);
+    const r = L(rng.range(0.5, 2.6));
+    const a0 = rng.next() * Math.PI * 2;
+    const sweep = rng.range(0.25, 0.9);
+    const lw = L(rng.range(0.03, 0.09));
+    for (const [st, al, w] of [[A, rng.range(0.08, 0.2), lw], [A, rng.range(0.04, 0.1), lw * 2.2]] as const) {
+      st.strokeStyle = `rgba(0,0,0,${al})`;
+      st.lineWidth = w;
+      st.lineCap = 'round';
+      st.beginPath();
+      st.arc(x, y, r, a0, a0 + sweep);
+      st.stroke();
+    }
+    R.strokeStyle = 'rgba(235,235,235,0.35)';
+    R.lineWidth = lw * 1.6;
+    R.lineCap = 'round';
     R.beginPath();
-    R.moveTo(x, y);
-    R.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len);
+    R.arc(x, y, r, a0, a0 + sweep);
     R.stroke();
+  }
+  // fine scratches: short, hair-thin, low contrast, in small bundles (never full-length bright cracks)
+  for (let k = 0; k < Math.round(S * 0.22); k++) {
+    const cx0 = rng.next() * S, cy0 = rng.next() * S;
+    const a = rng.next() * Math.PI;
+    const n = 2 + Math.floor(rng.next() * 3);
+    for (let j = 0; j < n; j++) {
+      const ox = rng.range(-3, 3), oy = rng.range(-3, 3);
+      const len = rng.range(3, L(0.22));
+      const aa = a + rng.range(-0.12, 0.12);
+      const light = rng.next() < 0.4;
+      A.strokeStyle = light ? `rgba(190,196,206,${rng.range(0.03, 0.08)})` : `rgba(0,0,0,${rng.range(0.1, 0.26)})`;
+      A.lineWidth = rng.range(0.5, 1.1);
+      A.beginPath();
+      A.moveTo(cx0 + ox, cy0 + oy);
+      A.lineTo(cx0 + ox + Math.cos(aa) * len, cy0 + oy + Math.sin(aa) * len);
+      A.stroke();
+      R.strokeStyle = 'rgba(215,215,215,0.28)';
+      R.lineWidth = A.lineWidth;
+      R.beginPath();
+      R.moveTo(cx0 + ox, cy0 + oy);
+      R.lineTo(cx0 + ox + Math.cos(aa) * len, cy0 + oy + Math.sin(aa) * len);
+      R.stroke();
+    }
+  }
+  // wear sheen: soft polished patches where boots have been (roughness down) around the centre, in broken streaks
+  for (let k = 0; k < 26; k++) {
+    const ang = rng.next() * Math.PI * 2, rr = L(Math.sqrt(rng.next()) * 3.6);
+    const x = cx + Math.cos(ang) * rr, y = cz + Math.sin(ang) * rr, rad = L(rng.range(0.5, 1.2));
+    const g = R.createRadialGradient(x, y, 0, x, y, rad);
+    g.addColorStop(0, 'rgba(70,70,70,0.34)');
+    g.addColorStop(1, 'rgba(70,70,70,0)');
+    R.fillStyle = g;
+    R.fillRect(x - rad, y - rad, rad * 2, rad * 2);
   }
   // oil / tyre streak stains
   for (let k = 0; k < 9; k++) {

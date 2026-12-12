@@ -3,6 +3,7 @@ import { Geo, Mat, quatFromY, Var, type LP, type V3 } from '../../bots/geo/kit';
 import { Color } from 'three';
 import type { TierSpec } from './crowd';
 import type { ArenaTheme } from './themes';
+import { Ring } from './ringMaterial';
 
 /** Octagon dimensions (metres). Edges face the +/-X and +/-Z axes. */
 export const ARENA = {
@@ -62,6 +63,8 @@ function rod(g: Geo, a: V3, b: V3, r: number, m: number = D, v = 0): void {
 
 export interface ArenaGeometry {
   structure: BufferGeometry;
+  /** the ring (wall pads, corner posts, apron skirt, polycarbonate frame): its own procedural material */
+  ring: BufferGeometry;
   led: BufferGeometry;
   screens: BufferGeometry;
   cones: BufferGeometry;
@@ -71,7 +74,7 @@ export interface ArenaGeometry {
   /** faint energy barrier above the ring wall */
   barrier: BufferGeometry;
   tiers: TierSpec[];
-  spots: Array<{ pos: Vector3; target: Vector3 }>;
+  spots: Array<{ pos: Vector3; target: Vector3; tint: Color }>;
   /** index count of one cone (to limit how many beams are drawn per tier) */
   coneIndexPerBeam: number;
   beamCount: number;
@@ -80,6 +83,7 @@ export interface ArenaGeometry {
 export function buildArenaGeometry(theme: ArenaTheme): ArenaGeometry {
   const A = ARENA;
   const g = new Geo(); // architecture (hard-surface bot shader)
+  const rg = new Geo(); // the ring (bespoke ring material, see ringMaterial.ts)
   const led = new Geo(); // emissive strips (LED shader, kind in the variant)
 
   // ---- sponsor ribbons + energy barrier (plain quads, animated in their own shaders) ------------------------
@@ -118,51 +122,74 @@ export function buildArenaGeometry(theme: ArenaTheme): ArenaGeometry {
     }
   };
 
-  // ---- raised ring platform + padded walls ---------------------------------------------------
+  // ---- raised ring platform + padded walls (ring material) -------------------------------------------------------------------
   const platV = A.platA / C8;
-  g.cyl(platV, platV * 1.0, 0.5 - 0.012, 8, 0.03, { p: [0, -0.25 - 0.006, 0], r: [0, Math.PI / 8, 0], m: D, v: Var.B, facet: true, bevelSeg: 1 });
-  g.cyl(platV * 0.99, platV * 0.99, 0.05, 8, 0.012, { p: [0, -0.04, 0], r: [0, Math.PI / 8, 0], m: S, v: Var.A, facet: true, bevelSeg: 1, e: 0.2 });
-  // apron skirt panels with a hazard kick plate
-  eachEdge(g, A.platA + 0.01, (gg, len) => {
-    gg.cbox([len * 0.98, 0.26, 0.05], 0.015, { p: [0, -0.22, 0.02], m: P, v: Var.A });
-    for (let i = 0; i < 5; i++) gg.cbox([0.05, 0.36, 0.06], 0.012, { p: [-len * 0.45 + i * (len * 0.9) / 4, -0.2, 0.02], m: M, v: Var.A });
+  rg.cyl(platV, platV * 1.0, 0.5 - 0.012, 8, 0.03, { p: [0, -0.25 - 0.006, 0], r: [0, Math.PI / 8, 0], m: Ring.RUBBER, facet: true, bevelSeg: 1 });
+  rg.cyl(platV * 0.99, platV * 0.99, 0.05, 8, 0.012, { p: [0, -0.04, 0], r: [0, Math.PI / 8, 0], m: Ring.STEEL, facet: true, bevelSeg: 1, e: 0.2 });
+  // apron skirt: diamond-quilted vinyl panels between steel stiles, a kick plate and a lip at the top
+  eachEdge(rg, A.platA + 0.01, (gg, len) => {
+    gg.cbox([len * 0.985, 0.27, 0.05], 0.02, { p: [0, -0.22, 0.02], m: Ring.QUILT, v: 0 });
+    gg.cbox([len * 0.99, 0.045, 0.075], 0.012, { p: [0, -0.07, 0.025], m: Ring.STEEL });
+    gg.cbox([len * 0.99, 0.03, 0.07], 0.01, { p: [0, -0.36, 0.025], m: Ring.STEEL });
+    for (let i = 0; i < 5; i++) {
+      const x = -len * 0.45 + i * (len * 0.9) / 4;
+      gg.cbox([0.06, 0.34, 0.075], 0.014, { p: [x, -0.215, 0.025], m: Ring.STEEL });
+      gg.box([0.024, 0.024, 0.01], { p: [x, -0.12, 0.066], m: Ring.CHROME });
+      gg.box([0.024, 0.024, 0.01], { p: [x, -0.31, 0.066], m: Ring.CHROME });
+    }
   });
 
   const wallC = A.wallA + A.wallT / 2;
-  eachEdge(g, wallC, (gg, len) => {
-    gg.cbox([len + 0.14, 0.16, A.wallT + 0.12], 0.025, { p: [0, 0.08, 0], m: D, v: Var.B });
-    // lower padded panels (rounded, seamed)
+  eachEdge(rg, wallC, (gg, len) => {
+    gg.cbox([len + 0.14, 0.16, A.wallT + 0.12], 0.025, { p: [0, 0.08, 0], m: Ring.RUBBER });
+    // lower padded panels (rounded, quilted-looking, stitched in the shader)
     const n = 5;
     const pw = (len - 0.05) / n;
     for (let i = 0; i < n; i++) {
       const x = -len / 2 + 0.025 + pw * (i + 0.5);
-      gg.cbox([pw - 0.06, 0.36, A.wallT], 0.095, { p: [x, 0.35, 0], m: i % 2 ? S : P, v: Var.C });
-      // stitched seam / buckle plate on every panel
-      gg.cbox([0.2, 0.05, 0.02], 0.008, { p: [x, 0.35, -A.wallT * 0.5 - 0.006], m: M, v: Var.A });
+      gg.rbox([pw - 0.06, 0.36, A.wallT], 0.085, 2, { p: [x, 0.35, 0], m: Ring.PAD, v: i % 2 ? 1 : 0 });
+      // buckle plate on the inner face, a bolt each side
+      gg.box([0.2, 0.05, 0.02], { p: [x, 0.35, -A.wallT * 0.5 - 0.006], m: Ring.CHROME });
     }
     // recessed ribbon bay (the sponsor ribbon quad floats on its inner face) + a top cap rail
-    gg.cbox([len * 0.985, 0.4, A.wallT * 0.86], 0.02, { p: [0, 0.71, A.wallT * 0.03], m: D, v: Var.A });
-    gg.cbox([len, 0.06, A.wallT + 0.03], 0.015, { p: [0, 0.54, 0], m: M, v: Var.A });
-    gg.cbox([len + 0.08, 0.12, A.wallT + 0.1], 0.035, { p: [0, 0.99, 0], m: M, v: Var.A });
-    gg.cbox([len * 0.94, 0.04, 0.05], 0.01, { p: [0, 1.1, -A.wallT * 0.22], m: S });
-    // under-rail grille + bolts
-    for (let i = 0; i <= n; i++) gg.cbox([0.07, 0.4, A.wallT + 0.02], 0.012, { p: [-len / 2 + 0.025 + pw * i, 0.71, 0], m: D, v: Var.B });
+    gg.cbox([len * 0.985, 0.4, A.wallT * 0.86], 0.02, { p: [0, 0.71, A.wallT * 0.03], m: Ring.RUBBER });
+    gg.cbox([len, 0.06, A.wallT + 0.03], 0.015, { p: [0, 0.54, 0], m: Ring.CHROME });
+    gg.cbox([len + 0.08, 0.12, A.wallT + 0.1], 0.035, { p: [0, 0.99, 0], m: Ring.STEEL });
+    gg.cbox([len * 0.94, 0.04, 0.05], 0.01, { p: [0, 1.1, -A.wallT * 0.22], m: Ring.STEEL });
+    // under-rail grille + bolts on every stile
+    for (let i = 0; i <= n; i++) {
+      const x = -len / 2 + 0.025 + pw * i;
+      gg.box([0.07, 0.4, A.wallT + 0.02], { p: [x, 0.71, 0], m: Ring.STEEL }, 0.15);
+      gg.box([0.026, 0.026, 0.012], { p: [x, 0.82, -A.wallT * 0.5 - 0.016], m: Ring.CHROME });
+    }
+    // polycarbonate frame above the wall: only the low bottom rail is geometry (a solid top rail / stanchions would block the broadcast
+    // cameras that look over the wall); the panel seams and the lit top bevel are drawn in the barrier shader
+    gg.cbox([len, 0.05, 0.07], 0.01, { p: [0, 1.13, -0.1], m: Ring.STEEL });
   });
-  eachVertex(g, wallC, (gg) => {
-    gg.cyl(0.19, 0.22, 1.3, 8, 0.02, { p: [0, 0.65, 0], m: D, v: Var.A, facet: true });
-    gg.cyl(0.24, 0.24, 0.14, 8, 0.012, { p: [0, 1.26, 0], m: M, v: Var.A, facet: true });
-    gg.cyl(0.24, 0.26, 0.2, 8, 0.012, { p: [0, 0.1, 0], m: S, v: Var.B, facet: true });
+  const postTeam = (k: number): number => (k === 3 || k === 4 ? 2 : k === 7 || k === 0 ? 3 : 1);
+  eachVertex(rg, wallC, (gg, k) => {
+    // corner pad: thick padded sleeve in the team colour (red west, blue east, neutral elsewhere), ratchet straps with chrome buckles
+    // and a turnbuckle bar on the ring-facing side
+    gg.cyl(0.2, 0.225, 1.2, 12, 0.02, { p: [0, 0.72, 0], m: Ring.POST, v: postTeam(k) === 1 ? 0 : postTeam(k), bevelSeg: 1 });
+    for (const yy of [0.34, 0.74, 1.14]) {
+      gg.cyl(0.222, 0.222, 0.04, 12, 0, { p: [0, yy, 0], m: Ring.STEEL });
+      gg.box([0.075, 0.09, 0.035], { p: [0, yy, -0.232], m: Ring.CHROME });
+    }
+    gg.cyl(0.24, 0.24, 0.1, 12, 0, { p: [0, 1.36, 0], m: Ring.STEEL, e: 0.2 });
+    gg.cyl(0.25, 0.27, 0.16, 12, 0, { p: [0, 0.07, 0], m: Ring.RUBBER });
+    // turnbuckle: a steel bar up the inner face with two chrome barrels
+    gg.cyl(0.011, 0.011, 0.86, 6, 0, { p: [0, 0.74, -0.215], m: Ring.STEEL, facet: true });
+    for (const yy of [0.5, 0.98]) gg.cyl(0.024, 0.024, 0.1, 6, 0, { p: [0, yy, -0.215], m: Ring.CHROME, facet: true });
     // barrier mast above the corner pad
-    gg.cyl(0.07, 0.09, 0.95, 8, 0.01, { p: [0, 1.82, 0], m: M, v: Var.A, facet: true });
-    gg.cyl(0.11, 0.11, 0.1, 8, 0.01, { p: [0, 2.34, 0], m: D, v: Var.A, facet: true });
+    gg.cyl(0.07, 0.09, 0.95, 8, 0.01, { p: [0, 1.82, 0], m: Ring.STEEL, facet: true });
+    gg.cyl(0.11, 0.11, 0.1, 8, 0.01, { p: [0, 2.34, 0], m: Ring.CHROME, facet: true });
   });
   eachVertex(led, wallC, (gg, k) => {
     // the two corners behind each fighter wear a team colour (red west, blue east): glowing bands round the padded post
     const team = k === 3 || k === 4 ? 4 : k === 7 || k === 0 ? 5 : 0;
     if (team) {
-      gg.cyl(0.228, 0.228, 0.1, 8, 0, { p: [0, 0.78, 0], m: E, v: team, facet: true });
-      gg.cyl(0.248, 0.248, 0.05, 8, 0, { p: [0, 1.16, 0], m: E, v: team, facet: true });
-      gg.cyl(0.215, 0.215, 0.05, 8, 0, { p: [0, 0.4, 0], m: E, v: team, facet: true });
+      gg.cyl(0.228, 0.228, 0.05, 12, 0, { p: [0, 0.54, 0], m: E, v: team, facet: true });
+      gg.cyl(0.228, 0.228, 0.05, 12, 0, { p: [0, 0.94, 0], m: E, v: team, facet: true });
     }
     gg.sphere(0.055, { p: [0, 2.44, 0], m: E, v: team || 2, radial: 10, rings: 5 });
     gg.box([0.035, 0.8, 0.035], { p: [0, 1.82, -0.08], m: E, v: 2 }, 0.1);
@@ -597,8 +624,8 @@ export function buildArenaGeometry(theme: ArenaTheme): ArenaGeometry {
   barrier.computeBoundingSphere();
 
   return {
-    structure: g.toGeometry(), led: led.toGeometry(), screens, cones, pools, ribbons, barrier, tiers,
-    spots: spots.map((x) => ({ pos: x.pos, target: x.target })),
+    structure: g.toGeometry(), ring: rg.toGeometry(), led: led.toGeometry(), screens, cones, pools, ribbons, barrier, tiers,
+    spots: spots.map((x) => ({ pos: x.pos, target: x.target, tint: x.tint })),
     coneIndexPerBeam: (rings.length - 1) * RAD * 6,
     beamCount: spots.length,
   };

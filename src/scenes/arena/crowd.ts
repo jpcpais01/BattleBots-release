@@ -133,6 +133,9 @@ export function personNear(): PersonLod {
   loft(g, [{ y: 1.4, rx: 0.045, rz: 0.045 }, { y: 1.5, rx: 0.04, rz: 0.04 }], 5, 6);
   ellipsoid(g, 0, 1.62, 0.005, 0.088, 0.115, 0.1, 7, 3, 1);
   ellipsoid(g, 0, 1.655, -0.012, 0.098, 0.095, 0.108, 7, 2, 2, true);
+  // ears, nose (skin, move with the head) and a collar flare round the neck
+  ellipsoid(g, 0, 1.603, 0.098, 0.016, 0.026, 0.022, 4, 1, 1);
+  loft(g, [{ y: 1.36, rx: 0.135, rz: 0.095 }, { y: 1.4, rx: 0.088, rz: 0.07 }, { y: 1.445, rx: 0.062, rz: 0.058 }], 6, 0, {});
   // arms (shoulder at y 1.36, elbow t = 0.5): 5-sided, 3 rings
   for (const side of [-1, 1]) {
     const x = side * 0.265;
@@ -153,6 +156,8 @@ export function personNear(): PersonLod {
   // hand-held sign: pole + board (part 9, aArm follows the right hand like the phone, board extends along the raised arm)
   loft(g, [{ y: 0.8, rx: 0.012, rz: 0.012, x: 0.285, z: 0.03, t: 1.1 }, { y: 0.1, rx: 0.012, rz: 0.012, x: 0.285, z: 0.03, t: 1.1 }], 4, 9, { side: 1, capTop: true, capBot: true, rot: Math.PI / 4 });
   loft(g, [{ y: -0.12, rx: 0.3, rz: 0.008, x: 0.285, z: 0.03, t: 1.1 }, { y: 0.34, rx: 0.3, rz: 0.008, x: 0.285, z: 0.03, t: 1.1 }], 4, 9, { side: 1, capTop: true, capBot: true, rot: Math.PI / 4 });
+  // hood bunched behind the neck and over the shoulders (part 10, only drawn for "hoodie" people)
+  loft(g, [{ y: 1.3, rx: 0.19, rz: 0.075, z: -0.07 }, { y: 1.46, rx: 0.15, rz: 0.1, z: -0.085 }, { y: 1.56, rx: 0.075, rz: 0.06, z: -0.07 }], 6, 10, { capTop: true });
   return finish(g);
 }
 
@@ -341,7 +346,7 @@ void main(){
   angX = mix(angX, 1.5, gasp);
   elbow = mix(elbow, 2.1, gasp);
 
-  float propHand = (aPart > 4.5 && aPart < 5.5) || aPart > 8.5 ? 1.0 : 0.0;
+  float propHand = (aPart > 4.5 && aPart < 5.5) || (aPart > 8.5 && aPart < 9.5) ? 1.0 : 0.0;
   if (aPart > 2.5 && aPart < 3.5 || propHand > 0.5) {
     vec3 S = vec3(side * 0.26, 1.36, 0.0);
     vec3 d = p - S;
@@ -378,7 +383,9 @@ void main(){
   float signF = step(0.89, fract(aLook.z * 3.7 + aLook.w * 5.1)) * step(0.5, aSeed.w) * step(0.35, up);
   if (aPart > 6.5 && aPart < 7.5 && capF < 0.5) wp.xyz = vec3(0.0, -500.0, 0.0);
   if (aPart > 7.5 && aPart < 8.5 && longF < 0.5) wp.xyz = vec3(0.0, -500.0, 0.0);
-  if (aPart > 8.5 && signF < 0.5) wp.xyz = vec3(0.0, -500.0, 0.0);
+  if (aPart > 8.5 && aPart < 9.5 && signF < 0.5) wp.xyz = vec3(0.0, -500.0, 0.0);
+  float hoodF = step(0.8, fract(aLook.x * 7.9 + aLook.z * 2.3)) * (1.0 - capF);
+  if (aPart > 9.5 && hoodF < 0.5) wp.xyz = vec3(0.0, -500.0, 0.0);
   vec4 mv = viewMatrix * wp;
   vDist = length(mv.xyz);
   gl_Position = projectionMatrix * mv;
@@ -392,17 +399,42 @@ void main(){
   vec3 toC = normalize(vec3(-vW.x, 0.0, -vW.z));
   float front = max(dot(N, toC), 0.0);
   vec3 base;
+  float styleK = fract(vL.y * 5.3 + vL.x * 2.7);
+  vec3 shirtA = shirt(vL.z, vL.w);
+  vec3 shirtB = shirt(fract(vL.w * 3.1 + 0.37), vL.x);
   if (vPart < 0.5) {
-    base = shirt(vL.z, vL.w);
+    base = shirtA;
     if (vL.x > 0.8 && vHeight > 1.12) base = mix(base, uTeam * 0.9, 0.9);
-    // fabric folds + hem darkening
-    base = shirtPattern(base, vP0.x, vP0.y, vL.y, vL.z);
-    base *= 0.9 + 0.1 * sin(vP0.y * 11.0 + vP0.x * 7.0 + vS.y * 40.0);
-    // open collar
-    if (vHeight > 1.3 && abs(vP0.x) < 0.045 && vP0.z > 0.0) base = skin(vL.x);
+    if (styleK < 0.3) {
+      // jacket / hoodie over a contrasting tee: open front panel, pocket band, darker side seams
+      float panel = step(abs(vP0.x), 0.055 + 0.03 * smoothstep(1.0, 1.35, vP0.y)) * step(0.0, vP0.z);
+      base = mix(base, shirtB, panel);
+      base *= 1.0 - 0.45 * panel * step(abs(vP0.x), 0.012);
+      base *= 1.0 - 0.3 * step(0.86, vP0.y) * step(vP0.y, 0.98) * (1.0 - panel) * step(0.0, vP0.z);
+    } else if (styleK < 0.62) {
+      base = shirtPattern(base, vP0.x, vP0.y, vL.y, vL.z);
+      // contrast yoke across the shoulders
+      base = mix(base, shirtB * 0.9, smoothstep(1.3, 1.34, vP0.y) * 0.8);
+    } else base = shirtPattern(base, vP0.x, vP0.y, vL.y, vL.z);
+    base *= 0.92 + 0.08 * sin(vP0.y * 11.0 + vP0.x * 7.0 + vS.y * 40.0);
+    // belt / trousers at the hip, open collar, armpit shading
+    if (vHeight < 0.86) base = mix(pants(vL.x + vL.y * 0.37), vec3(0.015), step(vHeight, 0.79));
+    if (vHeight > 1.3 && abs(vP0.x) < 0.045 && vP0.z > 0.0 && styleK > 0.3) base = skin(vL.x);
+    base *= 1.0 - 0.45 * smoothstep(0.13, 0.2, abs(vP0.x)) * smoothstep(0.98, 1.1, vP0.y) * smoothstep(1.32, 1.22, vP0.y);
   }
-  else if (vPart < 1.5) base = skin(vL.x);
+  else if (vPart < 1.5) {
+    base = skin(vL.x);
+    // faceless but shaded: eye band shadow, a jaw / cheek gradient, a beard on some, ears a touch darker
+    if (vP0.z > 0.02) {
+      float eyes = smoothstep(0.016, 0.0, abs(vP0.y - 1.635)) * smoothstep(0.012, 0.03, abs(vP0.x)) * step(abs(vP0.x), 0.065);
+      float mouth = smoothstep(0.008, 0.0, abs(vP0.y - 1.568)) * step(abs(vP0.x), 0.028);
+      base *= 1.0 - 0.55 * eyes - 0.35 * mouth;
+      if (vL.w > 0.72 && vP0.y < 1.6) base = mix(base, hair(vL.y * 0.7), 0.7 * smoothstep(1.6, 1.56, vP0.y));
+    }
+    base *= 0.72 + 0.28 * smoothstep(1.5, 1.66, vP0.y);
+  }
   else if (vPart < 2.5) { base = vL.y > 0.93 ? uTeam * 0.9 : hair(vL.y); }
+  else if (vPart > 9.5) base = shirtA * 0.9;
   else if (vPart > 8.5) {
     // sign: wooden pole, board with dashed 'lettering'
     if (vP0.y > 0.36) base = vec3(0.16, 0.1, 0.05);
@@ -415,7 +447,11 @@ void main(){
   }
   else if (vPart > 7.5) base = hair(vL.y * 0.6 + 0.05);
   else if (vPart > 6.5) base = vL.z < 0.5 ? uTeam * 0.9 : (vL.w < 0.5 ? vec3(0.04, 0.05, 0.08) : vec3(0.55, 0.12, 0.08));
-  else if (vPart < 3.5) { base = vHeight < 0.95 ? skin(vL.x) : shirt(vL.z, vL.w) * (vL.y > 0.5 ? 1.0 : 0.85); }
+  else if (vPart < 3.5) {
+    // sleeves: short (bare forearm), long, or a contrasting raglan sleeve; a cuff line at the wrist
+    bool shortSl = styleK > 0.62 && vL.y > 0.45;
+    base = (shortSl && vHeight < 1.1) || vHeight < 0.84 ? skin(vL.x) : (styleK >= 0.3 && styleK < 0.62 ? shirtB : shirtA) * (vHeight < 0.9 ? 0.6 : 1.0);
+  }
   else if (vPart < 4.5) base = pants(vL.x + vL.y * 0.37);
   else if (vPart < 5.5) base = vec3(0.02);
   else if (vPart < 6.5) base = skin(vL.x);
