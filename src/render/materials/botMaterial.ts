@@ -13,6 +13,7 @@
 import { Color, MeshStandardMaterial, Texture, Uniform, Vector3, Vector4, type WebGLProgramParametersWithUniforms } from 'three';
 import type { Livery } from '../../bots/data/types';
 import { generateDetailTextures, type DetailTextures } from './detailTex';
+import { DECAL_COLS, DECAL_ROWS, getDecalTexture } from './decalTex';
 
 export const HIT_MAX = 6;
 
@@ -22,6 +23,7 @@ export const botGlobals = {
   uRim: new Uniform(new Color(0.35, 0.6, 1.0).multiplyScalar(0.35)),
   uDetail: new Uniform<Texture | null>(null),
   uDetail2: new Uniform<Texture | null>(null),
+  uDecal: new Uniform<Texture | null>(null),
 };
 
 let detailTex: DetailTextures | null = null;
@@ -32,6 +34,7 @@ export function initBotMaterials(): DetailTextures {
     detailTex = generateDetailTextures();
     botGlobals.uDetail.value = detailTex.detail;
     botGlobals.uDetail2.value = detailTex.detail2;
+    botGlobals.uDecal.value = getDecalTexture();
   }
   return detailTex;
 }
@@ -99,6 +102,8 @@ function paletteFor(l: Livery): PaletteUniforms {
 const VERT_PARS = /* glsl */ `
 attribute float aMat;
 attribute float aEdge;
+attribute vec4 aDec;
+varying vec4 vDec;
 uniform vec4 uHitP[HIT_N];
 uniform vec4 uHitS[HIT_N];
 uniform float uHitCount;
@@ -113,6 +118,7 @@ const VERT_BEGIN = /* glsl */ `
 vec3 transformed = vec3( position );
 vA = vec4( position, aEdge );
 vB = vec4( normal, aMat );
+vDec = aDec;
 vN0 = normalMatrix[0];
 vN1 = normalMatrix[1];
 vN2 = normalMatrix[2];
@@ -130,6 +136,8 @@ for ( int i = 0; i < HIT_N; i ++ ) {
 const FRAG_PARS = /* glsl */ `
 uniform sampler2D uDetail;
 uniform sampler2D uDetail2;
+uniform sampler2D uDecal;
+varying vec4 vDec;
 uniform vec3 uPalC[8];
 uniform vec4 uPalM[8];
 uniform vec4 uLiv;
@@ -207,6 +215,8 @@ float bumpH = 0.0;
 float ao = 1.0 - 0.6 * cav;
 float isPaint = step( bbId, 1.5 );
 float grainV = d1.r * 0.6 + d1b.r * 0.4;
+float bbCoat = 0.0;
+float bbFlake = 0.0;
 
 // ---- paint variants
 if ( bbI <= 1 ) {
@@ -233,7 +243,7 @@ if ( bbI <= 1 ) {
 if ( bbI == 2 ) {
   if ( bbVar > 0.5 && bbVar < 1.5 ) { myRough = 0.26 + 0.34 * e1.a; }
   else if ( bbVar > 1.5 && bbVar < 2.5 ) { base *= vec3( 1.0, 0.62, 0.38 ); myRough = 0.28; }
-  myRough += ( grainV - 0.5 ) * 0.18;
+  myRough += ( grainV - 0.5 ) * 0.1;
 } else if ( bbI == 3 ) {
   if ( bbVar > 0.5 && bbVar < 1.5 ) { myRough = 0.92; myMetal = 0.0; base *= 0.8; }
   else if ( bbVar > 1.5 && bbVar < 2.5 ) { base = mix( base, uPalC[ 7 ], 0.6 ); }
@@ -257,6 +267,29 @@ if ( bbI == 2 ) {
     myRough = 0.12;
     base *= 0.5;
   }
+}
+
+// ---- decals / stencils: ink overlay from the atlas, tinted by the ink selector, then worn with the rest of the surface
+float decA = 0.0;
+if ( vDec.z > 0.5 ) {
+  float dcell = floor( vDec.z + 0.5 );
+  float dcol = mod( dcell, float( DEC_COLS ) );
+  float drow = floor( dcell / float( DEC_COLS ) );
+  vec2 duv = vec2( ( dcol + clamp( vDec.x, 0.002, 0.998 ) ) / float( DEC_COLS ), 1.0 - ( drow + 1.0 - clamp( vDec.y, 0.002, 0.998 ) ) / float( DEC_ROWS ) );
+  decA = texture2D( uDecal, duv ).a;
+  // the ink gets chipped away with the paint it sits on
+  decA *= 1.0 - 0.55 * smoothstep( 0.35, 0.9, d1b.r * 0.6 + d1.r * 0.4 + d1.g * 0.3 );
+  float ink = vDec.w;
+  vec3 inkC = ink < 0.5 ? uPalC[ 3 ] * 1.2 : ink < 1.5 ? vec3( 0.92, 0.93, 0.9 ) : ink < 2.5 ? uPalC[ 1 ] : ink < 3.5 ? uPalC[ 0 ] : uPalC[ 4 ];
+  if ( ink > 3.5 ) {
+    myEmissive += inkC * uLiv.y * 0.9 * decA;
+    base = mix( base, inkC * 0.15, decA );
+  } else {
+    base = mix( base, inkC, decA );
+    myMetal = mix( myMetal, 0.0, decA );
+    myRough = mix( myRough, 0.5, decA );
+  }
+  bumpH += decA * 0.12;
 }
 
 // ---- damage locality: a broad field around the recent hit points (damage tells where the fight happened, not a uniform skin)
@@ -300,12 +333,12 @@ if ( bbI <= 3 ) {
   ao *= 1.0 - 0.3 * seamSoft;
   bumpH -= seamCore * 0.9 + seamSoft * 0.1;
 }
-bumpH += d1.g * 0.35 * ( 0.3 + uDamage ) + ( grainV - 0.5 ) * 0.12;
+bumpH += d1.g * 0.2 * ( 0.3 + uDamage ) + ( grainV - 0.5 ) * 0.06;
 
 // ---- grime + rust
 float blotch = smoothstep( 0.4, 0.85, d1b.r * 0.7 + d1.r * 0.5 );
 float streak = e1.g;
-float grime = clamp( cav * 0.9 + blotch * ( 0.15 + rustAmt * 0.5 ) + streak * 0.25 * ( 0.3 + rustAmt ), 0.0, 1.0 );
+float grime = clamp( cav * 0.9 + blotch * ( 0.15 + rustAmt * 0.5 ) + streak * 0.25 * ( 0.3 + rustAmt ), 0.0, 1.0 ) * ( bbI == 2 ? 0.4 : 1.0 );
 if ( bbI <= 3 ) {
   base = mix( base, base * vec3( 0.28, 0.25, 0.22 ), grime * 0.55 );
   myRough = mix( myRough, 0.92, grime * 0.5 );
@@ -405,6 +438,9 @@ if ( dmg > 0.001 || uHitCount > 0.5 ) {
   }
   ao *= 1.0 - clamp( dentSum * 10.0, 0.0, 0.4 );
 }
+bbCoat = isPaint * ( 1.0 - wearMask ) * ( 1.0 - 0.75 * grime ) * ( 1.0 - 0.9 * clamp( dmg * 1.4, 0.0, 1.0 ) * 0.7 ) * ( 1.0 - 0.9 * decA ) * ( 1.0 - rustAmt * 0.6 );
+// metallic flake in the paint: tiny view-dependent glints
+bbFlake = isPaint * step( 0.5, myMetal ) * step( 0.992, bbHash( floor( bbUV.x * 190.0 ) * 7.0 + floor( bbUV.y * 190.0 ) * 131.0 + uSeed.x * 17.0 ) );
 diffuseColor.rgb = base;
 `;
 
@@ -457,9 +493,19 @@ const FRAG_AO = /* glsl */ `
 #include <lights_fragment_end>
 reflectedLight.indirectDiffuse *= ao;
 reflectedLight.indirectSpecular *= mix( 1.0, ao, 0.7 );
+#if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular ) && !defined( BOT_SKINNED_NOCOAT )
+if ( bbCoat > 0.02 ) {
+  // clear-coat: a second, sharp environment reflection on top of the paint (smooth normal, no dents / bump)
+  vec3 ccN = normalize( nonPerturbedNormal );
+  float ccNV = clamp( dot( ccN, geometryViewDir ), 0.0, 1.0 );
+  float ccF = 0.05 + 0.95 * pow( 1.0 - ccNV, 5.0 );
+  vec3 ccR = getIBLRadiance( geometryViewDir, ccN, 0.09 );
+  reflectedLight.indirectSpecular += ccR * ccF * bbCoat * ( 0.9 + bbFlake * 6.0 ) * mix( 0.6, 1.0, ao );
+}
+#endif
 `;
 
-const CACHE_KEY = 'bot-material-v1';
+const CACHE_KEY = 'bot-material-v2';
 
 // ------------------------------------------------------------------------------------------------
 // Material handle
@@ -538,7 +584,8 @@ export class BotMaterialHandle {
     u.uRim = botGlobals.uRim;
     u.uDetail = botGlobals.uDetail;
     u.uDetail2 = botGlobals.uDetail2;
-    const defs = `#define HIT_N ${HIT_MAX}\n`;
+    u.uDecal = botGlobals.uDecal;
+    const defs = `#define HIT_N ${HIT_MAX}\n#define DEC_COLS ${DECAL_COLS}\n#define DEC_ROWS ${DECAL_ROWS}\n`;
     shader.vertexShader = defs + shader.vertexShader
       .replace('#include <common>', '#include <common>\n' + VERT_PARS)
       .replace('#include <begin_vertex>', VERT_BEGIN);

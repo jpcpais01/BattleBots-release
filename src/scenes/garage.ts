@@ -30,6 +30,7 @@ import type { GradeConfig } from '../render/post';
 import { Particles } from '../fx/particles';
 import { MathUtils } from 'three';
 import type { GameScene, SceneContext } from './types';
+import { applyShowroomPose } from './showroom';
 
 const BACKDROP_VERT = /* glsl */ `
 varying vec3 vDir;
@@ -476,6 +477,9 @@ export class GarageScene implements GameScene {
     this.clock += dt;
     this.rig.update(dt);
     this.turntable.rotation.y = this.rig.yaw;
+    // turntable: relaxed showroom pose; the versus staging keeps the fight stance
+    this.bot.externalAnim = !this.versus;
+    if (!this.versus) applyShowroomPose(this.bot, this.clock);
     this.bot.update(dt);
     this.versus?.enemy.update(dt);
     this.tickSwap(dt);
