@@ -439,7 +439,7 @@ if ( dmg > 0.001 || uHitCount > 0.5 ) {
   // soot: a few large, low-frequency scorch patches (growing with damage, centred on where the fight landed) with a brown heat-tinted rim
   float sootLo = bbVN( bbUV * 2.1 + uSeed.xy * 9.0 ) * 0.6 + bbVN( bbUV * 4.6 + uSeed.zx * 4.0 ) * 0.28 + d1b.r * 0.12;
   float sootF = sootLo + 0.2 * locW + 0.1 * dmg;
-  float sootThr = 1.2 - 0.55 * pow( dmg, 1.2 );
+  float sootThr = 1.2 - 0.68 * pow( dmg, 1.05 );
   float soot = smoothstep( sootThr, sootThr + 0.1, sootF );
   float sootRim = smoothstep( sootThr - 0.1, sootThr, sootF ) * ( 1.0 - soot );
   if ( bbI <= 3 ) {
@@ -528,7 +528,95 @@ if ( dmg > 0.001 || uHitCount > 0.5 ) {
   }
   ao *= 1.0 - clamp( dentSum * 12.0, 0.0, 0.5 );
 }
-bbCoat = isPaint * ( 1.0 - wearMask ) * ( 1.0 - 0.75 * grime ) * ( 1.0 - 0.9 * clamp( dmg * 1.4, 0.0, 1.0 ) * 0.7 ) * ( 1.0 - 0.9 * decA ) * ( 1.0 - rustAmt * 0.6 );
+// ---- staged PANEL damage: the BSP panel tone (d1.a, constant per seam-outlined cell) is a stable panel id, so whole plates change state:
+// >=15% panels char, >=30% start crumpling, >=50% plates are GONE (dark frame + glowing guts beneath, torn lip at the seams),
+// >=75% more plates missing / bent open. Thresholds only grow with damage, so a plate that left never comes back (no reshuffle).
+float bbMiss = 0.0;
+float bbCoatK = 1.0;
+if ( bbI <= 1 && uDamage > 0.12 ) {
+  // fixed mip so a panel id is not smeared into noise at broadcast distance
+  float pTone = textureLod( uDetail, bbUV * 1.15, 1.6 ).a;
+  float pid = floor( pTone * 255.0 + 0.5 );
+  float h1 = bbHash( pid * 1.731 + uSeed.x * 53.0 );
+  float h2 = bbHash( pid * 3.917 + uSeed.y * 41.0 + 7.0 );
+  float h3 = bbHash( pid * 5.233 + uSeed.z * 29.0 + 13.0 );
+  float h4 = bbHash( pid * 7.411 + uSeed.x * 17.0 + 29.0 );
+  float dd = uDamage;
+  float sChar = smoothstep( 0.1, 0.45, dd );
+  float sDent = smoothstep( 0.18, 0.55, dd );
+  float sMiss = smoothstep( 0.3, 0.72, dd );
+  float sBent = smoothstep( 0.5, 0.82, dd );
+  float seamL = smoothstep( 0.12, 0.62, d1.b );
+  float miss = step( h2, 0.1 * sMiss + 0.2 * sMiss * sMiss );
+  float charP = step( h1, 0.42 * sChar ) * ( 1.0 - miss );
+  float dentP = step( h3, 0.7 * sDent ) * ( 1.0 - miss );
+  float bentP = step( h4, 0.4 * sBent ) * ( 1.0 - miss );
+  bbMiss = miss;
+  // charred plates: blackened scorched paint, blistered, glowing only along the seams right after a hit
+  if ( charP > 0.5 ) {
+    float cn = bbVN( bbUV * 6.0 + h1 * 40.0 ) * 0.6 + bbVN( bbUV * 17.0 + h1 * 9.0 ) * 0.4;
+    float darkK = mix( 0.5, 0.2, sChar );
+    base = mix( base, base * vec3( 0.55, 0.36, 0.26 ) * darkK * ( 0.6 + 1.1 * cn ), 0.92 );
+    base = mix( base, vec3( 0.55, 0.22, 0.07 ) * 0.5 * seamL, seamL * 0.55 * ( 1.0 - cn ) );
+    myRough = mix( myRough, 0.9, 0.8 );
+    myMetal = mix( myMetal, 0.25, 0.7 );
+    bumpH += ( cn - 0.5 ) * 0.9 * bbAA;
+    bbCoatK = 0.0;
+  }
+  // crumpled / dented plates: deep stress wrinkles and a dark pressed-in tone with scuffed bare metal on the ridges
+  if ( dentP > 0.5 ) {
+    float cw = bbVN( bbUV * 13.0 + h3 * 31.0 ) * 0.55 + bbVN( bbUV * 29.0 + h3 * 7.0 ) * 0.45;
+    bumpH += ( cw - 0.5 ) * 3.4 * bbAA + ( cw - 0.5 ) * 0.9;
+    base *= 0.52 + 0.9 * cw;
+    float ridge = smoothstep( 0.66, 0.86, cw );
+    base = mix( base, uPalC[ 2 ] * 0.3, ridge * 0.6 );
+    myMetal = mix( myMetal, 0.85, ridge );
+    myRough = mix( myRough, 0.45, ridge );
+    ao *= 1.0 - 0.4 * ( 1.0 - cw );
+  }
+  // bent plates: sprung open at one side (flat tilt facet + dark gap shadow + a bright bent lip), hanging off its fixings
+  if ( bentP > 0.5 ) {
+    float ang = h4 * 6.2831;
+    vec2 bdir = vec2( cos( ang ), sin( ang ) );
+    bumpH += dot( bbUV, bdir ) * 12.0 * bbAA;
+    float gap = smoothstep( 0.0, 0.5, seamL ) ;
+    base *= mix( 1.0, 0.35, gap );
+    base = mix( base, uPalC[ 2 ] * 0.55, seamL * 0.5 );
+    myMetal = mix( myMetal, 0.8, seamL );
+    myRough = mix( myRough, 0.35, seamL );
+    ao *= 1.0 - 0.45 * seamL;
+    bbCoatK = min( bbCoatK, 0.5 );
+  }
+  // missing plates: dark frame with torn lip; guts glow and sputter (intermittent)
+  if ( miss > 0.5 ) {
+    vec2 gB = bbUV * 19.0 + uSeed.xy * 7.0 + h2 * 20.0;
+    vec2 cellB = floor( gB );
+    float hB = bbHash( cellB.x * 17.0 + cellB.y * 131.0 + uSeed.z * 29.0 );
+    float trace = max( step( 0.86, fract( gB.x + floor( gB.y ) * 0.37 ) ), step( 0.86, fract( gB.y + floor( gB.x * 0.5 ) * 0.21 ) ) );
+    float nodeB = step( 0.6, hB ) * smoothstep( 0.5, 0.15, length( fract( gB ) - 0.5 ) );
+    float wireW = bbUV.x * 8.0 + sin( bbUV.y * 10.0 + uSeed.x * 6.0 ) * 0.45;
+    float wire = smoothstep( 0.22, 0.0, abs( fract( wireW ) - 0.5 ) - 0.16 ) * step( 0.4, bbHash( floor( wireW ) + uSeed.y * 13.0 ) );
+    vec3 wireC = mix( vec3( 0.7, 0.07, 0.04 ), vec3( 0.05, 0.16, 0.6 ), step( 0.5, bbHash( floor( wireW ) * 3.1 ) ) );
+    float sput = mix( 1.0, step( 0.35, bbHash( floor( uTime * 9.0 ) + h2 * 91.0 ) ) * 0.85 + 0.15, smoothstep( 0.55, 0.9, dd ) );
+    float pulseG = 0.65 + 0.35 * sin( uTime * 4.0 + h2 * 40.0 );
+    float lipT = smoothstep( 0.22, 0.62, d1.b );
+    vec3 ink = vec3( 0.014, 0.014, 0.018 ) + uPalC[ 2 ] * 0.05 * ( 0.4 + 0.6 * grainV );
+    ink += wireC * wire * 0.5 + uPalC[ 4 ] * 0.12 * trace;
+    vec3 lipC = mix( uPalC[ 2 ] * 0.5, vec3( 0.06, 0.05, 0.045 ), 0.3 + 0.4 * grainV );
+    base = mix( ink, lipC, lipT );
+    myMetal = mix( 0.65, 0.9, lipT );
+    myRough = mix( 0.55, 0.38, lipT );
+    // glow sits in the recess (not on the torn lip): wide dim wash + bright nodes, and a hot flash of live wiring
+    float inside = 1.0 - lipT;
+    myEmissive = uPalC[ 4 ] * inside * ( 0.2 * ( 0.4 + 0.6 * trace + 0.8 * wire ) + 1.2 * nodeB ) * pulseG * sput;
+    myEmissive += wireC * wire * inside * 0.8 * sput;
+    myEmissive += vec3( 0.55, 0.85, 1.0 ) * inside * step( 0.97, bbHash( floor( uTime * 8.0 ) * 1.7 + hB * 40.0 + h2 * 9.0 ) ) * step( 0.7, hB ) * 1.6 * smoothstep( 0.5, 0.8, dd );
+    bumpH = mix( bumpH, -1.4 + lipT * 2.2, 0.95 );
+    ao *= mix( 0.3, 0.95, lipT );
+    bbCoatK = 0.0;
+  }
+}
+bbCoat = isPaint * bbCoatK * ( 1.0 - bbMiss ) * ( 1.0 - wearMask ) * ( 1.0 - 0.75 * grime ) * ( 1.0 - 0.9 * clamp( dmg * 1.4, 0.0, 1.0 ) * 0.7 ) * ( 1.0 - 0.9 * decA ) * ( 1.0 - rustAmt * 0.6 );
 // metallic flake in the paint: tiny view-dependent glints
 bbFlake = isPaint * bbAA * ( 1.0 - dmg ) * step( 0.5, myMetal ) * step( 0.992, bbHash( floor( bbUV.x * 190.0 ) * 7.0 + floor( bbUV.y * 190.0 ) * 131.0 + uSeed.x * 17.0 ) );
 diffuseColor.rgb = base;
@@ -623,7 +711,7 @@ const FRAG_KNEE = /* glsl */ `
 #include <opaque_fragment>
 `;
 
-const CACHE_KEY = 'bot-material-v6';
+const CACHE_KEY = 'bot-material-v7';
 
 // ------------------------------------------------------------------------------------------------
 // Material handle
