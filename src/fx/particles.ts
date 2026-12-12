@@ -146,6 +146,7 @@ void main(){
   vec4 tx = texture2D(uMap, vUv);
   float ta = tx.a;
   // noise erosion: the sprite's own noise is eaten away as it ages, so smoke and fire dissolve in ragged tatters instead of fading as a ball
+  if (vEr > 1.5) ta = pow(ta, 0.6); // fill the baked interior holes: plumes are dense bodies, only the rim is ragged
   if (vEr > 0.5) { float e = vK * 0.7; ta = smoothstep(e, e + (vEr > 1.5 ? 0.3 : 0.2), ta) * ta; }
   float a = ta * vCol.a;
   if (a < 0.004) discard;
@@ -721,15 +722,15 @@ export class Particles {
    * that crowd the lens) instead of many small puffs; `n` is the old puff count, about half as many plumes are born
    */
   smoke(x: number, y: number, z: number, n: number, size = 0.35, life = 1.2, rise = 0.9, dark = 0.18, vx = 0, vz = 0): void {
-    const m = n * 0.5 * (this.kd < 0.7 ? 0.8 : 1);
+    const m = n * 0.4 * (this.kd < 0.7 ? 0.8 : 1);
     const cnt = Math.floor(m) + (this.rnd() < m - Math.floor(m) ? 1 : 0);
     for (let i = 0; i < cnt; i++) {
       // freshly vented smoke is a touch warm and charcoal; it cools to soot grey while it climbs and thins out
-      const b = dark * this.rr(0.85, 1.15) + 0.035;
+      const b = dark * this.rr(0.5, 0.7) + 0.02;
       this.emit(
         x + this.rr(-0.08, 0.08), y, z + this.rr(-0.08, 0.08),
         vx + this.rr(-0.18, 0.18), rise * this.rr(0.65, 1.2), vz + this.rr(-0.18, 0.18),
-        life * this.rr(1.25, 1.9), size * 0.7, size * 2.5, b * 1.18, b * 1.0, b * 0.88, 0.82, b * 0.6, b * 0.58, b * 0.56, 0.5,
+        life * this.rr(1.25, 1.9), size * 0.9, size * 3.2, b * 1.18, b * 1.0, b * 0.88, 0.82, b * 0.6, b * 0.58, b * 0.56, 0.5,
         -0.7, 0.9, this.rr(-0.6, 0.6), 0, this.rnd() < 0.5 ? TILE.smoke : TILE.smoke2, 0,
       );
     }
