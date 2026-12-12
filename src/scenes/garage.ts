@@ -103,7 +103,7 @@ export class GarageScene implements GameScene {
   readonly scene = new Scene();
   readonly camera = new PerspectiveCamera(30, 16 / 9, 0.1, 80);
   readonly grade: GradeConfig = {
-    shadowTint: [0.92, 0.97, 1.12], highTint: [1.06, 1.0, 0.95], saturation: 1.14, contrast: 1.1, exposure: 1.0, lift: 0.5, grain: 0.05,
+    shadowTint: [0.92, 0.97, 1.12], highTint: [1.06, 1.0, 0.95], saturation: 1.14, contrast: 1.22, exposure: 1.0, lift: 0.1, grain: 0.05,
   };
   readonly tone = 'aces' as const;
   readonly rig: TurntableRig;
@@ -217,12 +217,12 @@ export class GarageScene implements GameScene {
     const keyGain = Math.min(1.1, Math.max(0.6, 1.15 - 0.62 * lum));
     this.keyLight = createKeyLight(quality, 0xfff0dc, 4.6 * keyGain, new Vector3(-0.6, 1.0, 0.9), 3.4, 11);
     this.scene.add(this.keyLight, this.keyLight.target);
-    const rimA = createRimLight(lead.accent, 3.4, new Vector3(3.5, 3.2, -4.5));
-    const rimB = createRimLight(0xff9a5a, 2.2, new Vector3(-4, 2.2, -3.5));
+    const rimA = createRimLight(lead.accent, 6.5, new Vector3(3.5, 3.2, -4.5));
+    const rimB = createRimLight(0xff9a5a, 4.0, new Vector3(-4, 2.2, -3.5));
     this.rimA = rimA;
     this.rimB = rimB;
     // cool fill from the front-right keeps the shadow side of the bot readable (no shadow, one cheap directional)
-    this.fill = new DirectionalLight(0x8fb4ff, 0.85);
+    this.fill = new DirectionalLight(0x8fb4ff, 0.3);
     this.fill.position.set(4.2, 1.6, 5.2);
     this.scene.add(rimA, rimB, this.fill, this.particles.mesh);
     this.set = new StageSet(lead.accent);

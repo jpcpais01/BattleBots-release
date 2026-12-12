@@ -51,7 +51,7 @@ void main(){
   base += uAccent * 0.05 * poolA * (0.4 + m.b) + vec3(0.10, 0.14, 0.2) * 0.09 * poolB * (0.4 + m.b);
   // light strips (hot: they bloom) and the logo (flat, below the bloom threshold)
   float pulse = 0.92 + 0.08 * sin(uTime * 1.3 + x * 0.35);
-  vec3 strip = uAccent * (m.r * 2.9 * pulse);
+  vec3 strip = uAccent * (m.r * 1.6 * pulse);
   vec3 logo = (vec3(0.86, 0.9, 1.0) * 0.5 + uAccent * 0.2) * m.g * mix(1.0, 0.12, uVs) * uLogo;
   // VS: both corners of the wall catch their fighter's colour
   float side = smoothstep(-7.0, 7.0, x);
@@ -144,17 +144,13 @@ function paintWall(): CanvasTexture {
   g.fillRect(0, Y(0.9), W, 0.9 * ppy);
   // preserve the blue channel only before painting R/G with additive blending
   g.globalCompositeOperation = 'lighter';
-  // light strips: dashed runs, two long horizontals and short verticals between panels
+  // light strips: dashed runs, the two long horizontal runs only (short verticals read as a wireframe cage)
   const strip = (x: number, y: number, w: number, h: number): void => {
     g.fillStyle = 'rgb(255,0,0)';
     g.fillRect(x, y, w, h);
   };
   for (const [y, h, dash] of [[2.62, 0.06, 3.4], [4.9, 0.07, 5.2], [0.45, 0.04, 1.8]] as Array<[number, number, number]>) {
     for (let u = -13; u < 13; u += dash + 0.28) strip(X(u), Y(y), dash * ppx, h * ppy);
-  }
-  for (let i = -6; i <= 6; i++) {
-    if (Math.abs(i) < 2) continue;
-    strip(X(i * 2.4 + 1.2) - 1.5, Y(4.9), 3.5, (4.9 - 2.62) * ppy);
   }
   // logo: emblem + wordmark between the two strips (flat: green channel)
   g.fillStyle = 'rgb(0,255,0)';
@@ -204,6 +200,8 @@ export class StageSet {
   private dust: Points;
   private dustSeed: Float32Array;
   private blobs: Mesh[] = [];
+  private pool: Mesh;
+  private poolMat: MeshBasicMaterial;
   private blobTex: CanvasTexture | null = null;
   private names: { mesh: Mesh; tex: CanvasTexture; mat: ShaderMaterial } | null = null;
   private disposables: Array<{ dispose(): void }> = [];
@@ -220,7 +218,7 @@ export class StageSet {
       uniforms: {
         tMask: { value: this.tex },
         uAccent: { value: new Color(accent) },
-        uBase: { value: new Color(0x111823) },
+        uBase: { value: new Color(0x080a0f) },
         uTintL: { value: new Color(0x2f7dff) },
         uTintR: { value: new Color(0xff6a2a) },
         uVs: { value: 0 },
@@ -296,18 +294,20 @@ export class StageSet {
     this.dust.renderOrder = 5;
     this.group.add(this.dust);
     this.disposables.push(dg, dm);
+
+    // soft key-lit pool of light on the floor around the turntable (one additive draw, shared blob texture); VS has its own pools
+    this.poolMat = new MeshBasicMaterial({ map: this.getBlobTex(), color: new Color(0xffe6c8).multiplyScalar(0.2).lerp(new Color(accent), 0.12), transparent: true, depthWrite: false, blending: AdditiveBlending, fog: false });
+    this.pool = new Mesh(new PlaneGeometry(8.5, 8.5), this.poolMat);
+    this.pool.rotation.x = -Math.PI / 2;
+    this.pool.position.y = 0.004;
+    this.pool.renderOrder = -2;
+    this.pool.frustumCulled = false;
+    this.group.add(this.pool);
+    this.disposables.push(this.pool.geometry, this.poolMat);
     this.update(0);
   }
 
-  /** soft contact shadows + a tinted floor pool under standing bots (VS); pass null to clear. Each: world x, z, tint colour. */
-  setContact(spots: Array<{ x: number; z: number; color: number }> | null): void {
-    for (const m of this.blobs) {
-      this.group.remove(m);
-      m.geometry.dispose();
-      (m.material as { dispose(): void }).dispose();
-    }
-    this.blobs = [];
-    if (!spots) return;
+  private getBlobTex(): CanvasTexture {
     if (!this.blobTex) {
       const c = document.createElement('canvas');
       c.width = c.height = 128;
@@ -320,10 +320,24 @@ export class StageSet {
       g.fillRect(0, 0, 128, 128);
       this.blobTex = new CanvasTexture(c);
     }
+    return this.blobTex;
+  }
+
+  /** soft contact shadows + a tinted floor pool under standing bots (VS); pass null to clear. Each: world x, z, tint colour. */
+  setContact(spots: Array<{ x: number; z: number; color: number }> | null): void {
+    for (const m of this.blobs) {
+      this.group.remove(m);
+      m.geometry.dispose();
+      (m.material as { dispose(): void }).dispose();
+    }
+    this.blobs = [];
+    this.pool.visible = !spots;
+    if (!spots) return;
+    this.getBlobTex();
     for (const sp of spots) {
       // tinted pool (additive) under a dark core (normal blend): the bot stands in a puddle of its corner colour with a shadow at its feet
-      const pool = new Mesh(new PlaneGeometry(3.6, 2.6), new MeshBasicMaterial({ map: this.blobTex, color: new Color(sp.color).multiplyScalar(0.5), transparent: true, depthWrite: false, blending: AdditiveBlending, fog: false }));
-      const core = new Mesh(new PlaneGeometry(1.7, 1.15), new MeshBasicMaterial({ map: this.blobTex, color: 0x000000, transparent: true, opacity: 0.85, depthWrite: false, fog: false }));
+      const pool = new Mesh(new PlaneGeometry(3.6, 2.6), new MeshBasicMaterial({ map: this.getBlobTex(), color: new Color(sp.color).multiplyScalar(0.5), transparent: true, depthWrite: false, blending: AdditiveBlending, fog: false }));
+      const core = new Mesh(new PlaneGeometry(1.7, 1.15), new MeshBasicMaterial({ map: this.getBlobTex(), color: 0x000000, transparent: true, opacity: 0.85, depthWrite: false, fog: false }));
       for (const [m, y, o] of [[pool, 0.003, -2], [core, 0.005, -1]] as Array<[Mesh, number, number]>) {
         m.rotation.x = -Math.PI / 2;
         m.position.set(sp.x, y, sp.z);
@@ -338,6 +352,7 @@ export class StageSet {
     (this.wall.uniforms.uAccent.value as Color).set(c);
     (this.beamMat.uniforms.uColB.value as Color).set(c);
     (this.hazeMat.uniforms.uCol.value as Color).set(0x2a4676).lerp(new Color(c), 0.35);
+    this.poolMat.color.set(0xffe6c8).multiplyScalar(0.2).lerp(new Color(c), 0.12);
   }
 
   /** VS staging: both corners lit in the fighters' colours and their names set huge behind the bots. Pass null to switch it off. */

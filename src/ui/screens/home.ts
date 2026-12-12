@@ -33,26 +33,24 @@ export class HomeScreen extends BaseScreen {
     const r = this.root;
     r.classList.add('home');
 
-    // ---- header: pilot + currency + settings
-    const initial = (game.d.playerName[0] ?? 'Y').toUpperCase();
-    const pilotName = h('div', { class: 'pn disp' }, game.d.playerName);
-    const pilot = h('button', { class: 'pilot st l pressable', type: 'button', 'aria-label': 'Rename pilot', data: { snd: 'tick' } },
-      h('span', { class: 'av' }, initial),
-      h('span', { class: 'col', style: 'gap:2px;align-items:flex-start' }, pilotName, h('span', { class: 'ps' }, h('b', { class: 'num' }, fmt(game.d.stats.wins)), ' WINS')));
+    // ---- header: wordmark, then rank (pilot) + currency + settings
+    const pilotName = h('div', { class: 'pn' }, game.d.playerName);
+    const pilot = h('button', { class: 'pilot st d pressable', type: 'button', 'aria-label': 'Rename pilot', data: { snd: 'tick' } },
+      pilotName, h('span', { class: 'ps' }, h('b', { class: 'num' }, fmt(game.d.stats.wins)), ' WINS'));
     pilot.addEventListener('click', () => {
       void promptDialog(app.host, 'PILOT NAME', game.d.playerName).then((v) => {
         if (!v) return;
         game.d.playerName = v;
         game.save.commit();
         pilotName.textContent = v;
-        (pilot.querySelector('.av') as HTMLElement).textContent = v[0];
       });
     });
     const chip = creditsChip(game.credits);
     chip.el.classList.add('st', 'd');
     this.track(game.save.onChange((d) => chip.set(d.credits)));
     const gear = iconButton('gear', 'Settings', () => void app.go('settings'), 'st d');
-    const top = h('div', { class: 'top' }, pilot, h('div', { class: 'sp' }), chip.el, gear);
+    const wordmark = h('div', { class: 'hm-wm st l', 'aria-label': 'BattleBots' }, h('span', null, 'BATTLE', h('b', null, 'BOTS')));
+    const top = h('div', { class: 'top' }, wordmark, h('div', { class: 'sp' }), pilot, chip.el, gear);
 
     // ---- left: navigation (icon + label only)
     const nav = (label: string, ic: IconName, click: () => void, badge?: string, i = 3): HTMLElement => {
@@ -75,7 +73,7 @@ export class HomeScreen extends BaseScreen {
     const cta = allDone
       ? button('WORLD TOUR', { primary: true, lg: true, icon: 'globe', snd: 'confirm', cls: 'wide', onClick: () => void app.go('map') })
       : button('NEXT FIGHT', { primary: true, lg: true, icon: 'play', snd: 'confirm', cls: 'wide', onClick: () => void app.go('vs', { cupId: cup.id, fight: fightIdx }) });
-    const quick = button('QUICK BATTLE', { lg: true, icon: 'dice', snd: 'confirm', cls: 'wide quiet', onClick: () => void app.go('vs', { quick: 'new' }) });
+    const quick = button('QUICK BATTLE', { lg: true, icon: 'dice', snd: 'confirm', ghost: true, cls: 'wide', onClick: () => void app.go('vs', { quick: 'new' }) });
     // featured event banner: the cup the UP NEXT fight belongs to (same data as before, restyled) with a pip per fight
     const pips = h('div', { class: 'pips' }, ...cup.fights.map((_, i) => h('i', { class: i < prog.fight ? 'on' : i === fightIdx && !allDone ? 'cur' : '' })));
     const banner = h('div', { class: 'nf-ban' },
