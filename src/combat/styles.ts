@@ -94,7 +94,7 @@ export const STYLES: Record<StyleId, FightStyle> = {
     id: 'limb', name: 'LIMB HUNTER', blurb: 'Goes for the arms and legs. Takes you apart one part at a time.',
     range: 0.5, bounceAmp: 0.24, bounceHz: 0.65, aggression: 0.85, exchange: [2, 4], strike: S(0.9, 0.8, 0.7, 0.35, 0.8, 0.9, 1.35),
     defense: D(0.9, 0.7, 0.6, 0.5, 0.55, 0.55, 0.25, 0.2), counter: 0.55, trade: 0.15, clinch: 0.12, grapple: 0.2, circle: 1.0, taunt: 0.08, pressure: 0.6, special: 0.9,
-    target: { head: 0.35, chest: 0.4, core: 0.4, legs: 1.2, arms: 1.1 }, guardUp: 0.25,
+    target: { head: 0.8, chest: 0.8, core: 0.7, legs: 1.0, arms: 0.3 }, guardUp: 0.25,
   },
 };
 
