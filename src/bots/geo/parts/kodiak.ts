@@ -105,6 +105,37 @@ export function chest(part: PartDef<'chest'>): BuiltPart {
   fins(g, [0, h * 0.66, -d * 0.4], w * 0.5, 0.09, 0.06, 9, M, { rot: [0, Math.PI, 0] });
   plate(g, [w * 0.84, 0.05, 0.085], 0.016, { p: [0, h * 0.28, -d * 0.375], m: P, v: Var.A });
   label(g, Decal.N07, [0, h * 0.82, -d * 0.4], w * 0.22, w * 0.11, [0, 0, -1], 0, S);
+  // ---- engine deck dressing: yellow roll cage, fuel drums, radiator surround, stacks, tow hook (the back is on screen as often as the front)
+  {
+    const bz = -d * 0.43;
+    g.both((gg, s) => {
+      // roll-cage posts with gussets, foot plates and bolts
+      gg.cyl(0.032, 0.032, h * 0.76, 10, 0.005, { p: [s * w * 0.41, h * 0.57, bz - 0.03], m: P });
+      plate(gg, [0.1, 0.03, 0.1], 0.01, { p: [s * w * 0.41, h * 0.2, bz - 0.03], m: S });
+      plate(gg, [0.1, 0.03, 0.1], 0.01, { p: [s * w * 0.41, h * 0.95, bz - 0.03], m: S });
+      gg.cyl(0.02, 0.02, h * 0.5, 8, 0.003, { p: [s * w * 0.22, h * 0.6, bz - 0.03], r: [0, 0, -s * 0.32], m: M });
+      // fuel drums with strap bands and filler caps
+      gg.cyl(0.085, 0.085, w * 0.3, 14, 0.012, { p: [s * w * 0.2, h * 0.26, bz - 0.07], r: [0, 0, Math.PI / 2], m: P });
+      for (const k of [-0.3, 0.3]) gg.cyl(0.092, 0.092, 0.028, 14, 0.004, { p: [s * (w * 0.2 + k * w * 0.3), h * 0.26, bz - 0.07], r: [0, 0, Math.PI / 2], m: S });
+      gg.cyl(0.032, 0.032, 0.04, 8, 0.004, { p: [s * w * 0.2, h * 0.26 + 0.09, bz - 0.07], m: M, v: Var.A });
+      // tall exhaust stack with heat shield and chrome cap
+      gg.cyl(0.045, 0.05, h * 0.5, 10, 0.006, { p: [s * w * 0.28, h * 0.78, bz - 0.08], m: D });
+      gg.cyl(0.062, 0.062, h * 0.2, 10, 0.006, { p: [s * w * 0.28, h * 0.68, bz - 0.08], m: S, v: Var.A });
+      nozzle(gg, [s * w * 0.28, h * 1.04, bz - 0.08], [0, 1, 0], 0.045, 0.06, { m: M });
+    });
+    g.cyl(0.03, 0.03, w * 0.82, 10, 0.005, { p: [0, h * 0.95, bz - 0.03], r: [0, 0, Math.PI / 2], m: P });
+    g.cyl(0.026, 0.026, w * 0.82, 10, 0.005, { p: [0, h * 0.46, bz - 0.03], r: [0, 0, Math.PI / 2], m: P });
+    // radiator block framed in yellow, with a hazard header and a tow hook
+    plate(g, [w * 0.5, h * 0.3, 0.06], 0.02, { p: [0, h * 0.7, bz - 0.01], m: D });
+    plate(g, [w * 0.54, 0.035, 0.075], 0.012, { p: [0, h * 0.86, bz - 0.015], m: P, v: Var.A });
+    plate(g, [w * 0.54, 0.03, 0.075], 0.012, { p: [0, h * 0.54, bz - 0.015], m: P });
+    fins(g, [0, h * 0.7, bz - 0.055], w * 0.44, 0.2, 0.04, 11, M, { rot: [Math.PI / 2, 0, 0] });
+    g.torus(0.045, 0.01, { p: [0, h * 0.12, bz - 0.04], r: [0, 0, 0], radial: 12, tube: 5, m: M, v: Var.A });
+    plate(g, [0.12, 0.08, 0.05], 0.015, { p: [0, h * 0.16, bz - 0.03], m: S });
+    ram(g, [-w * 0.12, h * 0.9, bz - 0.04], [-w * 0.12, h * 0.5, bz - 0.05], 0.024);
+    ram(g, [w * 0.12, h * 0.9, bz - 0.04], [w * 0.12, h * 0.5, bz - 0.05], 0.024, { hose: true });
+    label(g, Decal.KODIAK, [0, h * 0.34, bz - 0.0], w * 0.3, w * 0.15, [0, 0, -1], 1, S);
+  }
   // neck socket
   g.cyl(0.13, 0.15, 0.09, 14, 0.008, { p: [0, neckY - 0.01, 0], m: D });
   g.cyl(0.135, 0.135, 0.02, 14, 0, { p: [0, neckY + 0.03, 0], m: M });

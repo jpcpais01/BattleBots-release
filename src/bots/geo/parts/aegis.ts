@@ -93,6 +93,19 @@ export function chest(part: PartDef<'chest'>): BuiltPart {
   plate(g, [w * 0.4, h * 0.3, 0.1], 0.02, { p: [-w * 0.1, h * 0.5, -d * 0.45], m: S });
   g.grille(w * 0.3, h * 0.2, 4, 0.03, { p: [w * 0.18, h * 0.42, -d * 0.43], r: [0, Math.PI, 0], slatMat: M });
   g.cyl(0.008, 0.012, 0.3, 5, 0, { p: [-w * 0.28, h * 1.1, -d * 0.4], m: M });
+  // slung kite shield: layered rim, boss, straps and a stencil
+  {
+    const kz = -d * 0.74;
+    const kt = (sx: number): Array<[number, number]> => [[-w * 0.38 * sx, h * 1.04], [w * 0.38 * sx, h * 1.04], [w * 0.33 * sx, h * 0.76], [0, h * 0.34], [-w * 0.33 * sx, h * 0.76]];
+    shellFront(g, kt(1), 0.04, { p: [0, 0, kz], m: S, bevel: 0.014 });
+    shellFront(g, kt(0.84), 0.03, { p: [0, 0, kz - 0.012], m: P, bevel: 0.01 });
+    g.cyl(0.07, 0.08, 0.05, 14, 0.008, { p: [0, h * 0.78, kz - 0.04], r: [Math.PI / 2, 0, 0], m: M, v: Var.A });
+    g.cyl(0.03, 0.03, 0.03, 10, 0, { p: [0, h * 0.78, kz - 0.07], r: [Math.PI / 2, 0, 0], m: E, v: 1 });
+    g.box([0.012, h * 0.5, 0.02], { p: [0, h * 0.7, kz - 0.03], m: M, v: Var.A }, 0.3);
+    strap(g, [-w * 0.34, h * 0.92, kz + 0.02], [w * 0.0, h * 0.5, -d * 0.45], 0.035);
+    strap(g, [w * 0.34, h * 0.92, kz + 0.02], [w * 0.0, h * 0.5, -d * 0.45], 0.035);
+    label(g, Decal.AEGIS, [0, h * 0.92, kz - 0.032], w * 0.3, w * 0.15, [0, 0, -1], 1, P);
+  }
   label(g, Decal.CAUTION, [0, h * 0.78, -d * 0.43], w * 0.2, w * 0.1, [0, 0, -1], 2, P);
   g.cyl(0.1, 0.12, 0.08, 14, 0.006, { p: [0, neckY - 0.02, 0], m: D });
   g.cyl(0.13, 0.13, 0.02, 16, 0, { p: [0, neckY + 0.03, 0], m: M });

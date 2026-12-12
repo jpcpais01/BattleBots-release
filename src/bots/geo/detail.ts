@@ -151,9 +151,9 @@ export function nozzle(g: Geo, p: V3, dir: V3, r: number, len: number, o: { m?: 
   const q = quatFromY(dir);
   g.group({ p, q }, (gg) => {
     const prof = roundProfile([[r * 0.7, -len * 0.5, 0], [r * 0.82, -len * 0.1, 0.01], [r * 1.25, len * 0.5, 0.01], [r * 1.12, len * 0.5, 0], [r * 0.7, len * 0.05, 0]], 0.012, 2);
-    gg.lathe(prof, lod() >= 1 ? 16 : 10, { m: o.m ?? D });
-    gg.cyl(r * 1.14, r * 1.14, len * 0.1, lod() >= 1 ? 16 : 10, r * 0.06, { p: [0, len * 0.5, 0], m: M, v: Var.A, capTop: false });
-    gg.cyl(r * 0.92, r * 0.92, len * 0.05, 14, 0, { p: [0, len * 0.3, 0], m: o.glow !== undefined ? o.glow : E, v: 1 });
+    gg.lathe(prof, lod() >= 1 ? (r < 0.05 ? 12 : 16) : 8, { m: o.m ?? D });
+    gg.cyl(r * 1.14, r * 1.14, len * 0.1, lod() >= 1 ? 12 : 8, r * 0.06, { p: [0, len * 0.5, 0], m: M, v: Var.A, capTop: false });
+    gg.cyl(r * 0.92, r * 0.92, len * 0.05, 10, 0, { p: [0, len * 0.3, 0], m: o.glow !== undefined ? o.glow : E, v: 1 });
     if (o.vanes && lod() >= 1) for (let k = 0; k < 6; k++) gg.box([r * 1.6, len * 0.06, r * 0.1], { p: [0, len * 0.2, 0], r: [0, (k / 6) * Math.PI, 0], m: M }, 0.4);
   });
 }

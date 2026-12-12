@@ -82,6 +82,19 @@ export function chest(part: PartDef<'chest'>): BuiltPart {
     gg.box([0.01, h * 0.5, 0.03], { p: [s * w * 0.3, h * 0.6, -d * 0.5], m: E }, 0.1);
   });
   cable(g, [[-w * 0.2, h * 0.9, -d * 0.4], [0, h * 0.95, -d * 0.52], [w * 0.2, h * 0.9, -d * 0.4]], 0.008, D);
+  // airbrake wings: swept gloss blades on hinge servos with a carbon insert and a glowing leading edge, plus a lit spine channel
+  g.both((gg, s) => {
+    const wz = -d * 0.7;
+    const a: [number, number] = [w * 0.58, h * 0.66], b: [number, number] = [w * 0.82, h * 1.1];
+    shellFront(gg, [[w * 0.12, h * 0.4], a, b, [w * 0.46, h * 1.0], [w * 0.16, h * 0.86]], 0.014, { p: [0, 0, wz], m: P, bevel: 0.005 });
+    shellFront(gg, [[w * 0.2, h * 0.48], [w * 0.52, h * 0.68], [w * 0.7, h * 1.0], [w * 0.44, h * 0.93], [w * 0.22, h * 0.82]], 0.008, { p: [0, 0, wz - 0.009], m: S, v: CF, bevel: 0.003 });
+    const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    gg.box([L, 0.009, 0.02], { p: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, wz], r: [0, 0, Math.atan2(b[1] - a[1], b[0] - a[0])], m: E }, 0.1);
+    servo(gg, [w * 0.13, h * 0.5, -d * 0.6], 0.03, 0.09, { axis: 'z', m: D, cap: E, ribs: 2 });
+    gg.cyl(0.011, 0.011, h * 0.44, 6, 0, { p: [w * 0.3, h * 0.64, -d * 0.66], r: [0.0, 0, -0.5], m: M });
+  });
+  g.box([0.014, h * 0.6, 0.02], { p: [0, h * 0.6, -d * 0.62], m: E, v: 1 }, 0.1);
+  g.both((gg, s) => louvre(gg, [s * w * 0.12, h * 0.3, -d * 0.58], w * 0.1, h * 0.12, 3, { r: [0, Math.PI, 0] }));
   g.cyl(0.06, 0.08, 0.08, 12, 0.006, { p: [0, neckY - 0.02, 0], m: D });
   g.cyl(0.09, 0.09, 0.015, 14, 0, { p: [0, neckY + 0.02, 0], m: M });
   return { segments: { chest: g.toGeometry() }, sockets: { reactor: [0, h * 0.62, d * 0.42], neck: [0, neckY, 0] } };

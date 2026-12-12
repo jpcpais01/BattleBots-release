@@ -218,6 +218,15 @@ float grainV = d1.r * 0.6 + d1b.r * 0.4;
 float bbCoat = 0.0;
 float bbFlake = 0.0;
 
+// ---- near-black paint (graphite / carbon / gunmetal armour): lift it to a readable charcoal and make it reflective, otherwise big
+// dark slabs render as flat black holes. The sheen comes from the environment reflection on a smoother, more metallic surface.
+if ( bbI <= 1 ) {
+  float dLum = dot( base, vec3( 0.3, 0.59, 0.11 ) );
+  float dark = 1.0 - smoothstep( 0.0, 0.07, dLum );
+  base += vec3( 0.026, 0.029, 0.036 ) * dark;
+  myRough = mix( myRough, min( myRough, 0.34 ), dark );
+  myMetal = mix( myMetal, max( myMetal, 0.7 ), dark );
+}
 // ---- paint variants
 if ( bbI <= 1 ) {
   if ( bbVar > 0.5 && bbVar < 1.5 ) {
@@ -247,6 +256,15 @@ if ( bbI == 2 ) {
 } else if ( bbI == 3 ) {
   if ( bbVar > 0.5 && bbVar < 1.5 ) { myRough = 0.92; myMetal = 0.0; base *= 0.8; }
   else if ( bbVar > 1.5 && bbVar < 2.5 ) { base = mix( base, uPalC[ 7 ], 0.6 ); }
+  else {
+    // gunmetal frame: a blued-steel tint over the near-black livery colour, brushed (stretched grain) and subtly mottled so the
+    // mechanical layer reads as metal under the painted armour instead of a flat black hole
+    float brush = bbVN( vec2( bbUV.x * 90.0, bbUV.y * 6.0 ) ) * 0.6 + bbVN( vec2( bbUV.y * 90.0, bbUV.x * 6.0 ) ) * 0.4;
+    base = mix( base, uPalC[ 2 ] * vec3( 0.62, 0.66, 0.74 ), 0.2 + 0.1 * brush );
+    myRough = 0.36 + 0.2 * brush + ( grainV - 0.5 ) * 0.1;
+    myMetal = 0.9;
+    bumpH += ( brush - 0.5 ) * 0.07;
+  }
 } else if ( bbI == 4 ) {
   vec3 ec = bbVar > 0.5 ? uPalC[ 6 ] : uPalC[ 4 ];
   float pulse = 0.9 + 0.1 * sin( uTime * 3.0 + bbP.y * 6.0 + uSeed.x * 9.0 );
@@ -318,8 +336,14 @@ if ( bbI <= 3 ) {
   myMetal = mix( myMetal, 1.0, wearMask );
   myRough = mix( myRough, 0.34 + grainV * 0.16, wearMask );
 }
-// thin bright paint edge
-base *= 1.0 + 0.14 * edgePos * isPaint;
+// thin bright paint edge: a catch-light line on every bevel
+base *= 1.0 + 0.3 * edgePos * isPaint;
+// large-scale paint tone drift (sun-bleach / polish patches) and spray falloff, so no panel is one flat colour
+{
+  float macro = bbVN( bbP.xy * 3.1 + bbP.z * 1.7 + uSeed.xy * 5.0 ) * 0.6 + bbVN( bbP.zy * 6.3 + uSeed.zx * 7.0 ) * 0.4;
+  base *= mix( 1.0, 0.8 + 0.4 * macro, isPaint );
+  myRough = clamp( myRough + ( macro - 0.5 ) * 0.16 * isPaint, 0.04, 1.0 );
+}
 
 // ---- panel seams + per-panel tone + soft groove AO (paint / dark)
 float seamCore = smoothstep( 0.62, 0.95, d1.b );
@@ -338,7 +362,9 @@ bumpH += d1.g * 0.2 * ( 0.3 + uDamage ) + ( grainV - 0.5 ) * 0.06;
 // ---- grime + rust
 float blotch = smoothstep( 0.4, 0.85, d1b.r * 0.7 + d1.r * 0.5 );
 float streak = e1.g;
-float grime = clamp( cav * 0.9 + blotch * ( 0.15 + rustAmt * 0.5 ) + streak * 0.25 * ( 0.3 + rustAmt ), 0.0, 1.0 ) * ( bbI == 2 ? 0.4 : 1.0 );
+// vertical drip / run-off streaks (part Y is gravity for limbs and torso), strongest below edges and in crevices
+float drip = pow( bbVN( vec2( ( bbP.x + bbP.z * 0.7 ) * 48.0 + uSeed.x * 11.0, bbP.y * 2.6 + uSeed.y * 5.0 ) ), 3.0 ) * ( 0.25 + 0.75 * bbVN( bbP.xy * 5.0 + uSeed.zx * 3.0 ) );
+float grime = clamp( cav * 0.9 + blotch * ( 0.15 + rustAmt * 0.5 ) + streak * 0.25 * ( 0.3 + rustAmt ) + drip * ( 0.22 + rustAmt * 0.5 ), 0.0, 1.0 ) * ( bbI == 2 ? 0.4 : 1.0 );
 if ( bbI <= 3 ) {
   base = mix( base, base * vec3( 0.28, 0.25, 0.22 ), grime * 0.55 );
   myRough = mix( myRough, 0.92, grime * 0.5 );
@@ -491,6 +517,12 @@ const FRAG_EMISSIVE = /* glsl */ `
 
 const FRAG_AO = /* glsl */ `
 #include <lights_fragment_end>
+{
+  // hemisphere occlusion: surfaces facing down / sideways sit in the shade of the body above them, tops catch the sky (form definition)
+  vec3 hwn = inverseTransformDirection( normal, viewMatrix );
+  float hemi = smoothstep( -0.6, 0.8, hwn.y );
+  ao *= mix( 0.5, 1.0, hemi );
+}
 reflectedLight.indirectDiffuse *= ao;
 reflectedLight.indirectSpecular *= mix( 1.0, ao, 0.7 );
 #if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular ) && !defined( BOT_SKINNED_NOCOAT )

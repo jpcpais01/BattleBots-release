@@ -42,6 +42,10 @@ export function head(part: PartDef<'head'>): BuiltPart {
   bladeSide(g, [[-d * 0.1, h * 0.88], [-d * 0.7, h * 1.0], [-d * 0.5, h * 0.8]], 0.014, [w * 0.24, 0, 0], false);
   bladeSide(g, [[-d * 0.1, h * 0.88], [-d * 0.7, h * 1.0], [-d * 0.5, h * 0.8]], 0.014, [-w * 0.24, 0, 0], false);
   g.box([0.012, 0.012, d * 0.7], { p: [0, h * 0.99, -d * 0.2], m: E }, 0.1);
+  // back of the skull: crimson cap, cooling slits and a cable port
+  shellSide(g, [[-d * 0.46, h * 0.3], [-d * 0.58, h * 0.34], [-d * 0.6, h * 0.84], [-d * 0.5, h * 0.9]], w * 0.7, { m: P, bevel: 0.012 });
+  for (let k = 0; k < 4; k++) g.box([w * 0.46, 0.012, 0.012], { p: [0, h * (0.42 + k * 0.1), -d * 0.6], m: E, v: k % 2 }, 0.1);
+  g.cyl(0.03, 0.03, 0.04, 8, 0, { p: [0, h * 0.22, -d * 0.55], r: [Math.PI / 2, 0, 0], m: M, v: Var.A });
   label(g, Decal.CLAW, [0, h * 0.72, d * 0.43], w * 0.3, w * 0.15, [0, 0.5, 1], 0, P);
   label(g, Decal.TALON, [w * 0.45 + 0.012, h * 0.7, 0], d * 0.46, d * 0.23, [1, 0, 0], 1, P);
   return { segments: { head: g.toGeometry() }, sockets: { visor: [0, h * 0.46, d * 0.5], top: [0, h, 0] } };
@@ -80,6 +84,19 @@ export function chest(part: PartDef<'chest'>): BuiltPart {
   shellFront(g, [[-w * 0.34, h * 0.3], [w * 0.34, h * 0.3], [w * 0.4, h * 0.9], [-w * 0.4, h * 0.9]], 0.06, { p: [0, 0, -d * 0.34], m: S, bevel: 0.016 });
   for (let k = 0; k < 4; k++) bladeSide(g, [[-d * 0.3, h * (0.4 + k * 0.14)], [-d * (0.78 - k * 0.05), h * (0.52 + k * 0.16)], [-d * 0.3, h * (0.58 + k * 0.1)]], 0.016, [0, 0, 0], false);
   g.both((gg, s) => nozzle(gg, [s * w * 0.18, h * 0.26, -d * 0.4], [0, 0.2, -1], 0.032, 0.07, { m: D }));
+  // predator back: swept dorsal horns off each shoulder, a vertebra ridge with red slits, and ribbed lower plates
+  g.both((gg, s) => {
+    bladeSide(gg, [[-d * 0.2, h * 0.9], [-d * 1.5, h * 1.42], [-d * 0.9, h * 1.02], [-d * 0.5, h * 0.82]], 0.03, [s * w * 0.24, 0, 0]);
+    bladeSide(gg, [[-d * 0.2, h * 0.78], [-d * 1.1, h * 1.04], [-d * 0.74, h * 0.78], [-d * 0.4, h * 0.7]], 0.024, [s * w * 0.4, 0, 0], false);
+    plate(gg, [w * 0.2, h * 0.34, 0.03], 0.012, { p: [s * w * 0.22, h * 0.55, -d * 0.4], m: P, r: [0, 0, -s * 0.12] });
+  });
+  for (let k = 0; k < 6; k++) {
+    const y = h * (0.28 + k * 0.1), ww = w * (0.1 + k * 0.012);
+    plate(g, [ww, h * 0.07, 0.07 + k * 0.004], 0.012, { p: [0, y, -d * 0.42], m: k % 2 ? P : M, v: k % 2 ? 0 : Var.A });
+    g.box([ww * 0.7, 0.007, 0.014], { p: [0, y + h * 0.045, -d * 0.46], m: E }, 0.1);
+  }
+  cable(g, [[-w * 0.3, h * 0.3, -d * 0.4], [-w * 0.16, h * 0.55, -d * 0.5], [-w * 0.2, h * 0.88, -d * 0.4]], 0.012, D);
+  cable(g, [[w * 0.3, h * 0.3, -d * 0.4], [w * 0.16, h * 0.55, -d * 0.5], [w * 0.2, h * 0.88, -d * 0.4]], 0.012, D);
   g.cyl(0.07, 0.09, 0.08, 12, 0.006, { p: [0, neckY - 0.02, 0], m: D });
   g.cyl(0.1, 0.1, 0.018, 14, 0, { p: [0, neckY + 0.02, 0], m: M });
   screws(g, [-w * 0.3, h * 0.95, d * 0.3], [w * 0.3, h * 0.95, d * 0.3], [0, 1, 0], 6, 0.008);

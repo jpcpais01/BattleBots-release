@@ -434,6 +434,13 @@ function orientToNormals(raw: Raw): void {
 /** Beveled cylinder / cone frustum along Y, centered on the origin. */
 export function rawCylinder(rTop: number, rBot: number, h: number, radial = 16, bevel = 0, bevelSeg = 2, o: LatheOpts & { capTop?: boolean; capBot?: boolean } = {}): Raw {
   const hh = h / 2;
+  // small cylinders (pins, rods, hoses, bolts, rams) are most of the part count and never show a fillet: fewer sides, hard edge
+  // (the crease split still tags the rim with a high edge value, so wear and catch-lights stay)
+  const rmax = Math.max(rTop, rBot);
+  if (rmax < 0.03) radial = Math.min(radial, 8);
+  else if (rmax < 0.055) radial = Math.min(radial, 10);
+  else if (rmax < 0.09) radial = Math.min(radial, 14);
+  if (rmax < 0.05) bevel = 0;
   const pts: Array<[number, number, number?]> = [];
   const capBot = (o.capBot ?? true) && rBot > 1e-4;
   const capTop = (o.capTop ?? true) && rTop > 1e-4;
