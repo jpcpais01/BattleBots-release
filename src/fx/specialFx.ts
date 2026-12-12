@@ -1,6 +1,8 @@
 import {
   AdditiveBlending,
   CanvasTexture,
+  CircleGeometry,
+  CylinderGeometry,
   DoubleSide,
   Mesh,
   MeshBasicMaterial,
@@ -32,6 +34,7 @@ const _a = new Vector3();
 const _b = new Vector3();
 const _c = new Vector3();
 const PARK = -200;
+const Z_AXIS = new Vector3(0, 0, 1);
 
 interface Ring {
   mesh: Mesh;
@@ -131,6 +134,42 @@ function hexTexture(): CanvasTexture {
   return tex;
 }
 
+function sawTexture(): CanvasTexture {
+  const S = 128;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d')!;
+  g.clearRect(0, 0, S, S);
+  const cx = S / 2;
+  g.fillStyle = '#c9ccd2';
+  g.beginPath();
+  const teeth = 16;
+  for (let i = 0; i < teeth * 2; i++) {
+    const a = (i / (teeth * 2)) * Math.PI * 2;
+    const r = i % 2 === 0 ? cx * 0.99 : cx * 0.8;
+    const x = cx + Math.cos(a) * r;
+    const y = cx + Math.sin(a) * r;
+    if (i === 0) g.moveTo(x, y);
+    else g.lineTo(x, y);
+  }
+  g.closePath();
+  g.fill();
+  // hub and slots
+  g.globalCompositeOperation = 'destination-out';
+  g.beginPath();
+  g.arc(cx, cx, cx * 0.2, 0, Math.PI * 2);
+  g.fill();
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2;
+    g.beginPath();
+    g.arc(cx + Math.cos(a) * cx * 0.5, cx + Math.sin(a) * cx * 0.5, cx * 0.13, 0, Math.PI * 2);
+    g.fill();
+  }
+  const tex = new CanvasTexture(c);
+  tex.colorSpace = SRGBColorSpace;
+  return tex;
+}
+
 export class SpecialFx {
   private readonly P: Particles;
   private readonly sp: SpecialsSystem;
@@ -140,6 +179,11 @@ export class SpecialFx {
   private readonly ball: Mesh;
   private readonly links: Mesh[] = [];
   private readonly shield: Mesh[] = [];
+  /** the hydraulic ram of the Piston Punch (one per fighter) and the spinning blades of the Buzzsaw (one per fighter) */
+  private readonly rods: Mesh[] = [];
+  private readonly tip: Vector3[] = [new Vector3(), new Vector3()];
+  private readonly tipOn = [0, 0];
+  private readonly discs: Mesh[] = [];
   private readonly shieldMat: MeshBasicMaterial[] = [];
   private readonly disposables: Array<{ dispose(): void }> = [];
   /** quality: 1 = full rate; the scene passes `gl.fxLevel` mapped to a rate multiplier */
@@ -207,9 +251,34 @@ export class SpecialFx {
       this.shieldMat.push(m);
       this.disposables.push(m);
     }
+    // the piston ram: a chrome rod along +Z with a hot tip
+    const rg = new CylinderGeometry(0.07, 0.085, 1, 14);
+    rg.translate(0, 0.5, 0);
+    rg.rotateX(Math.PI / 2);
+    const rm = new MeshStandardMaterial({ color: 0xc8ccd2, roughness: 0.22, metalness: 0.95, emissive: 0x4a2200, emissiveIntensity: 1.0 });
+    this.disposables.push(rg, rm);
+    // the saw blade: a toothed disc cut out by its alpha, facing sideways so the teeth run into the target
+    const dg = new CircleGeometry(0.17, 28);
+    const dt = sawTexture();
+    const dm = new MeshStandardMaterial({ map: dt, alphaTest: 0.5, roughness: 0.3, metalness: 0.9, emissive: 0x7a2a00, emissiveIntensity: 1.2, side: DoubleSide });
+    this.disposables.push(dg, dt, dm);
+    for (let i = 0; i < 2; i++) {
+      const rod = new Mesh(rg, rm);
+      rod.position.set(0, PARK, 0);
+      rod.name = 'pistonRod';
+      scene.add(rod);
+      this.rods.push(rod);
+      const disc = new Mesh(dg, dm);
+      disc.position.set(0, PARK, 0);
+      disc.name = 'sawDisc';
+      scene.add(disc);
+      this.discs.push(disc);
+    }
   }
 
   dispose(): void {
+    for (const m of this.rods) this.scene.remove(m);
+    for (const m of this.discs) this.scene.remove(m);
     for (const r of this.rings) this.scene.remove(r.mesh);
     this.scene.remove(this.crack.mesh);
     this.scene.remove(this.ball);
@@ -336,6 +405,10 @@ export class SpecialFx {
     s.getWorldPosition(out);
     return true;
   }
+  /** a device socket of the leg model (`leg.<side>.<name>`), falling back to the sole of the foot */
+  private legSock(f: Fighter, side: string, name: string, out: Vector3): boolean {
+    return this.sock(f, `leg.${side}.${name}`, out) || this.sock(f, `foot.${side}.sole`, out);
+  }
   private fistSide(f: Fighter): string {
     return f.anim.sideOf(f.runner.cm?.def.arm ?? 0);
   }
@@ -391,11 +464,8 @@ export class SpecialFx {
         break;
       case 'knee':
         if (stage === 'boost') {
-          const k = `foot.${this.legSide(f)}.sole`;
-          if (this.sock(f, k, _a)) {
-            this.flare(_a.x, _a.y, _a.z, 0.9, 0.9, 1.7, 2.8, 0.22);
-            this.dustRing(f.x, f.z, this.n(10), 2.2, 0.4);
-          }
+          for (const sd of ['L', 'R']) if (this.legSock(f, sd, 'booster', _a)) this.flare(_a.x, _a.y, _a.z, 0.7, 0.9, 1.7, 2.8, 0.2);
+          this.dustRing(f.x, f.z, this.n(10), 2.2, 0.4);
         }
         break;
       case 'quake':
@@ -477,15 +547,15 @@ export class SpecialFx {
     }
     switch (e.id) {
       case 'piston':
-        this.flare(x, y, z, 1.9, 2.6, 1.8, 0.8, 0.22);
-        this.ringBb(x, y, z, 0.2, 2.2, 2.4, 1.4, 0.5, 0.42);
+        this.flare(x, y, z, 1.0, 2.6, 1.8, 0.8, 0.14);
+        this.ringBb(x, y, z, 0.2, 2.6, 2.4, 1.4, 0.5, 0.42);
         this.streaks(x, y, z, dx, 0.15, dz, this.n(18), 11, 0.9, 2.6, 1.5, 0.5, 0.34, 0.15);
         this.P.sparks(x, y, z, dx, 0.3, dz, this.n(24), 6);
         this.P.chips(x, y, z, this.n(8), 3.4);
         this.P.steam(x, y, z, dx * 0.5, 0.3, dz * 0.5, this.n(8), 3, 0.28);
         break;
       case 'jet':
-        this.flare(x, y, z, 1.5, 1.0, 1.8, 2.8, 0.2);
+        this.flare(x, y, z, 0.9, 1.0, 1.8, 2.8, 0.14);
         this.ringBb(x, y, z, 0.2, 1.9, 0.6, 1.3, 2.8, 0.38);
         this.P.sparks(x, y, z, dx, 0.3, dz, this.n(22), 6.2, 0.7, 1.6, 2.8);
         this.streaks(x, y, z, dx, 0.1, dz, this.n(10), 9, 0.7, 0.8, 1.6, 2.8, 0.26, 0.12);
@@ -497,17 +567,17 @@ export class SpecialFx {
         if (this.rnd() < 0.3) this.P.oil(x, y, z, -dx * 0.3, 0.4, -dz * 0.3, this.n(2));
         break;
       case 'tesla':
-        this.flare(x, y, z, 1.4, 1.0, 1.8, 2.8, 0.22);
+        this.flare(x, y, z, 0.9, 1.0, 1.8, 2.8, 0.14);
         this.P.arcs(x, y, z, this.n(16), 4);
         break;
       case 'bash':
-        this.flare(x, y, z, 1.6, 1.0, 2.0, 2.8, 0.22);
+        this.flare(x, y, z, 1.0, 1.0, 2.0, 2.8, 0.14);
         this.ringBb(x, y, z, 0.2, 2.2, 0.6, 1.6, 2.8, 0.4);
         this.P.sparks(x, y, z, dx, 0.3, dz, this.n(26), 6.4, 1.2, 2.0, 2.8);
         this.P.chips(x, y, z, this.n(6), 3);
         break;
       case 'wreck':
-        this.flare(x, y, z, 1.8, 2.4, 1.5, 0.6, 0.22);
+        this.flare(x, y, z, 1.0, 2.4, 1.5, 0.6, 0.14);
         this.ringBb(x, y, z, 0.3, 2.6, 2.0, 1.2, 0.5, 0.46);
         this.dustRing(x, z, this.n(18), 3.6, 0.5);
         this.P.chips(x, y, z, this.n(22), 4.4, 0.42, 0.34, 0.28);
@@ -515,27 +585,27 @@ export class SpecialFx {
         this.P.sparks(x, y, z, dx, 0.3, dz, this.n(24), 6.4);
         break;
       case 'knee':
-        this.flare(x, y, z, 1.9, 1.0, 1.8, 2.8, 0.22);
+        this.flare(x, y, z, 1.0, 1.0, 1.8, 2.8, 0.14);
         this.ringBb(x, y, z, 0.2, 2.2, 0.6, 1.3, 2.8, 0.4);
         this.P.sparks(x, y, z, dx, 0.35, dz, this.n(26), 6.4, 0.8, 1.7, 2.8);
         this.streaks(x, y, z, dx, 0.1, dz, this.n(12), 10, 0.7, 0.9, 1.7, 2.8, 0.28, 0.13);
         break;
       case 'blade':
-        this.flare(x, y, z, 1.3, 2.6, 0.6, 0.35, 0.2);
+        this.flare(x, y, z, 0.8, 2.6, 0.6, 0.35, 0.14);
         this.P.sparks(x, y, z, dx, 0.3, dz, this.n(22), 6, 2.6, 0.6, 0.3);
         this.P.oil(x, y, z, dx * 0.4, 0.5, dz * 0.4, this.n(6));
         break;
       case 'sweep':
-        this.flare(x, y, z, 1.2, 1.0, 1.8, 2.8, 0.2);
+        this.flare(x, y, z, 0.8, 1.0, 1.8, 2.8, 0.14);
         this.P.arcs(x, y, z, this.n(14), 4);
         break;
       case 'ram':
-        this.flare(x, y, z, 1.2, 1.2, 1.9, 2.8, 0.2);
+        this.flare(x, y, z, 0.8, 1.2, 1.9, 2.8, 0.14);
         this.P.sparks(x, y, z, dx, 0.3, dz, this.n(14), 4.4, 1.2, 1.9, 2.8);
         this.dustRing(x, z, this.n(8), 2.4, 0.4);
         break;
       case 'flame':
-        this.flare(x, y, z, 1.3, 2.6, 1.3, 0.4, 0.2);
+        this.flare(x, y, z, 0.8, 2.6, 1.3, 0.4, 0.14);
         this.flames(x, y, z, dx * 0.3, 0.6, dz * 0.3, this.n(10), 3, 1.2, 0.45, false, 0.5);
         this.P.sparks(x, y, z, dx, 0.5, dz, this.n(12), 4.2);
         break;
@@ -597,6 +667,11 @@ export class SpecialFx {
     };
     switch (id) {
       case 'piston': {
+        if (this.tipOn[f.idx] > 0.05) {
+          const tp = this.tip[f.idx];
+          this.glow(tp.x, tp.y, tp.z, 0.35, 2.6, 1.5, 0.4, 0.08);
+          if (this.rnd() < dt * 40 * rate) this.P.steam(tp.x, tp.y, tp.z, 0, 0.5, 0, 1, 1.6, 0.14);
+        }
         if (t > 0.1 && t < 0.46 && this.sock(f, `fist.${this.fistSide(f)}.device`, _a)) {
           const u = clamp((t - 0.1) / 0.3, 0, 1);
           this.glow(_a.x, _a.y, _a.z, 0.18 + 0.3 * u, 2.4, 0.9 + 0.5 * u, 0.25, 0.1);
@@ -657,11 +732,11 @@ export class SpecialFx {
       }
       case 'knee': {
         if (t > 0.18 && t < 0.78) {
-          const side = this.legSide(f);
-          if (this.sock(f, `foot.${side}.sole`, _a)) {
-            const n = acc(110);
-            this.flames(_a.x, _a.y, _a.z, -fx * 0.5, -0.8, -fz * 0.5, n, 4.8, 0.4, 0.26, true, 0.32);
-            this.glow(_a.x, _a.y, _a.z, 0.5, 0.6, 1.3, 2.8, 0.1);
+          for (const sd of ['L', 'R']) {
+            if (!this.legSock(f, sd, 'booster', _a)) continue;
+            const n = acc(80);
+            this.flames(_a.x, _a.y, _a.z, -fx * 0.5, -0.8, -fz * 0.5, n, 4.8, 0.4, 0.24, true, 0.32);
+            this.glow(_a.x, _a.y, _a.z, 0.45, 0.6, 1.3, 2.8, 0.1);
           }
           this.body(f, _b);
           const n2 = acc(36);
@@ -670,12 +745,12 @@ export class SpecialFx {
         break;
       }
       case 'blade': {
-        if (t > cm.actStart - 0.12 && t < cm.actEnd + 0.16 && this.sock(f, `foot.${this.legSide(f)}.sole`, _a)) this.slash(f.idx, _a, dt, 2.6, 0.55, 0.3, 0.34);
+        if (t > cm.actStart - 0.12 && t < cm.actEnd + 0.16 && this.legSock(f, this.legSide(f), 'heel', _a)) this.slash(f.idx, _a, dt, 2.6, 0.55, 0.3, 0.34);
         else this.prevOk[f.idx] = false;
         break;
       }
       case 'sweep': {
-        if (t > cm.actStart - 0.1 && t < cm.actEnd + 0.18 && this.sock(f, `foot.${this.legSide(f)}.sole`, _a)) {
+        if (t > cm.actStart - 0.1 && t < cm.actEnd + 0.18 && this.legSock(f, this.legSide(f), 'arc', _a)) {
           this.slash(f.idx, _a, dt, 0.7, 1.5, 2.8, 0.28);
           if (this.rnd() < dt * 40 * rate) this.bolt(_a.x, 0.06, _a.z, _a.x + fx * this.rr(0.2, 0.9) + this.rr(-0.4, 0.4), 0.06, _a.z + fz * this.rr(0.2, 0.9) + this.rr(-0.4, 0.4), 4, 0.07, 0.5, 1.2, 2.6, 0.16);
         } else this.prevOk[f.idx] = false;
@@ -693,6 +768,12 @@ export class SpecialFx {
         break;
       }
       case 'flame': {
+        // the exhaust pipe on the calf lights first and breathes flame while the leg is out
+        if (t > 0.06 && t < cm.actEnd + 0.2 && this.legSock(f, this.legSide(f), 'exhaust', _b)) {
+          const n = acc(60);
+          this.flames(_b.x, _b.y, _b.z, -fx * 0.3, 0.25, -fz * 0.3, n, 2.6, 0.5, 0.2, false, 0.3);
+          this.glow(_b.x, _b.y, _b.z, 0.35, 2.6, 1.0, 0.25, 0.1);
+        }
         if (t > cm.actStart - 0.04 && t < cm.actEnd + 0.1 && this.sock(f, `foot.${this.legSide(f)}.sole`, _a)) {
           const n = acc(150);
           this.flames(_a.x, _a.y, _a.z, fx, 0.15, fz, n, 6.2, 0.55, 0.3, false, 0.42);
@@ -800,6 +881,50 @@ export class SpecialFx {
     if (!ballOn) {
       this.ball.position.y = PARK;
       for (const l of this.links) l.position.y = PARK;
+    }
+    // piston ram and saw blades follow the playing move
+    for (let i = 0; i < 2; i++) {
+      const f = this.f[i];
+      const r = f.runner;
+      const cm = r.cm;
+      const mid = cm && f.state === 'move' && !r.done ? cm.id.replace('~', '') : '';
+      const rod = this.rods[i];
+      const disc = this.discs[i];
+      let rodOn = false;
+      let discOn = false;
+      if (cm && mid === 'sp_piston' && this.sock(f, `fist.${this.fistSide(f)}.device`, _a)) {
+        const out = clamp((r.t - (cm.actStart - 0.04)) / 0.07, 0, 1);
+        const back = clamp((r.t - (cm.actEnd + 0.05)) / 0.28, 0, 1);
+        const e = out * (1 - back * back);
+        if (e > 0.01) {
+          rodOn = true;
+          f.opp.bot.joints.chest.getWorldPosition(_c);
+          _b.set(_c.x - _a.x, (_c.y - _a.y) * 0.5, _c.z - _a.z).normalize();
+          rod.position.copy(_a);
+          rod.lookAt(_a.x + _b.x, _a.y + _b.y, _a.z + _b.z);
+          rod.scale.set(1, 1, 0.04 + 0.78 * e);
+          this.tip[i].set(_a.x + _b.x * 0.8 * e, _a.y + _b.y * 0.8 * e, _a.z + _b.z * 0.8 * e);
+          this.tipOn[i] = e;
+        }
+      }
+      if (!rodOn) {
+        rod.position.y = PARK;
+        this.tipOn[i] = 0;
+      }
+      if (cm && mid === 'sp_saw' && this.sock(f, `fist.${this.fistSide(f)}.strike`, _a)) {
+        const k = clamp((r.t - 0.08) / 0.1, 0, 1) * (1 - clamp((r.t - (cm.actEnd + 0.05)) / 0.15, 0, 1));
+        if (k > 0.02) {
+          discOn = true;
+          const fx = Math.sin(f.yaw);
+          const fz = Math.cos(f.yaw);
+          disc.position.set(_a.x + fx * 0.06, _a.y, _a.z + fz * 0.06);
+          _b.set(fz, 0, -fx);
+          disc.quaternion.setFromUnitVectors(Z_AXIS, _b);
+          disc.rotateZ(r.t * 80);
+          disc.scale.setScalar(k);
+        }
+      }
+      if (!discOn) disc.position.y = PARK;
     }
     const now = this.P.time;
     for (let i = 0; i < 2; i++) {

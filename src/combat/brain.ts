@@ -236,17 +236,20 @@ export class Brain {
     this.planTarget = this.chooseTarget();
     this.f.aimPref = this.planTarget;
     this.plan = this.makePlan(len, opts.feelOut === true);
-    const sp = this.plan.length === 1 ? specialOfMove(this.plan[0]) : null;
-    if (sp) {
-      // a special has its own target: the sweep goes low, the knee and the arc go for the head
-      const pref: PartTarget | null = sp.id === 'sweep' || sp.id === 'flame' || sp.id === 'blade' ? 'legs' : sp.id === 'knee' || sp.id === 'tesla' ? 'head' : this.planTarget;
-      this.planTarget = pref;
-      this.f.aimPref = pref;
-    }
+    this.specialTarget();
     this.temper.notePlan(this.planTarget);
     this.planI = 0;
     this.windAt = -1;
     this.planAt = this.t;
+  }
+
+  /** a special plan has its own target: the sweep goes low, the knee and the arc go for the head */
+  private specialTarget(): void {
+    const sp = this.plan.length === 1 ? specialOfMove(this.plan[0]) : null;
+    if (!sp) return;
+    const pref: PartTarget | null = sp.id === 'sweep' || sp.id === 'flame' || sp.id === 'blade' ? 'legs' : sp.id === 'knee' || sp.id === 'tesla' ? 'head' : this.planTarget;
+    this.planTarget = pref;
+    this.f.aimPref = pref;
   }
 
   /** a single probing step: a feint that makes the opponent show a reaction, optionally followed by the real strike */
@@ -350,7 +353,7 @@ export class Brain {
       fwd = m.fwd;
       side = m.side;
     } else {
-      this.counterCheck(dist);
+      if (!this.punishCheck(dist)) this.counterCheck(dist);
       const m = this.neutral(dist);
       fwd = m.fwd;
       side = m.side;
@@ -588,7 +591,7 @@ export class Brain {
   private makePlan(len: number, feel: boolean): string[] {
     const out: string[] = [];
     // a part special is a plan of its own (it cannot be chained into a string): when it is ready and the moment fits it IS the exchange
-    const spc = this.pickSpecial(feel);
+    const spc = this.pickSpecial(feel, this.punishing ? 'punish' : 'plan');
     if (spc) {
       out.push(spc.move);
       return out;
@@ -626,13 +629,13 @@ export class Brain {
         fit += exp * 0.9 + (guarding ? -0.3 : 0.25) + (o.hpPct() > 0.45 ? 0.2 : 0);
         break;
       case 'tesla':
-        fit += exp * 0.9 + (o.energy > o.energyMax * 0.55 ? 0.5 : 0) + (guarding ? 0.2 : 0);
+        fit += exp * 1.1 + (o.energy > o.energyMax * 0.55 ? 0.25 : 0) + (guarding ? 0.35 : 0);
         break;
       case 'quake':
-        fit += (dist < 2.2 ? 0.65 : 0) + exp * 0.8 + (o.anim.loco.air > 0.2 ? -1 : 0) + (o.state === 'clinch' ? -1 : 0);
+        fit += (dist < 1.9 ? 0.35 : -0.25) + exp * 1.0 + (o.anim.loco.air > 0.2 ? -1 : 0) + (o.state === 'clinch' ? -1 : 0);
         break;
       case 'knee':
-        fit += (dist > 2.4 ? 0.5 : 0) + exp * 0.8 + (o.hpPct() < 0.5 ? 0.3 : 0);
+        fit += (dist > 2.4 ? 0.3 : 0) + exp * 1.0 + (o.hpPct() < 0.5 ? 0.3 : 0);
         break;
       case 'blade':
         fit += exp * 0.8 + (guarding ? 0.1 : 0.3);
@@ -647,7 +650,7 @@ export class Brain {
         break;
       }
       case 'flame':
-        fit += exp * 0.6 + (o.hpPct() > 0.5 ? 0.35 : 0) + (guarding ? 0.3 : 0);
+        fit += exp * 1.0 + (o.hpPct() > 0.5 ? 0.15 : 0) + (guarding ? 0.5 : 0);
         break;
       default:
         break;
@@ -655,8 +658,12 @@ export class Brain {
     return Math.max(0, fit);
   }
 
-  /** a special to throw as the next exchange (or null): weighs the ready ones by how well they fit and by the temperament's appetite */
-  private pickSpecial(feel: boolean): SpecialDef | null {
+  /**
+   * a special to throw as the next exchange (or null): weighs the ready ones by how well they fit and by the temperament's appetite.
+   * `plan` = a normal exchange starts (the foe is on its guard: only a fitting special is worth it), `counter` = the foe just whiffed / is recovering,
+   * `punish` = the foe is hurt, stunned or off balance (a special is the natural answer and cannot be defended)
+   */
+  private pickSpecial(feel: boolean, mode: 'plan' | 'counter' | 'punish' = 'plan'): SpecialDef | null {
     const sps = this.specials;
     if (!sps || feel) return null;
     const f = this.f;
@@ -664,15 +671,17 @@ export class Brain {
     if (o.state === 'down' || o.state === 'ko' || o.state === 'clinch' || f.state === 'clinch') return null;
     const dist = f.opponentDist;
     const urge = this.temper.has('special') ? 1 : 0;
-    const base = this.style.special * (0.06 + 0.17 * tier(DIFFICULTY.pSpecial, this.difficulty)) * this.heat * (1 + urge * 0.5);
+    const appetite = this.style.special * (0.06 + 0.17 * tier(DIFFICULTY.pSpecial, this.difficulty)) * this.heat * (1 + urge * 0.5);
+    const need = mode === 'plan' ? 0.95 : 0.75;
     let pick: SpecialDef | null = null;
     let bestW = 0;
     const cands = [sps.fistSpecial(f), sps.legSpecial(f)];
     for (let i = 0; i < 2; i++) {
       const s = cands[i];
       if (!s || s.reactive || !sps.ready(f, s)) continue;
-      if (dist < s.range[0] - 0.3 || dist > s.range[1] + 1.5) continue;
+      if (dist < s.range[0] - 0.3 || dist > s.range[1] + (mode === 'plan' ? 1.5 : 0.7)) continue;
       const fit = this.specialFit(s, dist);
+      if (fit < need && !(urge && fit > 0.6)) continue;
       // energy discipline: a bot that is nearly dry keeps the last of it for defending
       const reserve = f.energy - s.energy > f.energyMax * 0.1 ? 1 : 0.4;
       const w = fit * reserve * (0.6 + this.rng.next() * 0.8);
@@ -682,9 +691,27 @@ export class Brain {
       }
     }
     if (!pick) return null;
-    const p = clamp(base * (0.35 + bestW) * (urge ? 1.8 : 1), 0, 0.95);
+    const boost = mode === 'plan' ? 1 : mode === 'counter' ? 2.2 : 3.2;
+    const p = clamp(appetite * (0.35 + bestW) * boost * (urge ? 1.8 : 1), 0, 0.95);
     return this.rng.chance(p) ? pick : null;
   }
+
+  /** the foe is stunned, staggering or zapped and cannot defend: hit it now, with the special when it fits */
+  private punishAt = 0;
+  private punishCheck(dist: number): boolean {
+    const f = this.f;
+    const o = f.opp;
+    if (this.t < this.punishAt || this.busy || !f.canAct || f.state !== 'idle' || this.hurt !== 'none') return false;
+    if (o.state !== 'stun' && o.state !== 'stagger' && o.state !== 'zapped') return false;
+    this.punishAt = this.t + 0.3;
+    if (dist > 3.4 || !this.rng.chance(0.3 + 0.5 * this.skill)) return false;
+    this.punishing = true;
+    this.attack(this.rng.int(1, 3), 'counter');
+    this.punishing = false;
+    this.tele.counters++;
+    return true;
+  }
+  private punishing = false;
 
   private tta(id: string): number {
     const cm = MOVES[id];
@@ -839,10 +866,13 @@ export class Brain {
       w.block *= 2.2;
       w.eat *= 0.4;
     }
+    // a part special is a device the defender has not seen before: it reads it late and hesitates
+    const dev = specialOfMove(id);
+    const surprise = dev && !dev.reactive ? 0.8 : 1;
     // skilled bots defend more often and eat less
-    const dm = 0.45 + skill * 0.95;
+    const dm = (0.45 + skill * 0.95) * surprise;
     for (const k of keys) if (k !== 'eat') w[k] *= dm;
-    w.eat *= 1.45 - skill * 1.1;
+    w.eat *= (1.45 - skill * 1.1) * (surprise < 1 ? 1.35 : 1);
     // anything near the wall prefers to cover or block over stepping back
     if (hyp2(f.x, f.z) > 3.9) {
       w.back *= 0.3;
@@ -902,7 +932,7 @@ export class Brain {
         inp.move = 'duck';
         break;
       case 'deflect':
-        inp.move = f.specialId() === 'parry' && this.specials?.ready(f, this.specials.fistSpecial(f)!) && !LOW.has(th.id) && this.rng.chance(0.6 + this.skill * 0.35) ? 'parry' : 'deflect';
+        inp.move = f.specialId() === 'parry' && this.specials?.ready(f, this.specials.fistSpecial(f)!) && !LOW.has(th.id) && f.opponentDist < this.reachOfFoe(th.id) - 0.5 && this.rng.chance(0.6 + this.skill * 0.35) ? 'parry' : 'deflect';
         break;
       case 'back':
         inp.move = 'dodgeBack';
@@ -949,8 +979,11 @@ export class Brain {
     this.planStart = this.t;
     this.planTarget = this.chooseTarget();
     f.aimPref = this.planTarget;
-    const second = this.rng.chance(0.35 + this.skill * 0.25) ? [this.pickStrike(id, false)] : [];
-    this.plan = [id, ...second];
+    // a recovering foe cannot answer a special: the counter may be the big one
+    const spc = this.pickSpecial(false, 'counter');
+    const second = !spc && this.rng.chance(0.35 + this.skill * 0.25) ? [this.pickStrike(id, false)] : [];
+    this.plan = spc ? [spc.move] : [id, ...second];
+    this.specialTarget();
     this.planI = 0;
     this.windAt = this.t;
     this.planAt = this.t;

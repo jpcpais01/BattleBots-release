@@ -168,6 +168,10 @@ export class Temperament {
     const b = this.base;
     // reach decides the distance more than the blend does: a long-armed bot keeps out, a short-armed one has to work its way inside
     b.range += (reachRel - 0.5) * 0.5 + (legRel - 0.5) * 0.12;
+    // nobody is a spectator: the blend of the anchors is pulled toward the willingness of a normal fighter, so two patient bots still make a fight of it
+    b.aggression = 0.82 + (b.aggression - 0.82) * 0.6;
+    b.exchange[0] = Math.max(2, b.exchange[0]);
+    b.exchange[1] = Math.max(b.exchange[0] + 1, b.exchange[1]);
     b.circle *= 0.85 + 0.35 * agile;
     b.bounceHz *= 0.85 + 0.35 * agile;
     // the heavy and powerful commit to the big punches and the special; the fragile stay mobile
@@ -308,7 +312,7 @@ export class Temperament {
     // ---- a hurt bot covers up, backs off and looks for the clinch (and swings when there is nothing to lose)
     if (hurt > 0) {
       const desperate = clamp((0.2 - hp) / 0.2, 0, 1) * (behind > 0.5 ? 1 : 0);
-      L.aggression *= 1 - 0.5 * hurt * (1 - desperate);
+      L.aggression *= 1 - 0.38 * hurt * (1 - desperate);
       L.defense.block *= 1 + 0.8 * hurt;
       L.defense.cover *= 1 + 1.4 * hurt;
       L.defense.back *= 1 + 0.6 * hurt;
@@ -318,28 +322,40 @@ export class Temperament {
       L.range += 0.28 * hurt;
       L.trade *= 1 - 0.55 * hurt + desperate * 1.2;
       L.counter = Math.min(0.95, L.counter + 0.22 * hurt);
-      L.pressure *= 1 - 0.7 * hurt;
-      L.special *= 1 + 0.35 * hurt;
+      L.pressure *= 1 - 0.6 * hurt;
+      L.special *= 1 + 0.45 * hurt;
       L.circle *= 1 + 0.2 * hurt;
       if (hurt > 0.3) m = 'covering up';
     }
 
-    // ---- ahead on points: manage the distance, counter, let the clock run
-    if (ahead > 0 && hurt < 0.4) {
+    // ---- ahead on points: manage the distance, counter, let the clock run (but a leader still works: it only gets patient, never passive)
+    if (ahead > 0 && hurt < 0.4 && ohp > 0.42) {
       const k = ahead * (0.35 + 0.65 * late);
-      L.aggression *= 1 - 0.36 * k;
-      L.range += 0.34 * k;
-      L.circle *= 1 + 0.35 * k;
-      L.pressure *= 1 - 0.7 * k;
-      L.counter = Math.min(0.95, L.counter + 0.22 * k);
-      L.trade *= 1 - 0.6 * k;
-      L.defense.back *= 1 + 0.5 * k;
-      L.defense.side *= 1 + 0.4 * k;
+      L.aggression *= 1 - 0.2 * k;
+      L.range += 0.3 * k;
+      L.circle *= 1 + 0.3 * k;
+      L.pressure *= 1 - 0.45 * k;
+      L.counter = Math.min(0.95, L.counter + 0.2 * k);
+      L.trade *= 1 - 0.5 * k;
+      L.defense.back *= 1 + 0.4 * k;
+      L.defense.side *= 1 + 0.35 * k;
       L.defense.eat *= 1 - 0.4 * k;
       L.strike.jab *= 1 + 0.5 * k;
       L.strike.frontKick *= 1 + 0.5 * k;
-      L.taunt *= 1 + 1.2 * k;
+      L.taunt *= 1 + 1.0 * k;
       if (k > 0.25) m = 'protecting the lead';
+    }
+
+    // ---- the opponent is wounded: smell blood, go and finish it (a bot that is not itself in trouble)
+    if (ohp < 0.42 && hurt < 0.35 && en > 0.15) {
+      const k = clamp((0.42 - ohp) / 0.3, 0, 1);
+      L.aggression *= 1 + 0.35 * k;
+      L.pressure += 0.45 * k;
+      L.range -= 0.22 * k;
+      L.special *= 1 + 0.5 * k;
+      L.exchange[1] = Math.min(6, L.exchange[1] + (k > 0.5 ? 1 : 0));
+      L.clinch *= 1 - 0.5 * k;
+      if (k > 0.2) m = 'pressing';
     }
 
     // ---- behind late: nothing to lose

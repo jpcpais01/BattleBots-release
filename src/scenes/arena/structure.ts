@@ -156,8 +156,15 @@ export function buildArenaGeometry(theme: ArenaTheme): ArenaGeometry {
     gg.cyl(0.07, 0.09, 0.95, 8, 0.01, { p: [0, 1.82, 0], m: M, v: Var.A, facet: true });
     gg.cyl(0.11, 0.11, 0.1, 8, 0.01, { p: [0, 2.34, 0], m: D, v: Var.A, facet: true });
   });
-  eachVertex(led, wallC, (gg) => {
-    gg.sphere(0.055, { p: [0, 2.44, 0], m: E, v: 2, radial: 10, rings: 5 });
+  eachVertex(led, wallC, (gg, k) => {
+    // the two corners behind each fighter wear a team colour (red west, blue east): glowing bands round the padded post
+    const team = k === 3 || k === 4 ? 4 : k === 7 || k === 0 ? 5 : 0;
+    if (team) {
+      gg.cyl(0.228, 0.228, 0.1, 8, 0, { p: [0, 0.78, 0], m: E, v: team, facet: true });
+      gg.cyl(0.248, 0.248, 0.05, 8, 0, { p: [0, 1.16, 0], m: E, v: team, facet: true });
+      gg.cyl(0.215, 0.215, 0.05, 8, 0, { p: [0, 0.4, 0], m: E, v: team, facet: true });
+    }
+    gg.sphere(0.055, { p: [0, 2.44, 0], m: E, v: team || 2, radial: 10, rings: 5 });
     gg.box([0.035, 0.8, 0.035], { p: [0, 1.82, -0.08], m: E, v: 2 }, 0.1);
   });
   // LED: rail chase on the wall tops, base chase around the platform, pulse on posts

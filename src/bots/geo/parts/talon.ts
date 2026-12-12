@@ -42,6 +42,10 @@ export function head(part: PartDef<'head'>): BuiltPart {
   bladeSide(g, [[-d * 0.1, h * 0.88], [-d * 0.7, h * 1.0], [-d * 0.5, h * 0.8]], 0.014, [w * 0.24, 0, 0], false);
   bladeSide(g, [[-d * 0.1, h * 0.88], [-d * 0.7, h * 1.0], [-d * 0.5, h * 0.8]], 0.014, [-w * 0.24, 0, 0], false);
   g.box([0.012, 0.012, d * 0.7], { p: [0, h * 0.99, -d * 0.2], m: E }, 0.1);
+  // back of the skull: crimson cap, cooling slits and a cable port
+  shellSide(g, [[-d * 0.46, h * 0.3], [-d * 0.58, h * 0.34], [-d * 0.6, h * 0.84], [-d * 0.5, h * 0.9]], w * 0.7, { m: P, bevel: 0.012 });
+  for (let k = 0; k < 4; k++) g.box([w * 0.46, 0.012, 0.012], { p: [0, h * (0.42 + k * 0.1), -d * 0.6], m: E, v: k % 2 }, 0.1);
+  g.cyl(0.03, 0.03, 0.04, 8, 0, { p: [0, h * 0.22, -d * 0.55], r: [Math.PI / 2, 0, 0], m: M, v: Var.A });
   label(g, Decal.CLAW, [0, h * 0.72, d * 0.43], w * 0.3, w * 0.15, [0, 0.5, 1], 0, P);
   label(g, Decal.TALON, [w * 0.45 + 0.012, h * 0.7, 0], d * 0.46, d * 0.23, [1, 0, 0], 1, P);
   return { segments: { head: g.toGeometry() }, sockets: { visor: [0, h * 0.46, d * 0.5], top: [0, h, 0] } };
@@ -80,6 +84,19 @@ export function chest(part: PartDef<'chest'>): BuiltPart {
   shellFront(g, [[-w * 0.34, h * 0.3], [w * 0.34, h * 0.3], [w * 0.4, h * 0.9], [-w * 0.4, h * 0.9]], 0.06, { p: [0, 0, -d * 0.34], m: S, bevel: 0.016 });
   for (let k = 0; k < 4; k++) bladeSide(g, [[-d * 0.3, h * (0.4 + k * 0.14)], [-d * (0.78 - k * 0.05), h * (0.52 + k * 0.16)], [-d * 0.3, h * (0.58 + k * 0.1)]], 0.016, [0, 0, 0], false);
   g.both((gg, s) => nozzle(gg, [s * w * 0.18, h * 0.26, -d * 0.4], [0, 0.2, -1], 0.032, 0.07, { m: D }));
+  // predator back: swept dorsal horns off each shoulder, a vertebra ridge with red slits, and ribbed lower plates
+  g.both((gg, s) => {
+    bladeSide(gg, [[-d * 0.2, h * 0.9], [-d * 1.5, h * 1.42], [-d * 0.9, h * 1.02], [-d * 0.5, h * 0.82]], 0.03, [s * w * 0.24, 0, 0]);
+    bladeSide(gg, [[-d * 0.2, h * 0.78], [-d * 1.1, h * 1.04], [-d * 0.74, h * 0.78], [-d * 0.4, h * 0.7]], 0.024, [s * w * 0.4, 0, 0], false);
+    plate(gg, [w * 0.2, h * 0.34, 0.03], 0.012, { p: [s * w * 0.22, h * 0.55, -d * 0.4], m: P, r: [0, 0, -s * 0.12] });
+  });
+  for (let k = 0; k < 6; k++) {
+    const y = h * (0.28 + k * 0.1), ww = w * (0.1 + k * 0.012);
+    plate(g, [ww, h * 0.07, 0.07 + k * 0.004], 0.012, { p: [0, y, -d * 0.42], m: k % 2 ? P : M, v: k % 2 ? 0 : Var.A });
+    g.box([ww * 0.7, 0.007, 0.014], { p: [0, y + h * 0.045, -d * 0.46], m: E }, 0.1);
+  }
+  cable(g, [[-w * 0.3, h * 0.3, -d * 0.4], [-w * 0.16, h * 0.55, -d * 0.5], [-w * 0.2, h * 0.88, -d * 0.4]], 0.012, D);
+  cable(g, [[w * 0.3, h * 0.3, -d * 0.4], [w * 0.16, h * 0.55, -d * 0.5], [w * 0.2, h * 0.88, -d * 0.4]], 0.012, D);
   g.cyl(0.07, 0.09, 0.08, 12, 0.006, { p: [0, neckY - 0.02, 0], m: D });
   g.cyl(0.1, 0.1, 0.018, 14, 0, { p: [0, neckY + 0.02, 0], m: M });
   screws(g, [-w * 0.3, h * 0.95, d * 0.3], [w * 0.3, h * 0.95, d * 0.3], [0, 1, 0], 6, 0.008);
@@ -184,6 +201,15 @@ export function legs(part: PartDef<'legs'>): BuiltPart {
   shellSide(t, [[-rT * 0.8, -thigh * 0.1], [-rT * 1.8, -thigh * 0.35], [-rT * 0.9, -thigh * 0.7]], rT * 1.4, { m: P, bevel: 0.01 });
   t.box([0.012, thigh * 0.6, 0.012], { p: [rT * 1.2, -thigh * 0.45, rT * 0.3], m: E }, 0.1);
   ram(t, [rT * 0.9, -0.1, -rT * 0.9], [rT * 0.9, -thigh + 0.1, -rT * 0.95], 0.02);
+  // chevron armour stack on the front of the thigh: black wedge plates edged in steel, glow slits between, vents on the flank
+  for (let k = 0; k < 3; k++) {
+    const y = -thigh * (0.2 + k * 0.19), wd = rT * (1.3 - k * 0.1);
+    shellFront(t, [[-wd, y], [0, y - 0.06], [wd, y], [wd, y + 0.05], [0, y - 0.01], [-wd, y + 0.05]], 0.03, { p: [0, 0, rT * 1.36], m: S, bevel: 0.006 });
+    shellFront(t, [[-wd, y + 0.05], [0, y - 0.01], [wd, y + 0.05], [wd, y + 0.062], [0, y + 0.002], [-wd, y + 0.062]], 0.034, { p: [0, 0, rT * 1.36], m: M, v: Var.A, bevel: 0.003 });
+    t.box([wd * 1.3, 0.006, 0.008], { p: [0, y - 0.075, rT * 1.4], m: E }, 0.1);
+  }
+  louvre(t, [rT * 1.3, -thigh * 0.34, 0.0], rT * 1.0, thigh * 0.16, 3, { r: [0, Math.PI / 2, 0] });
+  screws(t, [-rT * 1.0, -0.14, rT * 1.4], [rT * 1.0, -0.14, rT * 1.4], [0, 0, 1], 5, 0.008);
   // knee: black cup + forward steel blade
   servo(t, [0, -thigh, 0], 0.075, 0.18, { axis: 'x', m: D, cap: M, ribs: 2 });
   bladeSide(t, [[rT * 0.8, -thigh + 0.05], [rT * 3.4, -thigh - 0.01], [rT * 0.8, -thigh - 0.09]], 0.026, [0, 0, 0], true);
@@ -194,6 +220,10 @@ export function legs(part: PartDef<'legs'>): BuiltPart {
   shellFront(s, [[-rS * 1.3, -0.04], [rS * 1.3, -0.04], [rS * 0.9, -shin * 0.84], [-rS * 0.9, -shin * 0.84]], rS * 0.7, { p: [0, 0, rS * 0.9], m: P, bevel: 0.012 });
   shellSide(s, [[-rS * 0.8, -shin * 0.1], [-rS * 2.2, -shin * 0.5], [-rS * 0.8, -shin * 0.6]], rS * 1.1, { m: P, bevel: 0.008 });
   s.box([0.01, shin * 0.7, 0.01], { p: [0, -shin * 0.45, rS * 1.27], m: E }, 0.1);
+  // shin: steel centre keel, stepped cuff plates and side blades
+  shellFront(s, [[-rS * 0.16, -shin * 0.1], [rS * 0.16, -shin * 0.1], [rS * 0.1, -shin * 0.8], [-rS * 0.1, -shin * 0.8]], 0.035, { p: [0, 0, rS * 1.33], m: M, v: Var.A, bevel: 0.008 });
+  for (let k = 0; k < 3; k++) plate(s, [rS * (2.2 - k * 0.15), 0.035, 0.03], 0.01, { p: [0, -shin * (0.2 + k * 0.2), rS * 1.3], m: k % 2 ? M : S, v: k % 2 ? Var.A : 0 });
+  s.both((gg, sd) => bladeSide(gg, [[-rS * 0.2, -shin * 0.15], [-rS * 1.5, -shin * 0.3], [-rS * 0.3, -shin * 0.52]], 0.016, [sd * rS * 1.0, 0, 0], false));
   plate(s, [rS * 2.0, 0.05, rS * 1.9], 0.012, { p: [0, -shin + 0.04, 0], m: M, v: Var.A });
   s.sphere(0.055, { p: [0, -shin, 0], m: D, radial: 10, rings: 5 });
   const f = new Geo();

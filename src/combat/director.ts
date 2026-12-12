@@ -34,8 +34,10 @@ export interface DirectorStats {
   strikes: number;
   /** live seconds simulated */
   liveT: number;
-  /** seconds when no strike started for 2.5 s or longer, summed */
+  /** seconds of dead air: no strike for 2.5 s or longer AND nothing else going on (no count, clinch, grapple, bot on the floor), summed */
   quietT: number;
+  /** same, but only strikes count as action (the count and the grapples are quiet too) */
+  quietRawT: number;
   /** seconds both bots stood about (no motion) */
   idleBoth: number;
 }
@@ -58,12 +60,13 @@ export class FightDirector {
   round = 1;
   /** -1..1, + = favours fighter 0 */
   momentum = 0;
-  readonly stats: DirectorStats = { exchanges: 0, probes: 0, counters: 0, swings: 0, stalemates: 0, grapples: 0, strikes: 0, liveT: 0, quietT: 0, idleBoth: 0 };
+  readonly stats: DirectorStats = { exchanges: 0, probes: 0, counters: 0, swings: 0, stalemates: 0, grapples: 0, strikes: 0, liveT: 0, quietT: 0, quietRawT: 0, idleBoth: 0 };
   onEvent: ((e: DirectorEvent) => void) | null = null;
 
   private nextBeatAt = 0;
   private feelUntil = 0;
   private lastStrikeT = 0;
+  private lastActionT = 0;
   private lastBeatWho = -1;
   private beatStreak = 0;
   private downSeen = [false, false];
@@ -276,8 +279,11 @@ export class FightDirector {
     this.updateTemper(dt);
 
     // telemetry: quiet stretches and standing about
-    const quiet = this.t - this.lastStrikeT > 2.5;
-    if (quiet) this.stats.quietT += dt;
+    const quietRaw = this.t - this.lastStrikeT > 2.5;
+    if (quietRaw) this.stats.quietRawT += dt;
+    // the referee's count, a clinch, a throw and a bot on the floor are all action: dead air is only what is left
+    if (this.phase === 'knockdown' || this.phase === 'clinch' || this.phase === 'recover' || w.gs.active || fa.state === 'down' || fb.state === 'down') this.lastActionT = this.t;
+    if (quietRaw && this.t - this.lastActionT > 2.5) this.stats.quietT += dt;
     const still = fa.state === 'idle' && fb.state === 'idle' && Math.hypot(fa.input.fwd, fa.input.side) < 0.1 && Math.hypot(fb.input.fwd, fb.input.side) < 0.1;
     if (still) this.idleRun += dt;
     else this.idleRun = 0;
@@ -524,6 +530,7 @@ export class FightDirector {
       grapples: s.grapples,
       strikesPerMin: +(s.strikes / min).toFixed(1),
       quietPct: +((100 * s.quietT) / Math.max(1, s.liveT)).toFixed(1),
+      quietRawPct: +((100 * s.quietRawT) / Math.max(1, s.liveT)).toFixed(1),
       idlePct: +((100 * s.idleBoth) / Math.max(1, s.liveT)).toFixed(1),
     };
   }

@@ -63,7 +63,7 @@ export const SPECIALS: Record<SpecialId, SpecialDef> = {
     desc: 'The chain pays out and a scrap wrecking ball comes over the top. Slow, wild and enormously heavy.', effects: ['knockdown', 'chain'],
   }),
   quake: D({
-    id: 'quake', slot: 'legs', maker: 'kodiak', name: 'Earthquake Stomp', callout: 'EARTHQUAKE!', move: 'sp_quake', energy: 55, cooldown: 11.0, range: [0, 2.7],
+    id: 'quake', slot: 'legs', maker: 'kodiak', name: 'Earthquake Stomp', callout: 'EARTHQUAKE!', move: 'sp_quake', energy: 55, cooldown: 15.0, range: [0, 2.7],
     desc: 'A piledriver stomp sends a shockwave through the floor: staggers everything standing nearby.', effects: ['shockwave', 'stagger', 'knockdown'],
   }),
   knee: D({
@@ -71,11 +71,11 @@ export const SPECIALS: Record<SpecialId, SpecialDef> = {
     desc: 'A knee booster launches the bot into a flying knee to the head.', effects: ['gapclose', 'stun', 'knockback'],
   }),
   blade: D({
-    id: 'blade', slot: 'legs', maker: 'talon', name: 'Blade Kick', callout: 'BLADE KICK!', move: 'sp_blade', energy: 40, cooldown: 8.0, range: [0.9, 2.2],
+    id: 'blade', slot: 'legs', maker: 'talon', name: 'Blade Kick', callout: 'BLADE KICK!', move: 'sp_blade', energy: 40, cooldown: 8.0, range: [0.9, 1.95],
     desc: 'A spinning kick with a razor heel blade: a deep gash that keeps bleeding.', effects: ['bleed'],
   }),
   sweep: D({
-    id: 'sweep', slot: 'legs', maker: 'volta', name: 'Arc Sweep', callout: 'ARC SWEEP!', move: 'sp_sweep', energy: 45, cooldown: 9.0, range: [0.9, 2.1],
+    id: 'sweep', slot: 'legs', maker: 'volta', name: 'Arc Sweep', callout: 'ARC SWEEP!', move: 'sp_sweep', energy: 45, cooldown: 12.0, range: [0.9, 2.1],
     desc: 'A low electrified sweep that takes the legs out from under the target and zaps it on the way down.', effects: ['trip', 'knockdown', 'stun'],
   }),
   ram: D({

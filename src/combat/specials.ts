@@ -160,6 +160,8 @@ export class SpecialsSystem {
     // the parry counter of the Shield Bash: the defender's parry caught a strike
     if (e.parried) {
       if (d.runner.cm?.def.id === 'parry') {
+        // the Shield Bash has landed when its parry caught a strike (the counter that follows adds its damage)
+        this.stat('bash').hits++;
         this.fillEvent('parry', 'bash', a, d, e.x, e.y, e.z, e.dx, e.dz, 1, e.part, false);
         this.ev.big = true;
         this.onEvent?.(this.ev);
@@ -172,7 +174,10 @@ export class SpecialsSystem {
     if (!spec) return;
     const serial = a.runner.serial;
     const st = this.stat(spec.id);
-    if (e.blocked) {
+    if (spec.id === 'bash') {
+      // the parry itself was counted above; the counter strike only adds its damage
+      if (!e.blocked) st.damage += e.damage;
+    } else if (e.blocked) {
       if (this.lastHitSerial[a.idx] !== serial) st.blocked++;
     } else if (this.lastHitSerial[a.idx] !== serial || spec.id === 'saw') {
       if (this.lastHitSerial[a.idx] !== serial) st.hits++;
@@ -324,7 +329,16 @@ export class SpecialsSystem {
         if (this.canAffect(d) && d.state !== 'stagger' && d.state !== 'zapped') d.enterStagger();
         break;
       case 'sweep':
-        if (this.canAffect(d)) this.trip(a, d, p);
+        if (this.canAffect(d)) {
+          // a clean sweep takes the legs; a planted, heavy or braced bot only stumbles
+          const stand = 0.3 + 0.4 * d.massN * (d.blocking ? 1.4 : 1);
+          if (this.rng.chance(1 - stand)) this.trip(a, d, p);
+          else if (d.state !== 'stagger') {
+            d.enterStagger();
+            d.kbx += p.dx * 1.2;
+            d.kbz += p.dz * 1.2;
+          }
+        }
         break;
       case 'ram':
         if (this.canAffect(d)) this.carry[d.idx] = { by: a.idx, until: this.t + 0.62 };
@@ -439,7 +453,7 @@ export class SpecialsSystem {
   private wallSlam(a: Fighter, d: Fighter, nx: number, nz: number): void {
     const w = this.world;
     if (this.f[0].state === 'ko' || this.f[1].state === 'ko') return;
-    const dmg = 38;
+    const dmg = 30;
     w.grappleHit(a, d, 'chest', dmg, 1.25, false, 'sp_ramslam');
     this.stat('ram').damage += dmg;
     d.kbx = -nx * 1.5;
@@ -467,8 +481,9 @@ export class SpecialsSystem {
     // the wave travels along the floor: a bot that is airborne (jet, hop) or in i-frames rides over it
     if (dist > QUAKE_R || o.invulnerable || o.anim.loco.air > 0.4) return;
     const k = 1 - clamp(dist / QUAKE_R, 0, 1);
-    const dmg = 20 + 34 * k;
-    const slam = dist < 1.9 || (o.state === 'stagger' && dist < 2.6);
+    const dmg = 14 + 26 * k;
+    // only a bot right at the foot goes down: the rest staggers (the rng keeps it from being a coin flip every time)
+    const slam = (dist < 1.35 && this.rng.chance(0.55)) || (o.state === 'stagger' && dist < 2.0);
     const dx = (o.x - f.x) / (hyp2(o.x - f.x, o.z - f.z) || 1);
     const dz = (o.z - f.z) / (hyp2(o.x - f.x, o.z - f.z) || 1);
     this.stat('quake').hits++;

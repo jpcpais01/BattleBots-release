@@ -54,10 +54,14 @@ export function createLedMaterial(theme: ArenaTheme, u: ArenaUniforms): ShaderMa
         } else if (vKind < 2.5) {
           k = (0.62 + 0.38 * sin(uTime * 1.6 + a * 18.0 + vW.y * 0.6)) * 0.72;
           col = uColA;
-        } else {
+        } else if (vKind < 3.5) {
           float s = step(0.5, fract(uTime * 0.5 + a * 4.0 + vW.y * 0.1));
           k = 0.55 + 0.45 * s;
           col = mix(uColA, uColB, s);
+        } else {
+          // corner colours: red and blue, a slow breathing glow
+          k = 0.7 + 0.3 * sin(uTime * 1.3 + vW.y * 2.0);
+          col = vKind < 4.5 ? vec3(1.0, 0.07, 0.04) : vec3(0.05, 0.28, 1.0);
         }
         // dark venue: the ring's own LEDs and the overhead rig stay bright, the stands' and hall's trim sits back
         float rr = length(vW.xz);
@@ -283,7 +287,7 @@ export function createBarrierMaterial(theme: ArenaTheme, u: ArenaUniforms): Shad
     depthWrite: false,
     side: DoubleSide,
     blending: AdditiveBlending,
-    uniforms: { uTime: u.uTime, uColA: new Uniform(new Color(theme.led).lerp(new Color(0xdfe8f6), 0.8)), uColB: new Uniform(new Color(theme.led2).lerp(new Color(0xdfe8f6), 0.75)), uGain: new Uniform(0.55) },
+    uniforms: { uTime: u.uTime, uColA: new Uniform(new Color(theme.led).lerp(new Color(0xdfe8f6), 0.8)), uColB: new Uniform(new Color(theme.led2).lerp(new Color(0xdfe8f6), 0.75)), uGain: new Uniform(0.4) },
     vertexShader: /* glsl */ `varying vec2 vUv; varying vec3 vW; void main(){ vUv = uv; vec4 wp = modelMatrix * vec4(position, 1.0); vW = wp.xyz; gl_Position = projectionMatrix * viewMatrix * wp; }`,
     fragmentShader: /* glsl */ `
       uniform float uTime; uniform vec3 uColA; uniform vec3 uColB; uniform float uGain;
@@ -300,7 +304,7 @@ export function createBarrierMaterial(theme: ArenaTheme, u: ArenaUniforms): Shad
         float tw = pow(0.5 + 0.5 * sin(uTime * 1.3 + h21(floor(id * 2.0)) * 6.28), 8.0);
         float ang = atan(vW.z, vW.x);
         float travel = pow(0.5 + 0.5 * sin(ang * 5.0 - uTime * 1.1), 6.0);
-        float top = smoothstep(0.9, 1.0, vUv.y) * 0.8 + smoothstep(0.08, 0.0, vUv.y) * 0.5;
+        float top = smoothstep(0.93, 1.0, vUv.y) * 0.6 + smoothstep(0.08, 0.0, vUv.y) * 0.4;
         float v = edge * (0.02 + 0.12 * travel) * 0.8 + tw * edge * 0.04 + top * 0.22;
         v *= 0.55 + 0.45 * smoothstep(0.0, 0.25, vUv.y);
         // the sheet nearest the camera would wash the whole frame: fade it out by distance

@@ -239,6 +239,23 @@ export function buildFloorTextures(theme: ArenaTheme, size: number, extent: numb
   }
   P.restore();
 
+  // canvas lettering along the long sides, readable from outside the ring like a real boxing canvas (the far side reads right for the
+  // main camera, the near side for the opposite one); worn away by the scuffs below
+  for (const sz of [-1, 1]) {
+    P.save();
+    P.translate(W(0), W(sz * 3.72));
+    P.rotate(sz > 0 ? Math.PI : 0);
+    P.textAlign = 'center';
+    P.textBaseline = 'middle';
+    P.font = `italic 800 ${L(0.5)}px Oxanium, 'Arial Black', Impact, sans-serif`;
+    P.fillStyle = srgb(0xf2f2f2, 0.62);
+    P.fillText('BATTLEBOTS', 0, 0);
+    P.font = `italic 700 ${L(0.17)}px Oxanium, 'Arial Black', Impact, sans-serif`;
+    P.fillStyle = paint;
+    P.fillText('ROBOT  PRIZE  FIGHTING   //   WORLD  CHAMPIONSHIP', 0, L(0.43));
+    P.restore();
+  }
+
   // wear: knock paint out with scuffs (destination-out), denser near the middle and the fight line
   P.globalCompositeOperation = 'destination-out';
   for (let k = 0; k < S * 2.2; k++) {

@@ -61,6 +61,9 @@ export function setShadowCasters(mode: 'all' | 'torso'): void {
   shadowSlots = mode === 'torso' ? new Set<Slot>(['head', 'chest', 'core']) : null;
 }
 
+/** joint (of the leg chain) in whose frame each leg model socket is authored */
+const LEG_SOCKET_JOINT: Record<string, 'thigh' | 'shin' | 'foot'> = { knee: 'thigh', kneeBlade: 'thigh', ankle: 'shin', booster: 'shin', exhaust: 'shin', toe: 'foot', heel: 'foot', arc: 'foot' };
+
 export class Bot {
   readonly name: string;
   readonly build: BotBuild;
@@ -181,6 +184,11 @@ export class Bot {
       ls.meshes.push(this.makeMesh('legs', s, 'foot', lb.segments.foot, legs, J.foot[s]));
       ls.detachRoot = J.thigh[s];
       this.addSocket(`foot.${s}.sole`, J.foot[s], lb.sockets.sole ?? [0, -0.1, 0.1]);
+      // the special devices of the leg models (booster, exhaust, heel blade, knee blade, arc emitter ...) as `leg.<side>.<name>`, parented to the joint the model authors them in
+      for (const [k, v] of Object.entries(lb.sockets)) {
+        const jn = LEG_SOCKET_JOINT[k];
+        if (jn && k !== 'sole') this.addSocket(`leg.${s}.${k}`, J[jn][s], v);
+      }
     }
   }
 

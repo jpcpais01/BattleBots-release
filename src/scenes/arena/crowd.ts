@@ -1,5 +1,6 @@
 import {
   BufferGeometry,
+  DoubleSide,
   Color,
   Float32BufferAttribute,
   InstancedBufferAttribute,
@@ -155,22 +156,8 @@ export function personNear(): PersonLod {
   return finish(g);
 }
 
-/** far LOD: ~50 tris */
-export function personFar(): PersonLod {
-  const g: GB = { pos: [], nor: [], part: [], arm: [], idx: [] };
-  loft(g, [{ y: 0.72, rx: 0.16, rz: 0.1 }, { y: 1.2, rx: 0.2, rz: 0.115 }, { y: 1.4, rx: 0.2, rz: 0.1 }], 4, 0, { capTop: true, capBot: true, rot: Math.PI / 4 });
-  loft(g, [{ y: 0.0, rx: 0.16, rz: 0.08 }, { y: 0.76, rx: 0.17, rz: 0.09 }], 4, 4, { capBot: true, rot: Math.PI / 4 });
-  ellipsoid(g, 0, 1.58, 0, 0.09, 0.11, 0.1, 5, 1, 1);
-  for (const side of [-1, 1]) {
-    const x = side * 0.27;
-    loft(g, [{ y: 1.36, rx: 0.05, rz: 0.05, x, t: 0 }, { y: 1.08, rx: 0.042, rz: 0.042, x, t: 0.5 }, { y: 0.8, rx: 0.04, rz: 0.04, x, t: 1 }], 4, 3, { side, capTop: true, capBot: true, rot: Math.PI / 4 });
-  }
-  loft(g, [{ y: 0.78, rx: 0.026, rz: 0.006, x: 0.29, z: 0.04, t: 1.1 }, { y: 0.9, rx: 0.026, rz: 0.006, x: 0.29, z: 0.04, t: 1.1 }], 4, 5, { side: 1, capTop: true, capBot: true, rot: Math.PI / 4 });
-  return finish(g);
-}
-
 export interface Crowd {
-  /** near (full people) and far (cheap people) instanced meshes: 2 draw calls */
+  /** near (3D people) and far (shader impostor people) instanced meshes: 2 draw calls */
   meshes: InstancedMesh[];
   material: ShaderMaterial;
   count: number;
@@ -195,24 +182,23 @@ function perimeterPoint(a: number, e: number, s: number, out: Vector3): Vector3 
   return out.set(nx * a + tx * s * half, 0, nz * a + tz * s * half);
 }
 
-const VERT = /* glsl */ `
-attribute vec4 aSeed; attribute vec4 aLook; attribute float aPart; attribute vec2 aArm;
+// ---- shared GLSL -----------------------------------------------------------------------------------------------------------------
+
+/** behaviour state shared by the 3D people and the impostors (one pose per person, all driven by the arena clock + a few uniforms) */
+const BEHAVE = /* glsl */ `
 uniform float uTime; uniform float uCheer; uniform float uGasp; uniform float uWaveT; uniform float uFlashT; uniform float uFlashK;
-varying vec3 vN; varying vec4 vS; varying vec4 vL; varying float vPart; varying vec3 vW; varying float vDist; varying float vHeight; varying float vFlash; varying float vPhone; varying vec3 vP0;
-mat2 rot(float a){ float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
-void main(){
-  vec3 p = position;
-  vec3 ip = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
-  float ang = atan(ip.z, ip.x);
+float gUp, gClap, gPhoneB, gPoint, gWave, gHop, gGasp, gCheer, gSit, gClapP;
+void behave(vec3 ip, vec4 aSeed){
   float t = uTime;
-  float cheer = clamp(uCheer, 0.0, 1.3);
+  float ang = atan(ip.z, ip.x);
+  gCheer = clamp(uCheer, 0.0, 1.3);
   // behaviour window (~6 s): idle / clap / phone / arms up, eased in and out so poses never snap
   float u = fract(t * 0.16 + aSeed.z * 5.0);
   float env = smoothstep(0.0, 0.14, u) * smoothstep(1.0, 0.86, u);
   float sel = fract(aSeed.y * 7.31 + floor(t * 0.16 + aSeed.z * 5.0) * 0.618);
-  float pUp = smoothstep(0.3, 1.0, cheer) * 0.78;
-  float pPhone = 0.16 + 0.1 * cheer;
-  float pClap = 0.22 + 0.3 * cheer;
+  float pUp = smoothstep(0.3, 1.0, gCheer) * 0.78;
+  float pPhone = 0.16 + 0.1 * gCheer;
+  float pClap = 0.22 + 0.3 * gCheer;
   float bUp = step(sel, pUp);
   float bPhone = (1.0 - bUp) * step(sel, pUp + pPhone);
   float bClap = (1.0 - bUp) * (1.0 - bPhone) * step(sel, pUp + pPhone + pClap);
@@ -220,109 +206,30 @@ void main(){
   // travelling wave round the bowl (event driven) + the slow ambient swell
   float wphase = ang * 2.0 - (t - uWaveT) * 4.5;
   float waveOn = smoothstep(7.0, 0.0, t - uWaveT) * smoothstep(0.0, 0.4, t - uWaveT);
-  float wave = pow(0.5 + 0.5 * sin(wphase), 5.0) * waveOn;
+  gWave = pow(0.5 + 0.5 * sin(wphase), 5.0) * waveOn;
   float swell = pow(0.5 + 0.5 * sin(ang * 3.0 - t * 1.1 + ip.y * 0.7), 12.0) * 0.5;
-  bUp = max(bUp, max(wave, swell * (0.4 + cheer)));
+  bUp = max(bUp, max(gWave, swell * (0.4 + gCheer)));
   float bob = 0.5 + 0.5 * sin(t * (2.0 + aSeed.x * 2.6) + aSeed.x * 60.0);
-  float hop = bob * (0.015 + 0.09 * cheer * (0.4 + 0.6 * bUp)) + wave * 0.12;
-  float gasp = clamp(uGasp, 0.0, 1.0);
-
-  // ---- arm pose (angZ = swing out, angX = swing forward, elbow = forearm flex)
-  float side = aArm.x;
-  float sway = sin(t * 1.3 + aSeed.x * 40.0 + side) * 0.05;
-  float angZ = side * 0.07 + sway;
-  float angX = 0.04;
-  float elbow = 0.18;
-  // pointing: the right arm straight out towards the ring (a few people, more when it is loud)
-  float bPoint = step(0.93, fract(aSeed.x * 11.7 + floor(t * 0.16 + aSeed.y * 5.0) * 0.37)) * env * step(0.2, cheer) * (1.0 - bUp);
-  // clap
-  float clapP = 0.5 + 0.5 * sin(t * 8.5 + aSeed.x * 9.0);
-  angZ = mix(angZ, -side * (0.5 + 0.3 * clapP), bClap);
-  angX = mix(angX, 1.15, bClap);
-  elbow = mix(elbow, 1.25, bClap);
-  // phone: the right arm holds it up, the left hangs
-  float holder = step(0.38, aSeed.w);
-  float ph = bPhone * holder;
-  if (side > 0.0) {
-    angZ = mix(angZ, -0.28, ph);
-    angX = mix(angX, 1.5, ph);
-    elbow = mix(elbow, 1.2, ph);
-  }
-  if (side > 0.0) {
-    angZ = mix(angZ, -0.05, bPoint);
-    angX = mix(angX, 1.48, bPoint);
-    elbow = mix(elbow, 0.06, bPoint);
-  }
-  // arms up, waving
-  float wv = sin(t * (5.0 + aSeed.x * 3.0) + aSeed.z * 30.0 + side * 1.6);
-  float up = bUp * (0.55 + 0.45 * step(0.4, aSeed.w));
-  angZ = mix(angZ, side * (2.55 + 0.35 * wv), up);
-  angX = mix(angX, 0.15, up);
-  elbow = mix(elbow, 0.3 + 0.35 * wv * wv, up);
-  // gasp: hands to the head
-  angZ = mix(angZ, -side * 0.7, gasp);
-  angX = mix(angX, 1.5, gasp);
-  elbow = mix(elbow, 2.1, gasp);
-
-  float propHand = (aPart > 4.5 && aPart < 5.5) || aPart > 8.5 ? 1.0 : 0.0;
-  if (aPart > 2.5 && aPart < 3.5 || propHand > 0.5) {
-    vec3 S = vec3(side * 0.26, 1.36, 0.0);
-    vec3 d = p - S;
-    float fa = smoothstep(0.44, 0.58, aArm.y);
-    if (propHand > 0.5) fa = 1.0;
-    // elbow flex about the elbow point
-    vec3 E = vec3(0.0, -0.26, 0.0);
-    vec3 q = d - E;
-    q.yz = rot(-elbow * fa) * q.yz;
-    d = mix(d, q + E, fa);
-    d.yz = rot(-angX) * d.yz;
-    d.xy = rot(angZ) * d.xy;
-    p = S + d;
-  }
-  // head nods with the cheering and snaps back on a gasp
-  if ((aPart > 0.5 && aPart < 2.5) || (aPart > 5.5 && aPart < 8.5)) {
-    vec3 N0 = vec3(0.0, 1.42, 0.0);
-    vec3 d = p - N0;
-    d.yz = rot(gasp * 0.35 + 0.05 * sin(t * 3.0 + aSeed.x * 20.0) * (0.3 + cheer)) * d.yz;
-    p = N0 + d;
-  }
-  // lean back on a gasp, jump with the crowd
-  if (aPart < 4.5 || (aPart > 5.5 && aPart < 8.5)) {
-    p.yz = rot(-gasp * 0.12) * p.yz;
-  }
+  gHop = bob * (0.015 + 0.09 * gCheer * (0.4 + 0.6 * bUp)) + gWave * 0.12;
+  gGasp = clamp(uGasp, 0.0, 1.0);
+  gPoint = step(0.93, fract(aSeed.x * 11.7 + floor(t * 0.16 + aSeed.y * 5.0) * 0.37)) * env * step(0.2, gCheer) * (1.0 - bUp);
+  gClapP = 0.5 + 0.5 * sin(t * 8.5 + aSeed.x * 9.0);
+  gUp = bUp; gClap = bClap; gPhoneB = bPhone;
   // sitters (a share of the upper rows): hunched down until the crowd is on its feet
-  float sitK = step(0.84, fract(aSeed.y * 3.7 + aSeed.z * 1.3)) * (1.0 - smoothstep(0.3, 0.85, cheer + 0.5 * wave + 0.4 * gasp));
-  p.y *= 1.0 - 0.26 * sitK;
-  p.y += hop * smoothstep(0.0, 0.9, position.y + 0.1);
-  vec4 wp = modelMatrix * instanceMatrix * vec4(p, 1.0);
-  vW = wp.xyz;
-  vN = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * normal);
-  vS = aSeed; vL = aLook; vPart = aPart; vHeight = position.y; vP0 = position;
-  // phones: visible only for holders that raise them; camera flashes on events and now and then at random
-  float show = ph;
-  float flashEvt = exp(-max(t - uFlashT - aSeed.x * 0.45, 0.0) * 6.0) * step(0.0, t - uFlashT - aSeed.x * 0.45) * uFlashK;
-  float rnd = step(0.992, fract(sin(floor(t * 3.0) * 12.9898 + aSeed.y * 78.2) * 43758.5453)) * (0.35 + cheer);
-  vFlash = max(flashEvt, rnd) * show;
-  vPhone = show;
-  if (aPart > 4.5 && aPart < 5.5) {
-    // hide the phone when it is not being held up
-    if (show < 0.5) { wp.xyz = vec3(0.0, -500.0, 0.0); }
-  }
-  // per-person accessories: caps (~22%), long hair (~28%), signs (~11% of the people who raise their arms)
-  float capF = step(0.78, fract(aLook.y * 13.7 + aLook.x * 3.1));
-  float longF = step(0.72, fract(aLook.w * 9.3 + aLook.x * 5.7)) * (1.0 - capF);
-  float signF = step(0.89, fract(aLook.z * 3.7 + aLook.w * 5.1)) * step(0.5, aSeed.w) * step(0.35, up);
-  if (aPart > 6.5 && aPart < 7.5 && capF < 0.5) wp.xyz = vec3(0.0, -500.0, 0.0);
-  if (aPart > 7.5 && aPart < 8.5 && longF < 0.5) wp.xyz = vec3(0.0, -500.0, 0.0);
-  if (aPart > 8.5 && signF < 0.5) wp.xyz = vec3(0.0, -500.0, 0.0);
-  vec4 mv = viewMatrix * wp;
-  vDist = length(mv.xyz);
-  gl_Position = projectionMatrix * mv;
-}`;
+  gSit = step(0.84, fract(aSeed.y * 3.7 + aSeed.z * 1.3)) * (1.0 - smoothstep(0.3, 0.85, gCheer + 0.5 * gWave + 0.4 * gGasp));
+}
+float phoneFlash(vec4 aSeed, float show){
+  float t = uTime;
+  float evt = exp(-max(t - uFlashT - aSeed.x * 0.45, 0.0) * 6.0) * step(0.0, t - uFlashT - aSeed.x * 0.45) * uFlashK;
+  float rnd = step(0.992, fract(sin(floor(t * 3.0) * 12.9898 + aSeed.y * 78.2) * 43758.5453)) * (0.35 + gCheer);
+  return max(evt, rnd) * show;
+}
+`;
 
-const FRAG = /* glsl */ `
-uniform float uTime; uniform vec3 uTint; uniform vec3 uKey; uniform vec3 uRim; uniform vec3 uFog; uniform float uFogD; uniform vec3 uPhone; uniform vec3 uTeam; uniform vec3 uTeam2; uniform float uCheer;
-varying vec3 vN; varying vec4 vS; varying vec4 vL; varying float vPart; varying vec3 vW; varying float vDist; varying float vHeight; varying float vFlash; varying float vPhone; varying vec3 vP0;
+/** colours, lighting and the sweeping house lights shared by both fragment shaders */
+const PALETTE = /* glsl */ `
+uniform float uTime; uniform vec3 uRim; uniform vec3 uFog; uniform float uFogD; uniform vec3 uPhone; uniform vec3 uTeam; uniform vec3 uTeam2; uniform float uCheer; uniform float uWaveT;
+vec3 hsv(float h, float s, float v){ vec3 k = clamp(abs(fract(h + vec3(0.0, 0.6667, 0.3333)) * 6.0 - 3.0) - 1.0, 0.0, 1.0); return v * mix(vec3(1.0), k, s); }
 vec3 skin(float k){
   if (k < 0.16) return vec3(0.52, 0.33, 0.24);
   if (k < 0.32) return vec3(0.38, 0.22, 0.15);
@@ -341,24 +248,159 @@ vec3 hair(float k){
   return uTeam2 * 0.7;
 }
 vec3 shirt(float k, float k2){
-  if (k < 0.12) return vec3(0.7, 0.7, 0.72);
-  if (k < 0.24) return vec3(0.03, 0.03, 0.04);
-  if (k < 0.34) return uTeam * 0.8;
-  if (k < 0.44) return uTeam2 * 0.8;
-  if (k < 0.54) return vec3(0.5, 0.08, 0.06);
-  if (k < 0.63) return vec3(0.04, 0.12, 0.38);
-  if (k < 0.72) return vec3(0.05, 0.3, 0.14);
-  if (k < 0.8) return vec3(0.55, 0.36, 0.07);
-  if (k < 0.88) return vec3(0.12, 0.11, 0.2) * (0.6 + k2);
-  return vec3(0.28, 0.27, 0.26);
+  if (k < 0.1) return vec3(0.62, 0.62, 0.64);
+  if (k < 0.2) return vec3(0.025, 0.025, 0.035);
+  if (k < 0.3) return uTeam * 0.85;
+  if (k < 0.38) return uTeam2 * 0.85;
+  if (k < 0.46) return vec3(0.05, 0.1, 0.24) * (0.7 + k2);
+  // the rest: saturated, varied hues
+  return hsv(fract(k * 7.7 + k2 * 3.1), 0.45 + 0.4 * fract(k2 * 5.3), 0.28 + 0.5 * fract(k2 * 9.1 + k));
 }
+/** printed detail on a shirt at local (x across, y up): hoops, a chest logo, a zip line; the rest stay plain */
+vec3 shirtPattern(vec3 col, float x, float y, float k, float k2){
+  float m = fract(k * 3.7 + k2 * 1.3);
+  if (m < 0.16) col = mix(col, col * 0.4 + uTeam2 * 0.12, step(0.5, fract(y * 8.0)));
+  else if (m < 0.3) { if (abs(x) < 0.075 && y > 1.02 && y < 1.2) col = mix(col, vec3(0.8), 0.75); }
+  else if (m < 0.42) { col *= 1.0 - 0.6 * step(abs(x), 0.014); if (y > 1.26) col *= 1.35; }
+  return col;
+}
+vec3 pants(float k){ float q = fract(k * 7.3); return q < 0.45 ? vec3(0.03, 0.045, 0.1) : q < 0.75 ? vec3(0.03, 0.03, 0.035) : vec3(0.1, 0.085, 0.06); }
+`;
+
+/** lighting on a person, evaluated once per person in the vertex shader (needs uTime / uCheer from BEHAVE) */
+const IRR = /* glsl */ `
+uniform vec3 uKey; uniform vec3 uRim; uniform vec3 uTeam2;
+/** three slow house lights that sweep the stands (white + the two theme colours): a person catches them as they pass */
+vec3 sweepLight(vec3 w){
+  float a = atan(w.z, w.x);
+  vec3 s = vec3(0.0);
+  for (int i = 0; i < 3; i++) {
+    float fi = float(i);
+    float a0 = uTime * (0.1 + 0.032 * fi) * (i == 1 ? -1.0 : 1.0) + fi * 2.1;
+    float da = abs(mod(a - a0 + 3.14159, 6.28318) - 3.14159);
+    float h0 = 1.6 + 1.1 * sin(uTime * 0.27 + fi * 1.9);
+    float dh = (w.y - h0) / 2.3;
+    float k = exp(-da * da * 11.0 - dh * dh);
+    s += (i == 0 ? vec3(1.0, 0.98, 0.94) : i == 1 ? uRim : uTeam2) * k;
+  }
+  return s;
+}
+/** light on a person at world position w: the ring's spill (falls with distance), sweeps, then depth darkening */
+vec3 crowdIrradiance(vec3 w){
+  float rad = length(w.xz);
+  float spill = exp(-max(rad - 8.8, 0.0) * 0.3);
+  float rowDark = 1.0 - 0.5 * smoothstep(9.0, 18.0, rad);
+  return (uKey * spill * 0.16 + sweepLight(w) * 0.5 * (0.45 + 0.55 * smoothstep(0.0, 1.2, uCheer + 0.4))) * rowDark;
+}
+`;
+
+// ---- 3D people (near rows) ---------------------------------------------------------------------------------------------------------
+
+const VERT = /* glsl */ `
+attribute vec4 aSeed; attribute vec4 aLook; attribute float aPart; attribute vec2 aArm;
+${BEHAVE}
+${IRR}
+varying vec3 vN; varying vec4 vS; varying vec4 vL; varying float vPart; varying vec3 vW; varying float vDist; varying float vHeight; varying float vFlash; varying vec3 vP0; varying vec3 vIrr;
+mat2 rot(float a){ float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
+void main(){
+  vec3 p = position;
+  vec3 ip = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
+  float t = uTime;
+  behave(ip, aSeed);
+  vIrr = crowdIrradiance(ip + vec3(0.0, 1.2, 0.0));
+  float cheer = gCheer, gasp = gGasp;
+
+  // ---- arm pose (angZ = swing out, angX = swing forward, elbow = forearm flex)
+  float side = aArm.x;
+  float sway = sin(t * 1.3 + aSeed.x * 40.0 + side) * 0.05;
+  float angZ = side * 0.07 + sway;
+  float angX = 0.04;
+  float elbow = 0.18;
+  angZ = mix(angZ, -side * (0.5 + 0.3 * gClapP), gClap);
+  angX = mix(angX, 1.15, gClap);
+  elbow = mix(elbow, 1.25, gClap);
+  // phone: the right arm holds it up, the left hangs
+  float holder = step(0.38, aSeed.w);
+  float ph = gPhoneB * holder;
+  if (side > 0.0) {
+    angZ = mix(angZ, -0.28, ph);
+    angX = mix(angX, 1.5, ph);
+    elbow = mix(elbow, 1.2, ph);
+    angZ = mix(angZ, -0.05, gPoint);
+    angX = mix(angX, 1.48, gPoint);
+    elbow = mix(elbow, 0.06, gPoint);
+  }
+  // arms up, waving
+  float wv = sin(t * (5.0 + aSeed.x * 3.0) + aSeed.z * 30.0 + side * 1.6);
+  float up = gUp * (0.55 + 0.45 * step(0.4, aSeed.w));
+  angZ = mix(angZ, side * (2.55 + 0.35 * wv), up);
+  angX = mix(angX, 0.15, up);
+  elbow = mix(elbow, 0.3 + 0.35 * wv * wv, up);
+  // gasp: hands to the head
+  angZ = mix(angZ, -side * 0.7, gasp);
+  angX = mix(angX, 1.5, gasp);
+  elbow = mix(elbow, 2.1, gasp);
+
+  float propHand = (aPart > 4.5 && aPart < 5.5) || aPart > 8.5 ? 1.0 : 0.0;
+  if (aPart > 2.5 && aPart < 3.5 || propHand > 0.5) {
+    vec3 S = vec3(side * 0.26, 1.36, 0.0);
+    vec3 d = p - S;
+    float fa = smoothstep(0.44, 0.58, aArm.y);
+    if (propHand > 0.5) fa = 1.0;
+    vec3 E = vec3(0.0, -0.26, 0.0);
+    vec3 q = d - E;
+    q.yz = rot(-elbow * fa) * q.yz;
+    d = mix(d, q + E, fa);
+    d.yz = rot(-angX) * d.yz;
+    d.xy = rot(angZ) * d.xy;
+    p = S + d;
+  }
+  // head nods with the cheering and snaps back on a gasp
+  if ((aPart > 0.5 && aPart < 2.5) || (aPart > 5.5 && aPart < 8.5)) {
+    vec3 N0 = vec3(0.0, 1.42, 0.0);
+    vec3 d = p - N0;
+    d.yz = rot(gasp * 0.35 + 0.05 * sin(t * 3.0 + aSeed.x * 20.0) * (0.3 + cheer)) * d.yz;
+    p = N0 + d;
+  }
+  if (aPart < 4.5 || (aPart > 5.5 && aPart < 8.5)) p.yz = rot(-gasp * 0.12) * p.yz;
+  p.y *= 1.0 - 0.26 * gSit;
+  p.y += gHop * smoothstep(0.0, 0.9, position.y + 0.1);
+  vec4 wp = modelMatrix * instanceMatrix * vec4(p, 1.0);
+  vW = wp.xyz;
+  vN = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * normal);
+  vS = aSeed; vL = aLook; vPart = aPart; vHeight = position.y; vP0 = position;
+  // phones: visible only for holders that raise them; camera flashes on events and now and then at random
+  vFlash = phoneFlash(aSeed, ph);
+  if (aPart > 4.5 && aPart < 5.5 && ph < 0.5) wp.xyz = vec3(0.0, -500.0, 0.0);
+  // per-person accessories: caps (~22%), long hair (~28%), signs (~11% of the people who raise their arms)
+  float capF = step(0.78, fract(aLook.y * 13.7 + aLook.x * 3.1));
+  float longF = step(0.72, fract(aLook.w * 9.3 + aLook.x * 5.7)) * (1.0 - capF);
+  float signF = step(0.89, fract(aLook.z * 3.7 + aLook.w * 5.1)) * step(0.5, aSeed.w) * step(0.35, up);
+  if (aPart > 6.5 && aPart < 7.5 && capF < 0.5) wp.xyz = vec3(0.0, -500.0, 0.0);
+  if (aPart > 7.5 && aPart < 8.5 && longF < 0.5) wp.xyz = vec3(0.0, -500.0, 0.0);
+  if (aPart > 8.5 && signF < 0.5) wp.xyz = vec3(0.0, -500.0, 0.0);
+  vec4 mv = viewMatrix * wp;
+  vDist = length(mv.xyz);
+  gl_Position = projectionMatrix * mv;
+}`;
+
+const FRAG = /* glsl */ `
+${PALETTE}
+varying vec3 vN; varying vec4 vS; varying vec4 vL; varying float vPart; varying vec3 vW; varying float vDist; varying float vHeight; varying float vFlash; varying vec3 vP0; varying vec3 vIrr;
 void main(){
   vec3 N = normalize(vN);
   vec3 toC = normalize(vec3(-vW.x, 0.0, -vW.z));
   float front = max(dot(N, toC), 0.0);
-  float rad = length(vW.xz);
   vec3 base;
-  if (vPart < 0.5) { base = shirt(vL.z, vL.w); if (vL.x > 0.8 && vHeight > 1.12) base = mix(base, uTeam * 0.9, 0.9); }
+  if (vPart < 0.5) {
+    base = shirt(vL.z, vL.w);
+    if (vL.x > 0.8 && vHeight > 1.12) base = mix(base, uTeam * 0.9, 0.9);
+    // fabric folds + hem darkening
+    base = shirtPattern(base, vP0.x, vP0.y, vL.y, vL.z);
+    base *= 0.9 + 0.1 * sin(vP0.y * 11.0 + vP0.x * 7.0 + vS.y * 40.0);
+    // open collar
+    if (vHeight > 1.3 && abs(vP0.x) < 0.045 && vP0.z > 0.0) base = skin(vL.x);
+  }
   else if (vPart < 1.5) base = skin(vL.x);
   else if (vPart < 2.5) { base = vL.y > 0.93 ? uTeam * 0.9 : hair(vL.y); }
   else if (vPart > 8.5) {
@@ -374,18 +416,14 @@ void main(){
   else if (vPart > 7.5) base = hair(vL.y * 0.6 + 0.05);
   else if (vPart > 6.5) base = vL.z < 0.5 ? uTeam * 0.9 : (vL.w < 0.5 ? vec3(0.04, 0.05, 0.08) : vec3(0.55, 0.12, 0.08));
   else if (vPart < 3.5) { base = vHeight < 0.95 ? skin(vL.x) : shirt(vL.z, vL.w) * (vL.y > 0.5 ? 1.0 : 0.85); }
-  else if (vPart < 4.5) { float q = fract(vL.x * 7.3 + vL.y * 3.1); base = q < 0.45 ? vec3(0.03, 0.045, 0.1) : q < 0.75 ? vec3(0.03, 0.03, 0.035) : vec3(0.1, 0.085, 0.06); }
+  else if (vPart < 4.5) base = pants(vL.x + vL.y * 0.37);
   else if (vPart < 5.5) base = vec3(0.02);
   else if (vPart < 6.5) base = skin(vL.x);
-  // calmer, slightly desaturated clothes so the ring stays the brightest thing in the room
-  base = mix(vec3(dot(base, vec3(0.3, 0.55, 0.15))), base, 0.95);
-  // dark venue: the hall is nearly black, the people nearest the ring catch a little neutral spill from it, and the LED boards
-  // rim their shoulders. Phones and camera flashes (below) are the bright points of the stands.
-  float spill = exp(-max(rad - 8.8, 0.0) * 0.38);
+  vec3 irr = vIrr;
   float hemi = 0.5 + 0.5 * N.y;
-  vec3 col = base * (0.016 + 0.032 * hemi);
-  col += base * uKey * front * spill * 0.16;
-  col += uRim * pow(1.0 - abs(N.y), 2.0) * front * 0.07 * (0.3 + spill);
+  vec3 col = base * (0.012 + 0.03 * hemi);
+  col += base * irr * (0.25 + 0.75 * front);
+  col += uRim * pow(1.0 - abs(N.y), 2.0) * front * 0.05 * (0.3 + irr.r);
   col *= 0.5 + 0.5 * smoothstep(0.0, 1.5, vHeight + 0.3);
   col *= 0.8 + 0.4 * vS.w;
   if (vPart > 4.5 && vPart < 5.5) {
@@ -397,25 +435,180 @@ void main(){
   gl_FragColor = vec4(col, 1.0);
 }`;
 
+// ---- impostors (everything behind the first rows): one quad per person, the figure is drawn in the fragment shader -----------------
+
+const IMP_VERT = /* glsl */ `
+attribute vec4 aSeed; attribute vec4 aLook;
+${BEHAVE}
+${IRR}
+varying vec3 vIrr;
+varying vec2 vLoc; varying vec4 vS; varying vec4 vL; varying vec3 vW; varying float vDist;
+varying vec4 vArmL; varying vec4 vArmR; varying vec4 vSt; varying float vBW; varying float vSign; varying float vHop;
+vec4 armPose(float s, float bw, vec4 sd, float holder){
+  float t = uTime;
+  float sway = sin(t * 1.3 + sd.x * 40.0 + s) * 0.03;
+  vec2 hand = vec2(s * 0.3 * bw + sway, 0.84);
+  vec2 elb = vec2(s * 0.31 * bw, 1.1);
+  hand = mix(hand, vec2(s * (0.03 + 0.1 * gClapP), 1.26), gClap);
+  elb = mix(elb, vec2(s * 0.3 * bw, 1.05), gClap);
+  if (s > 0.0) {
+    float ph = gPhoneB * holder;
+    hand = mix(hand, vec2(0.15 * bw, 1.78), ph);
+    elb = mix(elb, vec2(0.33 * bw, 1.46), ph);
+    hand = mix(hand, vec2(0.62, 1.5), gPoint);
+    elb = mix(elb, vec2(0.38, 1.38), gPoint);
+  }
+  float wv = sin(t * (5.0 + sd.x * 3.0) + sd.z * 30.0 + s * 1.6);
+  float up = gUp * (0.55 + 0.45 * step(0.4, sd.w));
+  hand = mix(hand, vec2(s * (0.36 + 0.12 * wv), 2.0 + 0.1 * wv * wv), up);
+  elb = mix(elb, vec2(s * 0.4 * bw, 1.66), up);
+  hand = mix(hand, vec2(s * 0.1, 1.58), gGasp);
+  elb = mix(elb, vec2(s * 0.28, 1.28), gGasp);
+  return vec4(elb, hand);
+}
+void main(){
+  vec3 ip = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
+  float sx = length(instanceMatrix[0].xyz), sy = length(instanceMatrix[1].xyz);
+  behave(ip, aSeed);
+  vIrr = crowdIrradiance(ip + vec3(0.0, 1.2, 0.0));
+  float bw = 0.9 + 0.26 * fract(aSeed.x * 13.1 + aLook.y * 3.7);
+  float holder = step(0.38, aSeed.w);
+  float up = gUp * (0.55 + 0.45 * step(0.4, aSeed.w));
+  vArmL = armPose(-1.0, bw, aSeed, holder);
+  vArmR = armPose(1.0, bw, aSeed, holder);
+  float ph = gPhoneB * holder * (1.0 - up);
+  vSt = vec4(ph, phoneFlash(aSeed, ph), gSit, 0.012 * sin(uTime * 3.0 + aSeed.x * 20.0) * (0.3 + gCheer) + gGasp * 0.02);
+  vBW = bw; vHop = gHop; vS = aSeed; vL = aLook;
+  vSign = step(0.89, fract(aLook.z * 3.7 + aLook.w * 5.1)) * step(0.5, aSeed.w) * step(0.35, up);
+  // cylindrical billboard: half towards the ring centre, half towards the camera, so the flat figure never turns edge-on
+  vec2 toC = normalize(-ip.xz + 1e-4);
+  vec2 toCam = normalize(cameraPosition.xz - ip.xz + 1e-4);
+  vec2 f = normalize(mix(toC, toCam, 0.6) + 1e-4);
+  vec3 r = vec3(f.y, 0.0, -f.x);
+  vLoc = vec2(position.x * 1.3, position.y * 2.35);
+  vec3 wp = ip + r * (vLoc.x * sx) + vec3(0.0, vLoc.y * sy, 0.0);
+  vW = wp;
+  vec4 mv = viewMatrix * vec4(wp, 1.0);
+  vDist = length(mv.xyz);
+  gl_Position = projectionMatrix * mv;
+}`;
+
+const IMP_FRAG = /* glsl */ `
+${PALETTE}
+varying vec3 vIrr;
+varying vec2 vLoc; varying vec4 vS; varying vec4 vL; varying vec3 vW; varying float vDist;
+varying vec4 vArmL; varying vec4 vArmR; varying vec4 vSt; varying float vBW; varying float vSign; varying float vHop;
+float sdSeg(vec2 p, vec2 a, vec2 b, float r){ vec2 pa = p - a, ba = b - a; float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0); return length(pa - ba * h) - r; }
+float sdEll(vec2 p, vec2 c, vec2 r){ return (length((p - c) / r) - 1.0) * min(r.x, r.y); }
+float sdBox(vec2 p, vec2 c, vec2 hb, float r){ vec2 q = abs(p - c) - hb + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
+void main(){
+  float bw = vBW;
+  vec2 q = vLoc + vec2(0.0, 0.2 * vSt.z - vHop);
+  vec2 hc = vec2(0.0, 1.57 + vSt.w);
+  vec2 shL = vec2(-0.235 * bw, 1.33), shR = vec2(0.235 * bw, 1.33);
+  float dHead = sdEll(q, hc, vec2(0.108, 0.13));
+  float dNeck = sdSeg(q, vec2(0.0, 1.36), vec2(0.0, 1.48), 0.056);
+  float dTor = sdBox(q, vec2(0.0, 0.98), vec2(0.225 * bw, 0.43), 0.1);
+  float dLeg = sdBox(q, vec2(0.0, 0.3), vec2(0.17 * bw, 0.4), 0.04);
+  float dAL = min(sdSeg(q, shL, vArmL.xy, 0.05), sdSeg(q, vArmL.xy, vArmL.zw, 0.042));
+  float dAR = min(sdSeg(q, shR, vArmR.xy, 0.05), sdSeg(q, vArmR.xy, vArmR.zw, 0.042));
+  float dA = min(dAL, dAR);
+  // long hair / cap
+  float capF = step(0.78, fract(vL.y * 13.7 + vL.x * 3.1));
+  float longF = step(0.72, fract(vL.w * 9.3 + vL.x * 5.7)) * (1.0 - capF);
+  float dHair = longF > 0.5 ? sdBox(q, vec2(0.0, 1.42), vec2(0.108, 0.2), 0.05) : 1.0;
+  float dCap = capF > 0.5 ? min(sdEll(q, hc + vec2(0.0, 0.035), vec2(0.12, 0.09)), sdBox(q, hc + vec2(0.0, 0.045), vec2(0.15, 0.014), 0.01)) : 1.0;
+  float d = min(min(min(dHead, dNeck), min(dTor, dLeg)), min(dA, min(dHair, dCap)));
+  // phone and sign (drawn over everything)
+  vec2 hR = vArmR.zw;
+  float dPhone = vSt.x > 0.5 ? sdBox(q, hR + vec2(0.0, 0.07), vec2(0.03, 0.055), 0.008) : 1.0;
+  float dBoard = 1.0, dPole = 1.0;
+  if (vSign > 0.5) { dBoard = sdBox(q, hR + vec2(0.0, 0.5), vec2(0.3, 0.19), 0.01); dPole = sdSeg(q, hR, hR + vec2(0.0, 0.32), 0.014); }
+  d = min(d, min(dPhone, min(dBoard, dPole)));
+  if (d > 0.0) discard;
+
+  vec3 col;
+  float yy = q.y;
+  vec3 sk = skin(vL.x);
+  vec3 sh = shirt(vL.z, vL.w);
+  if (vL.x > 0.8) sh = mix(sh, uTeam * 0.9, 0.9);
+  vec3 sleeve = sh * 0.82;
+  float edge = smoothstep(-0.05, 0.0, d);
+  float ao = 1.0;
+  if (dLeg < 0.0) col = pants(vL.x + vL.y * 0.37);
+  else col = vec3(0.0);
+  if (dHair < 0.0) col = hair(vL.y * 0.6 + 0.05);
+  if (dTor < 0.0) {
+    col = shirtPattern(sh, q.x, yy, vL.y, vL.z);
+    col *= 0.9 + 0.1 * sin(yy * 11.0 + q.x * 7.0 + vS.y * 40.0);
+    if (yy > 1.25 && abs(q.x) < 0.04 + (yy - 1.25) * 0.25 && yy < 1.42) col = sk;
+    // sleeves darken where an arm crosses the torso
+    ao = mix(0.6, 1.0, smoothstep(0.0, 0.05, dA));
+    col *= ao;
+  }
+  if (dNeck < 0.0) col = sk * 0.85;
+  if (dHead < 0.0) {
+    float hl = (q.y - hc.y) - 0.045 + 1.5 * q.x * q.x;
+    col = hl > 0.0 ? hair(vL.y) : sk;
+    if (vL.y > 0.93 && hl > 0.0) col = uTeam * 0.9;
+    // shadow under the brow / chin
+    if (hl <= 0.0) col *= 0.75 + 0.25 * smoothstep(1.5, 1.62, q.y);
+  }
+  if (dCap < 0.0) col = vL.z < 0.5 ? uTeam * 0.9 : (vL.w < 0.5 ? vec3(0.04, 0.05, 0.08) : vec3(0.55, 0.12, 0.08));
+  if (dA < 0.0) {
+    float hand = min(length(q - vArmL.zw), length(q - vArmR.zw));
+    col = hand < 0.062 ? sk : sleeve;
+  }
+  if (dBoard < 0.0) {
+    vec3 bc = vS.x < 0.33 ? vec3(0.9, 0.9, 0.86) : vS.x < 0.66 ? uTeam * 1.3 : vec3(0.95, 0.75, 0.1);
+    float row = step(abs(fract((q.y - hR.y - 0.3) * 9.0 + 0.2) - 0.5), 0.2);
+    float dash = step(0.3, fract(floor((q.x - hR.x + 0.3) * 14.0) * 0.618 + vS.y * 7.0));
+    col = mix(bc, vec3(0.03), row * dash * 0.9);
+  }
+  if (dPole < 0.0 && dBoard > 0.0) col = vec3(0.16, 0.1, 0.05);
+
+  // lighting: dark hall, the ring's spill, the sweeping house lights, rim light on every silhouette edge
+  vec3 irr = vIrr;
+  float topL = smoothstep(0.6, 1.75, yy);
+  vec3 lit = col * (0.014 + 0.03 * topL) + col * irr * (0.4 + 0.6 * topL);
+  lit += uRim * edge * (0.03 + 0.1 * irr.r + 0.04 * topL) * smoothstep(0.3, 1.2, yy);
+  lit *= 0.8 + 0.4 * vS.w;
+  lit *= 0.55 + 0.45 * smoothstep(0.1, 1.0, yy);
+  if (dPhone < 0.0) {
+    float blink = 0.55 + 0.45 * step(0.4, fract(uTime * 0.37 + vS.y * 9.0));
+    lit = uPhone * (1.6 * blink + 7.0 * vSt.y);
+  }
+  float fogF = 1.0 - exp(-pow(vDist * uFogD, 2.0));
+  lit = mix(lit, uFog, clamp(fogF, 0.0, 1.0));
+  gl_FragColor = vec4(lit, 1.0);
+}`;
+
+function impostorGeometry(): BufferGeometry {
+  const g = new BufferGeometry();
+  g.setAttribute('position', new Float32BufferAttribute([-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0], 3));
+  g.setIndex([0, 1, 2, 0, 2, 3]);
+  return g;
+}
+
 /**
- * Instanced crowd: stylised people (shaped torso, head with hair, bendable arms, legs, phones) standing on the bleacher rows.
- * Two LODs (full people near the ring, cheap ones further back) = two draw calls. Idle sway, clapping, phones, arms-up cheers,
- * travelling waves, gasps and camera-flash bursts all run in the vertex shader; JS only sets a few uniforms.
+ * Instanced crowd. The first rows are real 3D people (shaped torso, head with hair or cap, bendable arms, phones, signs); everything behind
+ * them is a one-quad impostor whose figure (head, shoulders, sleeves, hands, phone, sign) is drawn in the fragment shader with the same
+ * palette and the same per-person behaviour state: idle sway, clapping, phones, arms-up cheers, travelling waves, gasps and camera-flash
+ * bursts. JS only sets a few uniforms. Two draw calls in total.
  */
 export function createCrowd(theme: ArenaTheme, u: ArenaUniforms, tiers: TierSpec[], count: number, nearBudget: number, seed = 5): Crowd {
   const rng = new Rng(seed);
   const near = personNear();
-  const far = personFar();
 
   const nRows = tiers.length;
-  const placements: Array<{ x: number; y: number; z: number; yaw: number; sc: number; row: number }> = [];
+  const placements: Array<{ x: number; y: number; z: number; yaw: number; sc: number; sx: number; row: number }> = [];
   const v = new Vector3();
-  // density: people every ~0.58 m along each row; thin out the rows when the budget is smaller
-  const full = tiers.reduce((acc, t) => acc + 8 * Math.max(2, Math.floor((2 * t.a * Math.tan(Math.PI / 8) * 0.86 * 2) / 0.58)), 0);
+  const SPACING = 0.46;
+  const perOf = (t: TierSpec): number => Math.max(2, Math.floor((2 * t.a * Math.tan(Math.PI / 8) * 0.86 * 2) / (SPACING * 2)));
+  const full = tiers.reduce((acc, t) => acc + 8 * perOf(t), 0);
   const keep = Math.min(1, count / full);
   tiers.forEach((t, ti) => {
-    const half = t.a * Math.tan(Math.PI / 8);
-    const per = Math.max(2, Math.floor((half * 2 * 0.86 * 2) / 0.58));
+    const per = perOf(t);
     // thin the farthest rows first; a thinned row keeps an even stride (a half-full block), not random holes
     const rowKeep = Math.min(1, keep * (1.45 - (ti / Math.max(1, nRows - 1)) * 0.9));
     const stride = Math.max(1, Math.round(1 / Math.max(0.12, rowKeep)));
@@ -424,22 +617,27 @@ export function createCrowd(theme: ArenaTheme, u: ArenaUniforms, tiers: TierSpec
         if ((j + ti + e) % stride !== 0 && stride > 1) continue;
         const s = -0.86 + (1.72 * (j + 0.5)) / per;
         if (e === 4 && ti < 3 && Math.abs(s) < 0.46) continue; // tunnel gate at the foot of the west stands
-        if (rng.next() > 0.94) continue;
-        perimeterPoint(t.a + rng.range(-0.1, 0.1), e, s + rng.range(-0.012, 0.012), v);
-        const yaw = Math.atan2(-v.x, -v.z) + rng.range(-0.22, 0.22);
-        placements.push({ x: v.x, y: t.y, z: v.z, yaw, sc: rng.range(0.9, 1.1), row: ti });
+        // empty seats, thicker in the upper rows
+        if (rng.next() > 0.97 - 0.07 * (ti / Math.max(1, nRows - 1))) continue;
+        // not a rigid grid: jitter along the row and in depth, a person leans into the aisle now and then
+        perimeterPoint(t.a + rng.range(-0.16, 0.16), e, s + rng.range(-0.02, 0.02), v);
+        const yaw = Math.atan2(-v.x, -v.z) + rng.range(-0.3, 0.3);
+        // heights 1.55..1.95 m equivalents, a few kids and a few very tall people
+        const r = rng.next();
+        const sc = r < 0.06 ? rng.range(0.72, 0.82) : r > 0.94 ? rng.range(1.12, 1.2) : rng.range(0.9, 1.08);
+        placements.push({ x: v.x, y: t.y, z: v.z, yaw, sc, sx: rng.range(0.92, 1.14), row: ti });
       }
     }
   });
   while (placements.length > count) placements.splice(rng.int(0, placements.length), 1);
 
-  // the nearest rows (lowest index) get the detailed model, up to the budget
+  // the nearest rows (lowest index) get the 3D model, up to the budget
   const nearList = placements.filter((p) => p.row < 4).slice(0, nearBudget);
   const nearSet = new Set(nearList);
   const farList = placements.filter((p) => !nearSet.has(p));
 
-  const make = (list: typeof placements, lod: PersonLod): InstancedMesh => {
-    const g = lod.geo.clone();
+  const make = (list: typeof placements, geo: BufferGeometry): InstancedMesh => {
+    const g = geo.clone();
     const m = new InstancedMesh(g, undefined, Math.max(1, list.length));
     m.count = list.length;
     const seeds = new Float32Array(Math.max(1, list.length) * 4);
@@ -448,7 +646,7 @@ export function createCrowd(theme: ArenaTheme, u: ArenaUniforms, tiers: TierSpec
     list.forEach((p, i) => {
       o.position.set(p.x, p.y, p.z);
       o.rotation.set(0, p.yaw, 0);
-      o.scale.set(p.sc * rng.range(0.94, 1.06), p.sc * rng.range(0.92, 1.1), p.sc);
+      o.scale.set(p.sc * p.sx, p.sc * rng.range(0.96, 1.06), p.sc);
       o.updateMatrix();
       m.setMatrixAt(i, o.matrix);
       for (let k = 0; k < 4; k++) {
@@ -462,60 +660,58 @@ export function createCrowd(theme: ArenaTheme, u: ArenaUniforms, tiers: TierSpec
     m.frustumCulled = false;
     return m;
   };
-  const nearMesh = make(nearList, near);
-  const farMesh = make(farList, far);
+  const impGeo = impostorGeometry();
+  const nearMesh = make(nearList, near.geo);
+  const farMesh = make(farList, impGeo);
   const total = nearList.length + farList.length;
 
-  const material = new ShaderMaterial({
-    fog: false,
-    uniforms: {
-      uTime: u.uTime,
-      uCheer: new Uniform(0.15),
-      uGasp: new Uniform(0),
-      uWaveT: new Uniform(-100),
-      uFlashT: new Uniform(-100),
-      uFlashK: new Uniform(1),
-      uTint: new Uniform(new Color(theme.crowdTint)),
-      uKey: new Uniform(new Color(0xe9eefb).lerp(new Color(theme.screenB), 0.15)),
-      uRim: new Uniform(new Color(theme.led).lerp(new Color(0xffffff), 0.4)),
-      uFog: new Uniform(new Color(theme.fog)),
-      uFogD: new Uniform(theme.fogDensity),
-      uPhone: new Uniform(new Color(0xcfe6ff)),
-      uTeam: new Uniform(new Color(theme.led).lerp(new Color(0x9aa4b4), 0.5)),
-      uTeam2: new Uniform(new Color(theme.led2).lerp(new Color(0x9aa4b4), 0.5)),
-    },
-    vertexShader: VERT,
-    fragmentShader: FRAG,
+  const shared = (): Record<string, Uniform> => ({
+    uTime: u.uTime,
+    uCheer: cheerU,
+    uGasp: gaspU,
+    uWaveT: waveU,
+    uFlashT: flashTU,
+    uFlashK: flashKU,
+    uTint: new Uniform(new Color(theme.crowdTint)),
+    uKey: new Uniform(new Color(0xe9eefb).lerp(new Color(theme.screenB), 0.15)),
+    uRim: new Uniform(new Color(theme.led).lerp(new Color(0xffffff), 0.4)),
+    uFog: new Uniform(new Color(theme.fog)),
+    uFogD: new Uniform(theme.fogDensity),
+    uPhone: new Uniform(new Color(0xcfe6ff)),
+    uTeam: new Uniform(new Color(theme.led).lerp(new Color(0x9aa4b4), 0.5)),
+    uTeam2: new Uniform(new Color(theme.led2).lerp(new Color(0x9aa4b4), 0.5)),
   });
+  const cheerU = new Uniform(0.15), gaspU = new Uniform(0), waveU = new Uniform(-100), flashTU = new Uniform(-100), flashKU = new Uniform(1);
+  const material = new ShaderMaterial({ fog: false, uniforms: shared(), vertexShader: VERT, fragmentShader: FRAG });
+  const impMaterial = new ShaderMaterial({ fog: false, side: DoubleSide, uniforms: shared(), vertexShader: IMP_VERT, fragmentShader: IMP_FRAG });
   nearMesh.material = material;
-  farMesh.material = material;
+  farMesh.material = impMaterial;
 
   let gasp = 0;
-  const uni = material.uniforms;
   const fullNear = nearList.length, fullFar = farList.length;
   return {
     meshes: [nearMesh, farMesh],
     material,
     count: total,
-    triangles: near.tris * nearList.length + far.tris * farList.length,
+    triangles: near.tris * nearList.length + 2 * farList.length,
     setCheer(c: number): void {
-      (uni.uCheer as Uniform<number>).value = c;
+      cheerU.value = c;
     },
     cue(kind: CrowdCue, strength = 1): void {
-      const now = (u.uTime as Uniform<number>).value;
+      const now = u.uTime.value;
       if (kind === 'gasp') gasp = Math.min(1, gasp + 0.9 * strength);
       else if (kind === 'flash') {
-        (uni.uFlashT as Uniform<number>).value = now;
-        (uni.uFlashK as Uniform<number>).value = Math.min(1.4, 0.6 + strength);
-      } else if (kind === 'wave') (uni.uWaveT as Uniform<number>).value = now;
+        flashTU.value = now;
+        flashKU.value = Math.min(1.4, 0.6 + strength);
+      } else if (kind === 'wave') waveU.value = now;
       else if (kind === 'cheer') {
-        (uni.uFlashT as Uniform<number>).value = now;
-        (uni.uFlashK as Uniform<number>).value = 1;
+        flashTU.value = now;
+        flashKU.value = 1;
       }
     },
     update(dt: number): void {
       gasp = Math.max(0, gasp - dt * 0.9);
-      (uni.uGasp as Uniform<number>).value = gasp > 0.02 ? Math.min(1, gasp * 1.2) : 0;
+      gaspU.value = gasp > 0.02 ? Math.min(1, gasp * 1.2) : 0;
     },
     setFx(level: number): void {
       // governor effect cut: draw fewer far people (instances are ordered, the tail is dropped)
@@ -524,10 +720,11 @@ export function createCrowd(theme: ArenaTheme, u: ArenaUniforms, tiers: TierSpec
     },
     dispose(): void {
       near.geo.dispose();
-      far.geo.dispose();
+      impGeo.dispose();
       nearMesh.geometry.dispose();
       farMesh.geometry.dispose();
       material.dispose();
+      impMaterial.dispose();
       nearMesh.dispose();
       farMesh.dispose();
     },
