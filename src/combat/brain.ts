@@ -190,6 +190,9 @@ export class Brain {
   private takenRun = 0;
   private lastTakenT = -9;
   private lastSurvivalT = -9;
+  /** "I am being beaten up": clean hits taken without answering, decaying over ~6 s; a clean hit of its own halves it. Drives the adaptation (cover, get out, tie up) */
+  private beatV = 0;
+  private beatT = 0;
   /** guard policy: raised while the foe is in striking range, with human-ish lapses */
   private guardOn = false;
   private guardToggleAt = 0;
@@ -311,8 +314,32 @@ export class Brain {
 
   /** the director tells the brain how its last strike resolved */
   onResult(kind: 'hit' | 'block' | 'parry'): void {
+    if (kind === 'hit') {
+      this.beatV = this.beat * 0.5;
+      this.beatT = this.t;
+    }
     if (kind === 'parry') this.endPlan();
-    else if (kind === 'block' && this.planI < this.plan.length && !this.rng.chance(0.5 + 0.2 * this.style.aggression * this.heat)) this.endPlan();
+    else if (kind === 'block' && this.planI < this.plan.length) {
+      if (!this.rng.chance(0.5 + 0.2 * this.style.aggression * this.heat)) this.endPlan();
+      else this.reroute();
+    }
+  }
+
+  /** a shot was blocked: the rest of the string does not repeat it into the same guard, it goes round (low kick, body shot, or a feint) */
+  private reroute(): void {
+    const f = this.f;
+    const i = this.planI;
+    const next = this.plan[i];
+    if (!next || specialOfMove(next) || next === 'clinchIn' || next === 'feintJab') return;
+    const r = this.rng.next();
+    while (this.planTgts.length <= i) this.planTgts.push(this.planTarget);
+    if (r < 0.4 && f.legUsable(0) && f.legUsable(1) && next !== 'lowKick') {
+      this.plan[i] = 'lowKick';
+      this.planTgts[i] = 'legs';
+    } else if (r < 0.8 && this.armOk() && next !== 'uppercut') {
+      this.plan[i] = this.rng.chance(0.6) ? 'uppercut' : 'hook';
+      this.planTgts[i] = this.rng.chance(0.5) ? 'core' : 'chest';
+    }
   }
 
   /**
@@ -322,12 +349,20 @@ export class Brain {
   noteTaken(): boolean {
     this.takenRun = this.t - this.lastTakenT < 1.6 ? this.takenRun + 1 : 1;
     this.lastTakenT = this.t;
-    if (this.takenRun >= 2 && this.t - this.lastSurvivalT > 0.9) {
+    this.beatV = this.beat + 1;
+    this.beatT = this.t;
+    // two in a row, or the third clean hit within a few seconds without an answer: stop standing there
+    if ((this.takenRun >= 2 && this.t - this.lastSurvivalT > 0.9) || (this.beatV >= 2.6 && this.t - this.lastSurvivalT > 2.4)) {
       this.lastSurvivalT = this.t;
       this.takenRun = 0;
       return true;
     }
     return false;
+  }
+
+  /** how badly the bot is being beaten up right now (0 = fine, 3+ = three clean hits without an answer in the last seconds) */
+  get beat(): number {
+    return this.beatV * Math.exp(-(this.t - this.beatT) / 6);
   }
 
   /** the opponent is about to commit to `id` and will be in its hit window in `activeIn` seconds */
@@ -1261,11 +1296,14 @@ export class Brain {
     } else w.slip *= 1.2;
     if (!swing && id !== 'jab' && id !== 'cross') w.duck *= 0.35;
     if (LOW.has(id)) {
+      // a guard does not stop a kick at the shins: get the leg out of the way (or take it)
       w.duck = 0;
       w.slip = 0;
       w.deflect = 0;
-      w.back *= 1.6;
-      w.side *= 1.4;
+      w.block = 0;
+      w.cover = 0;
+      w.back *= 2.2;
+      w.side *= 1.8;
     }
     if (AOE.has(id)) {
       // the shockwave runs through the floor: only getting out of its way (the dodge's i-frames) helps
@@ -1321,6 +1359,17 @@ export class Brain {
       w.back *= 0.6;
       w.side *= 0.6;
       w.block *= 1.25;
+    }
+    // a bot that is being beaten up adapts: the guard goes up, the feet get it out of the way, it stops standing there to be hit
+    {
+      const k = clamp((this.beat - 1) / 3, 0, 1);
+      if (k > 0) {
+        w.block *= 1 + 0.8 * k;
+        w.cover *= 1 + 1.4 * k;
+        w.back *= 1 + 0.7 * k;
+        w.side *= 1 + 0.9 * k;
+        w.eat *= 1 - 0.7 * k;
+      }
     }
     // anything near the wall prefers to cover or block over stepping back
     if (hyp2(f.x, f.z) > 3.9) {

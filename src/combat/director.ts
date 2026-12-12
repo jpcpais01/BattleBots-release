@@ -74,6 +74,10 @@ export class FightDirector {
   private pressureUntil = [0, 0];
   private lastTauntT = -99;
   private idleRun = 0;
+  /** clean hits taken per fighter (match clock), last two seconds */
+  private readonly takenAt: [number[], number[]] = [[], []];
+  /** stun-lock governor: flinches to shorten after this step's hits */
+  private readonly gov: Array<{ f: Fighter; n: number }> = [];
 
   /** `_styles` is ignored (kept so that old callers keep compiling): temperaments are derived from the builds */
   constructor(world: World, a: Fighter, b: Fighter, _styles: unknown, difficulty: [number, number], rng: Rng) {
@@ -149,6 +153,15 @@ export class FightDirector {
       return;
     }
     B[ia].onResult('hit');
+    // stun-lock governor: the more clean hits a bot has taken in the last two seconds, the shorter the flinch of the next one, so it regains
+    // control (and its brain gets to cover, step out, tie up or fire back) instead of being chained through a whole string
+    {
+      const ts = this.takenAt[id];
+      const now = this.world.matchTime;
+      ts.push(now);
+      while (ts.length > 0 && now - ts[0] > 2.0) ts.shift();
+      if (ts.length >= 2) this.gov.push({ f: def, n: ts.length });
+    }
     const big = e.force >= 0.8 || e.crit || e.knockdown || e.stagger || e.detached;
     this.shift(sign * (0.08 + e.force * 0.2 + (e.crit ? 0.1 : 0) + (big ? 0.12 : 0)));
     // two clean hits in a row without an answer: the bot has to get out of there (cover, angle off, clinch or fire back)
@@ -281,6 +294,10 @@ export class FightDirector {
     this.t += dt;
     this.roundT += dt;
     this.stats.liveT += dt;
+    if (this.gov.length > 0) {
+      for (const g of this.gov) if (g.f.state === 'stun') g.f.stunT = Math.min(g.f.stunT, Math.max(0.08, g.f.stunT * (g.n <= 2 ? 0.8 : g.n === 3 ? 0.55 : 0.35)));
+      this.gov.length = 0;
+    }
     this.momentum -= this.momentum * Math.min(1, dt * 0.09);
     const fa = A.f;
     const fb = B.f;

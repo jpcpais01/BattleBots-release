@@ -101,6 +101,8 @@ export class SpecialsSystem {
   /** a ram carry in progress: victim fighter index -> { attacker, until } */
   private readonly carry: Array<{ by: number; until: number } | null> = [null, null];
   private readonly seenSerial = [-1, -1];
+  private readonly sawSerial = [-1, -1];
+  private readonly sawTicks = [0, 0];
   private readonly lastHitSerial = [-1, -1];
   private readonly impactDone = [-1, -1];
   private readonly kneeSock: Array<{ sock: import('three').Object3D; parent: import('three').Object3D; px: number; py: number; pz: number } | null> = [null, null];
@@ -174,6 +176,7 @@ export class SpecialsSystem {
     if (!spec) return;
     const serial = a.runner.serial;
     const st = this.stat(spec.id);
+    if (spec.id === 'saw') this.sawTick(e, a, d);
     if (spec.id === 'bash') {
       // the parry itself was counted above; the counter strike only adds its damage
       if (!e.blocked) st.damage += e.damage;
@@ -191,6 +194,44 @@ export class SpecialsSystem {
     this.ev.down = e.knockdown || e.stagger;
     this.ev.big = !e.blocked && (spec.id !== 'saw' || false);
     this.onEvent?.(this.ev);
+  }
+
+  /**
+   * Buzzsaw Knuckles: every tick grinds. A blocked tick drains the guard and chews the forearm plating, the third one shreds the guard open;
+   * a clean tick takes extra plating off the part, the third one throws the victim clear (the blades only bite for a moment: a bot that is
+   * hit steps out of them, it is never chained through the whole move) and the saw stops.
+   */
+  private sawTick(e: HitEvent, a: Fighter, d: Fighter): void {
+    const i = a.idx;
+    if (this.sawSerial[i] !== a.runner.serial) {
+      this.sawSerial[i] = a.runner.serial;
+      this.sawTicks[i] = 0;
+    }
+    const n = ++this.sawTicks[i];
+    const w = this.world;
+    if (e.part && !d.detached[e.part as PartKey]) {
+      const extra = e.damage * (e.blocked ? 2.2 : 0.55);
+      w.applyDamage(a, d, e.part as PartKey, extra, true);
+      a.damageDealt += extra;
+    }
+    if (e.blocked) {
+      d.energy = Math.max(0, d.energy - 7);
+      if (n >= 3) {
+        a.runner.lastHitT = a.runner.t + 99;
+        if (this.canAffect(d) && d.state !== 'stagger') {
+          d.poise = Math.min(d.poise, d.poiseMax * 0.15);
+          this.rock(d);
+          d.enterStagger();
+          d.kbx += e.dx * 1.4;
+          d.kbz += e.dz * 1.4;
+          w.sink.callout?.('GUARD SHREDDED', 'warn', d);
+        }
+      }
+    } else if (n >= 3) {
+      a.runner.lastHitT = a.runner.t + 99;
+      d.kbx += e.dx * 3.2;
+      d.kbz += e.dz * 3.2;
+    }
   }
 
   private fillEvent(type: SpecialEventType, id: SpecialId, a: Fighter, d: Fighter | null, x: number, y: number, z: number, dx: number, dz: number, force: number, part: PartKey | '', blocked: boolean): SpecialEvent {
