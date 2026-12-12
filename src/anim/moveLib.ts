@@ -65,8 +65,8 @@ add({
   id: 'hook', kind: 'strike', input: 'heavy', arm: 0, blendIn: 0.05,
   segs: [
     seg(ANT, 0.25, E.sinIO, { hl1: 0.25, ax0: 0.62, ay0: 0.08, az0: 0.26, aex0: 1, aey0: 0.12, awr0: 0.6, pYaw: -0.55, sYaw: -0.32, pDrop: 0.14, pZ: -0.05, sPitch: 0.1, sRoll: 0.1, ay1: 0.2, az1: 0.28, nPitch: 0.1 }),
-    seg(ACT, 0.155, E.ext, { hl0: 0.45, hl1: 0.4, ax0: -0.02, ay0: 0.14, az0: 0.84, aex0: 0.9, aey0: 0.22, aim0: 1, awr0: 1.1, pYaw: 0.12, sYaw: -0.12, pDrop: 0.1, pZ: 0.12, sPitch: 0.2, sRoll: -0.12, nPitch: 0.14 }),
-    seg(ACT, 0.05, E.out2, { hl0: 0.5, hl1: 0.45, ax0: -0.05, ay0: 0.14, az0: 0.86, aex0: 0.9, aey0: 0.22, aim0: 1, awr0: 1.15, pYaw: 0.2, sYaw: -0.06, pDrop: 0.1, pZ: 0.16, sPitch: 0.22, sRoll: -0.14, nPitch: 0.14 }),
+    seg(ACT, 0.155, E.ext, { hl0: 0.45, hl1: 0.4, ax0: -0.14, ay0: 0.14, az0: 0.66, aex0: 0.9, aey0: 0.22, aim0: 1, awr0: 1.1, pYaw: 0.12, sYaw: -0.12, pDrop: 0.1, pZ: 0.12, sPitch: 0.2, sRoll: -0.12, nPitch: 0.14 }),
+    seg(ACT, 0.05, E.out2, { hl0: 0.5, hl1: 0.45, ax0: -0.2, ay0: 0.14, az0: 0.66, aex0: 0.9, aey0: 0.22, aim0: 1, awr0: 1.15, pYaw: 0.2, sYaw: -0.06, pDrop: 0.1, pZ: 0.16, sPitch: 0.22, sRoll: -0.14, nPitch: 0.14 }),
     seg(REC, 0.12, E.spline, { ax0: 0.1, ay0: 0.18, az0: 0.6, aex0: 0.3, aey0: 0.2, pYaw: 0.02, sYaw: -0.2, pDrop: 0.09, sPitch: 0.16 }),
     seg(REC, 0.26, E.spline),
   ],
