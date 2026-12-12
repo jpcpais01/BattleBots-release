@@ -140,16 +140,16 @@ float rRough = 0.5; float rMetal = 0.0; float rH = 0.0; float rAO = 1.0; vec3 rE
     rAO = 1.0 - 0.4 * seamG;
   } else if (rId < 3.5) {
     // ---- painted steel frame ----
-    float brush = rvn(vec2(u * 3.0 + P.x * 0.5, P.y * 420.0 + P.z * 20.0)) * (1.0 - far);
-    float chip = smoothstep(0.55, 0.9, vRE + (grainN - 0.5) * 0.6);
-    vec3 paint = uSteel * (0.8 + 0.4 * brush);
+    float brush = rvn(vec2(u * 2.0 + P.x * 0.5, P.y * 140.0 + P.z * 8.0)) * (1.0 - far);
+    float chip = smoothstep(0.62, 0.95, vRE + (grainN - 0.5) * 0.2);
+    vec3 paint = uSteel * (0.9 + 0.2 * brush);
     vec3 bare = vec3(0.5, 0.52, 0.56);
-    diffuseColor.rgb = mix(paint, bare, chip * 0.8);
+    diffuseColor.rgb = mix(paint, bare, chip * 0.6);
     diffuseColor.rgb *= 1.0 - smoothstep(0.0, -0.6, vRE) * 0.6;
     diffuseColor.rgb *= 1.0 - grime * 0.5;
-    rRough = mix(0.46 + 0.18 * brush, 0.3, chip);
+    rRough = mix(0.5 + 0.1 * brush, 0.34, chip);
     rMetal = mix(0.5, 0.9, chip);
-    rH = (brush - 0.5) * 0.0006;
+    rH = (brush - 0.5) * 0.0002;
   } else if (rId < 4.5) {
     // ---- chrome / bright steel fittings ----
     float brush = rvn(vec2(u * 4.0, P.y * 300.0)) * (1.0 - far);
