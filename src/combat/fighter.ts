@@ -574,7 +574,9 @@ export class Fighter {
       }
     }
     this.stepSpring(dt);
-    const kbk = Math.exp(-dt * (3.2 + 2.2 * this.massN));
+    // on the floor the body scrapes to a stop (friction), standing it slides on its feet
+    // a stumbling bot digs its feet in (a stagger is two or three steps, not a 2.5 m skate)
+    const kbk = Math.exp(-dt * (3.2 + 2.2 * this.massN + (this.state === 'down' ? 5 : this.state === 'stagger' || this.state === 'stun' ? 2.4 : 0)));
     this.kbx *= kbk;
     this.kbz *= kbk;
     if (Math.abs(this.kbx) < 0.01) this.kbx = 0;

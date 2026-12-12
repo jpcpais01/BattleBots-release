@@ -741,7 +741,8 @@ export class World {
 
     // knock-back (heavier attackers shove more; heavy defenders resist)
     const kbm = Math.sqrt(clamp(a.mass / d.mass, 0.6, 1.6)) * clamp(1.2 - d.stats.stability / 320, 0.7, 1.15);
-    const kbMul = knock ? 1.5 : stagger ? 1.2 : 1;
+    // a knockdown travels mostly through the fall itself (stumble, seat, roll): a big slide on top of it reads as an upright glide
+    const kbMul = knock ? 0.75 : stagger ? 1.2 : 1;
     d.kbx += dx * h.kb * kbm * kbMul * TUNE.kbScale;
     d.kbz += dz * h.kb * kbm * kbMul * TUNE.kbScale;
 
