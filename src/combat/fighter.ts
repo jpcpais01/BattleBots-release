@@ -758,6 +758,14 @@ export class Fighter {
       // the dash ends where the fist reaches the target: gap to stand at (never closer than the bodies' radii) is subtracted from the distance
       const gap = Math.max(this.radius + this.opp.radius + 0.12, 1.15);
       this.rootScale = clamp((this.opponentDist - gap) / d.lunge, 0.2, 1);
+    } else if (d.kind === 'strike' && d.leg !== undefined && d.root) {
+      // a kick is thrown from range: the step-in stops where the shin reaches the target, the kicker does not drift into the other bot
+      let fwd = 0;
+      for (const r of d.root) if ((r.z ?? 0) > 0) fwd += r.z!;
+      if (fwd > 0.05) {
+        const gap = Math.max(this.radius + this.opp.radius + 0.3, 1.3);
+        this.rootScale = clamp((this.opponentDist - gap) / fwd, 0.25, 1);
+      }
     }
     this.state = 'move';
     if (d.kind === 'dodge') this.energy = Math.max(0, this.energy - TUNE.dodgeCost * (d.id.startsWith('slip') || d.id === 'duck' ? 0.5 : 1));
