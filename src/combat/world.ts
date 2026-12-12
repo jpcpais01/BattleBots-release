@@ -255,9 +255,9 @@ export class World {
         }
       }
     }
-    if (worst > 0.05) this.clinchGap = Math.min(0.18, this.clinchGap + Math.min(0.012, (worst - 0.05) * 0.3));
+    if (worst > 0.05) this.clinchGap = Math.min(0.26, this.clinchGap + Math.min(0.016, (worst - 0.05) * 0.4));
     else if (worst < 0.02) this.clinchGap = Math.max(0, this.clinchGap - 0.002);
-    const want = (a.chestR() + b.chestR()) * 1.06 + 0.05 + this.clinchGap;
+    const want = (a.chestR() + b.chestR()) * 1.06 + 0.09 + this.clinchGap;
     let cx = (a.x + b.x) * 0.5;
     let cz = (a.z + b.z) * 0.5;
     const cr = hyp2(cx, cz);
@@ -271,7 +271,7 @@ export class World {
     const nz = Math.sin(ang);
     // the struggle: fighter 0 drives in on the beats where fighter 1 braces (the loops in moveLib3 are 0.6 s long), so the pair rocks along its axis
     const drive = 0.55 - 0.45 * Math.cos(((a.clinchT - 0.3) / 0.6) * Math.PI * 2);
-    const rock = (2 * drive - 1) * 0.08 * Math.min(1, a.clinchT * 2);
+    const rock = (2 * drive - 1) * 0.13 * Math.min(1, a.clinchT * 2);
     cx += nx * rock;
     cz += nz * rock;
     const k = 1 - Math.exp(-9 * dt);
@@ -279,13 +279,23 @@ export class World {
     a.z += (cz - nz * want * 0.5 - a.z) * k;
     b.x += (cx + nx * want * 0.5 - b.x) * k;
     b.z += (cz + nz * want * 0.5 - b.z) * k;
-    // jostling: shoulders shove against each other
-    if (Math.floor(a.clinchT / 0.42) !== Math.floor((a.clinchT - dt) / 0.42)) {
+    // the pair's weight sways side to side across the axis (each one leans its hips out, then back) so the struggle never stands still
+    const sway = Math.sin(a.clinchT * 3.4) * 0.06 * Math.min(1, a.clinchT * 2);
+    a.x += -nz * sway * k;
+    a.z += nx * sway * k;
+    b.x += -nz * sway * k;
+    b.z += nx * sway * k;
+    // jostling: shoulders shove against each other, a knee or hip drives in, the other gives a little ground
+    if (Math.floor(a.clinchT / 0.36) !== Math.floor((a.clinchT - dt) / 0.36)) {
       const s = this.rng.sign();
+      const pusher = this.rng.chance(0.5) ? 0 : 1;
       for (const f of this.f) {
-        f.anim.react.kick(RS.chY, 2.4 * s * (f.idx ? -1 : 1));
-        f.anim.react.kick(RS.pvX, 0.5 * s);
-        f.anim.react.kick(RS.drop, 0.8);
+        const push = f.idx === pusher;
+        f.anim.react.kick(RS.chY, 3.0 * s * (f.idx ? -1 : 1));
+        f.anim.react.kick(RS.pvX, 0.7 * s);
+        f.anim.react.kick(RS.drop, push ? 1.3 : 0.6);
+        f.anim.react.kick(RS.chP, push ? 1.6 : -1.2);
+        f.anim.react.kick(RS.pvZ, push ? 0.5 : -0.4);
       }
       this.sink.cue?.(a, { t: 0, type: 'stomp', arg: 0.3 });
     }
@@ -593,6 +603,10 @@ export class World {
       a.anim.react.kick(RS.pvZ, -0.9 * f);
       a.anim.react.kick(RS.drop, 0.5 * f);
     }
+    // the fist (or elbow) bounces back off what it hit: a guard sends it back further than a body
+    const fistI: number = h.src === 'fist0' ? 0 : h.src === 'fist1' ? 1 : -1;
+    const guarded = d.blocking || d.parrying;
+    if (fistI >= 0) a.anim.reboundT[fistI] = guarded ? 0.2 : 0.11;
 
     // push direction (attacker -> defender, horizontal) + a lift for uppercuts / slams
     let dx = d.x - a.x;
@@ -698,6 +712,11 @@ export class World {
       this.sink.hit?.(ev, a, d);
       // reaction: arms absorb, body rocks a little
       d.anim.react.hit('arm', lx, dy * 0.4, lz, h.force * 0.8, ai, 0);
+      // the guard is driven back into the face and the hips give: both forearms and the pelvis rock back on their springs
+      d.anim.react.kick(RS.a0X + 2, -1.1 * h.force);
+      d.anim.react.kick(RS.a0X + 5, -1.1 * h.force);
+      d.anim.react.kick(RS.pvZ, -0.9 * h.force);
+      d.anim.react.kick(RS.chP, -1.4 * h.force);
       const kbm = Math.sqrt(clamp(a.mass / d.mass, 0.6, 1.6));
       // a guard soaks the blow in the arms and the torso: a short shove (a step's worth), not a slide across the ring
       d.kbx += dx * h.kb * 0.24 * kbm;

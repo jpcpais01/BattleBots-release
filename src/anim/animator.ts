@@ -111,6 +111,10 @@ export class Animator {
   aimValid: [boolean, boolean] = [false, false];
   /** the aim point is frozen in chest (arms) / root (kicks) space from the contact frame on: the limb rides with the torso instead of chasing the recoiling victim */
   readonly aimHold: [boolean, boolean] = [false, false];
+  /** fist rebound after contact (arm lengths): a held strike aim is drawn back toward the shoulder by this much, so the fist bounces off
+   * the surface it hit instead of staying sunk in it. Set by the world on contact, eased in over 2-3 frames, cleared with the hold */
+  readonly reboundT: [number, number] = [0, 0];
+  private readonly rebound: [number, number] = [0, 0];
   readonly kickHold: [boolean, boolean] = [false, false];
   private aimHeld = [false, false];
   private kickHeld = [false, false];
@@ -243,6 +247,15 @@ export class Animator {
     this.react.kick(RS.drop, 0.75 * k * heavy);
     this.react.kick(RS.pvX, 0.1 * k * heavy * (foot === 0 ? 1 : -1) * this.m);
     this.react.kick(RS.chP, 0.35 * k * heavy);
+    // the upper body walks too: the shoulders counter-turn against the landing foot, the guard pumps with the step (the lead hand
+    // pushes out a little as the rear one draws in), the head nods with the weight
+    const sg = foot === 0 ? 1 : -1;
+    const lk = Math.min(1.4, heavy) * (0.7 + 0.3 * this.idle);
+    this.react.kick(RS.chY, -0.9 * sg * this.m * lk);
+    this.react.kick(RS.a0Y, -0.55 * lk);
+    this.react.kick(RS.a1Y, -0.55 * lk);
+    this.react.kick(sg > 0 ? RS.a0Z : RS.a1Z, 0.45 * lk);
+    this.react.kick(RS.hdP, 0.7 * lk);
   }
 
   /** re-read which parts are still attached (call after a detachment) */
@@ -809,6 +822,9 @@ export class Animator {
       else if (this.aimK[i] < 0.01) this.aimSlow[i] = false;
       this.aimK[i] = instant ? (this.aimValid[i] ? 1 : 0) : damp(this.aimK[i], this.aimValid[i] ? 1 : 0, this.aimSlow[i] ? 8 : 24, dt);
       if (!this.aimHold[i]) this.aimHeld[i] = false;
+      // the rebound lives as long as the strike's aim does (it fades out with it through the recovery)
+      if (!this.aimValid[i] && this.aimK[i] < 0.02) this.reboundT[i] = 0;
+      this.rebound[i] = instant ? this.reboundT[i] : damp(this.rebound[i], this.reboundT[i], 45, dt);
       const aimW = out[CHI.aim[i]] * this.aimK[i];
       if (aimW > 0.001) {
         if (this.aimHold[i] && this.aimHeld[i]) _v1.copy(this.aimLocal[i]);
@@ -821,7 +837,12 @@ export class Animator {
           }
         }
         _v3.subVectors(_v1, _v2);
-        const d = _v3.length();
+        let d = _v3.length();
+        if (this.rebound[i] > 0.001 && d > 1e-4) {
+          const nd = Math.max(0.35 * A, d - this.rebound[i] * A);
+          _v3.multiplyScalar(nd / d);
+          d = nd;
+        }
         // the aim may ask a little past the reach: the IK's soft saturation turns that into a fist still easing out, not a frozen arm
         // never further than the pose's own extension (+ a little): in the recovery the pose pulls the fist back at once even while the
         // aim weight is still fading, instead of the arm hanging locked out toward a target that is out of range
