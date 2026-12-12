@@ -302,6 +302,8 @@ export class World {
       // a body on the floor is a long capsule: the standing fighter is pushed off it, never through it
       if (la > 0.3) this.pushFromLying(a, b, la);
       if (lb > 0.3) this.pushFromLying(b, a, lb);
+      if (la > 0.3 && lb <= 0.3) this.stepOffLying(a, b);
+      if (lb > 0.3 && la <= 0.3) this.stepOffLying(b, a);
     } else {
       const dx = b.x - a.x;
       const dz = b.z - a.z;
@@ -398,6 +400,43 @@ export class World {
     const over = min - Math.max(d, 1e-4);
     o.x += dx * over;
     o.z += dz * over;
+  }
+
+  /**
+   * The long axis above is a rough model of the lying body: the posed shells decide. A standing bot whose legs or hips sink into the
+   * downed bot's head, torso or legs (a thrower left standing on its victim, a bot walking over a body) steps off it, a few cm per step.
+   */
+  private stepOffLying(l: Fighter, o: Fighter): void {
+    let px = 0, pz = 0, worst = 0;
+    for (const h of l.hurt) {
+      if (!h.alive || h.part === 'fistL' || h.part === 'fistR') continue;
+      for (const q of o.hurt) {
+        if (!q.alive || !(q.part === 'legL' || q.part === 'legR' || q.part === 'core')) continue;
+        const reach = (h.r + q.r) * 0.8;
+        const dsq = segSegDistSq(q.ax, q.ay, q.az, q.bx, q.by, q.bz, h.ax, h.ay, h.az, h.bx, h.by, h.bz, seg);
+        if (dsq >= reach * reach) continue;
+        const pen = reach - Math.sqrt(dsq);
+        let nx = q.ax + (q.bx - q.ax) * seg.s - (h.ax + (h.bx - h.ax) * seg.t);
+        let nz = q.az + (q.bz - q.az) * seg.s - (h.az + (h.bz - h.az) * seg.t);
+        let nl = hyp2(nx, nz);
+        if (nl < 0.05) {
+          // straight above the body: step off across the body's long axis, to the side the bot already stands on
+          const ax = h.bx - h.ax, az = h.bz - h.az;
+          nx = -az;
+          nz = ax;
+          if (nx * (o.x - l.x) + nz * (o.z - l.z) < 0) { nx = -nx; nz = -nz; }
+          nl = hyp2(nx, nz) || 1;
+        }
+        px += (nx / nl) * pen;
+        pz += (nz / nl) * pen;
+        if (pen > worst) worst = pen;
+      }
+    }
+    const n = hyp2(px, pz);
+    if (n < 1e-4 || worst < 0.02) return;
+    const step = Math.min(worst * 0.5, 0.035);
+    o.x += (px / n) * step;
+    o.z += (pz / n) * step;
   }
 
   private ring(f: Fighter): void {
