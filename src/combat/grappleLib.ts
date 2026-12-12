@@ -150,9 +150,9 @@ addGrapple({
       // squat under it and grip the belt
       [0.28, { ...TIE, pDrop: 0.56, sPitch: 0.6, pZ: 0.06, nPitch: 0.3 }],
       // lift: legs straighten, the chest comes up and the arms go overhead
-      [0.4, { ...TIE, pDrop: 0.1, sPitch: -0.1, cPitch: -0.2, pZ: 0.0, nPitch: -0.1 }],
-      // hold it high
-      [0.22, { ...TIE, pDrop: 0.12, sPitch: -0.3, cPitch: -0.36, pZ: -0.1, nPitch: -0.26 }],
+      [0.4, { ...TIE, ax0: 0.32, ay0: 0.7, az0: 0.3, ax1: 0.32, ay1: 0.7, az1: 0.3, aex0: 0.6, aex1: 0.6, pDrop: 0.0, pZ: 0.04, sPitch: -0.1, cPitch: -0.2, nPitch: -0.2 }],
+      // hold it high: arms locked overhead, hips driven through
+      [0.22, { ...TIE, ax0: 0.3, ay0: 0.9, az0: 0.22, ax1: 0.3, ay1: 0.9, az1: 0.22, aex0: 0.5, aex1: 0.5, pDrop: 0.04, sPitch: -0.3, cPitch: -0.36, pZ: -0.02, pPitch: -0.08, nPitch: -0.3 }],
       // slam: fold forward, drive the arms down
       [0.22, { ...TIE, pDrop: 0.3, sPitch: 0.78, cPitch: 0.3, pZ: 0.16, nPitch: 0.4 }],
       [0.3, { ...TIE, pDrop: 0.4, sPitch: 0.72, cPitch: 0.26, pZ: 0.14, nPitch: 0.35 }],
