@@ -799,7 +799,11 @@ export class Animator {
         }
         _v3.subVectors(_v1, _v2);
         const d = _v3.length();
-        const reach = A * 0.982;
+        // the aim may ask a little past the reach: the IK's soft saturation turns that into a fist still easing out, not a frozen arm
+        // never further than the pose's own extension (+ a little): in the recovery the pose pulls the fist back at once even while the
+        // aim weight is still fading, instead of the arm hanging locked out toward a target that is out of range
+        const pdx = tx - _v2.x, pdy = ty - _v2.y, pdz = tz - _v2.z;
+        const reach = Math.min(A * 1.12, Math.sqrt(pdx * pdx + pdy * pdy + pdz * pdz) + 0.08 * A);
         if (d > reach) _v3.multiplyScalar(reach / d);
         _v1.addVectors(_v2, _v3);
         // a held hand (grapple) is pinned all the way to its anchor; a strike keeps a little of the pose so the fist never locks onto a moving target

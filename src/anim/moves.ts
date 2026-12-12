@@ -159,6 +159,9 @@ export interface CompiledMove {
   trackLead: Float32Array;
   startSparse: CompiledSparse | null;
   holdT: number;
+  /** tracks resampled at BAKE_HZ and smoothed (see bakeMove); null = sample the keys directly */
+  baked: Float32Array | null;
+  bakedN: number;
   hasHand: boolean;
 }
 
@@ -251,7 +254,7 @@ export function compileMove(def: MoveDef): CompiledMove {
   // a kick's hips can only lead a little: the kicking foot is aimed in root space and the thigh has to absorb every degree the pelvis gets ahead
   const kickMove = chans.includes(ch('fw0')) || chans.includes(ch('fw1'));
   if (useLead) chans.forEach((c, ti) => (trackLead[ti] = (LEAD_CH.get(c) ?? 0) * (kickMove ? 0.18 : 1)));
-  return {
+  const cm: CompiledMove = {
     def,
     id: def.id,
     keyM: keyMa,
@@ -269,33 +272,111 @@ export function compileMove(def: MoveDef): CompiledMove {
     startSparse: def.start ? compileSparse(def.start) : null,
     holdT: def.holdAfter !== undefined ? segEnd[def.holdAfter] : -1,
     hasHand: chans.includes(ch('hand0')) || chans.includes(ch('hand1')),
+    baked: null,
+    bakedN: 0,
   };
+  if (SMOOTH_MOVES) bakeMove(cm);
+  return cm;
+}
+
+/** debug switch (tools compare raw vs smoothed key motion): `?rawmoves=1` */
+export const SMOOTH_MOVES = typeof location === 'undefined' || !/[?&]rawmoves=1/.test(location.search);
+
+/** value of track `i` at key time `tt` straight from the authored keys */
+function rawTrack(cm: CompiledMove, i: number, tt: number): number {
+  const { trackOff, trackN, keyT, keyV, keyE, keyM } = cm;
+  const o = trackOff[i];
+  const n = trackN[i];
+  if (tt >= keyT[o + n - 1]) return keyV[o + n - 1];
+  let j = 0;
+  const tc = tt < 0 ? 0 : tt;
+  while (j < n - 2 && tc >= keyT[o + j + 1]) j++;
+  const t0 = keyT[o + j];
+  const t1 = keyT[o + j + 1];
+  const u = t1 > t0 ? (tc - t0) / (t1 - t0) : 1;
+  const a = keyV[o + j];
+  if (keyE[o + j + 1] === E.spline) {
+    const hh = t1 - t0;
+    const u2 = u * u;
+    const u3 = u2 * u;
+    return (2 * u3 - 3 * u2 + 1) * a + (u3 - 2 * u2 + u) * hh * keyM[o + j] + (-2 * u3 + 3 * u2) * keyV[o + j + 1] + (u3 - u2) * hh * keyM[o + j + 1];
+  }
+  return a + (keyV[o + j + 1] - a) * ease(keyE[o + j + 1], u);
+}
+
+export const BAKE_HZ = 120;
+/** channels that are codes or switches, never blurred */
+const NO_SMOOTH = new Set<number>([ch('hand0'), ch('hand1'), ch('free')]);
+
+/**
+ * Natural motion through the key poses: every authored segment eases into its key and most eases arrive at rest, so a raw move stops dead
+ * at each key and restarts with a velocity jump (the "pose to pose" robot look). The tracks are resampled and run through a zero-phase
+ * gaussian (a few hundredths of a second wide, tighter for strikes so they keep their snap): the body now flows through the keys with
+ * continuous velocity, the timing (hit window, cues, root motion) is unchanged. A hold point (block, lying count) splits the smoothing so the
+ * held pose is exact; looping moves wrap.
+ */
+function bakeMove(cm: CompiledMove): void {
+  const def = cm.def;
+  const sigma = def.kind === 'strike' || def.kind === 'special' ? 0.016 : def.kind === 'react' ? 0.022 : def.kind === 'dodge' || def.kind === 'defense' ? 0.02 : 0.026;
+  const nS = Math.max(2, Math.ceil(cm.total * BAKE_HZ) + 1);
+  const nT = cm.trackCh.length;
+  const out = new Float32Array(nT * nS);
+  const raw = new Float32Array(nS);
+  const rad = Math.ceil(sigma * 3 * BAKE_HZ);
+  const w = new Float32Array(2 * rad + 1);
+  let ws = 0;
+  for (let k = -rad; k <= rad; k++) {
+    const x = k / BAKE_HZ / sigma;
+    w[k + rad] = Math.exp(-0.5 * x * x);
+    ws += w[k + rad];
+  }
+  for (let k = 0; k < w.length; k++) w[k] /= ws;
+  const holdS = cm.holdT >= 0 ? Math.round(cm.holdT * BAKE_HZ) : -1;
+  const loop = !!def.loop && !!def.seamless;
+  for (let i = 0; i < nT; i++) {
+    for (let k = 0; k < nS; k++) raw[k] = rawTrack(cm, i, Math.min(cm.total, k / BAKE_HZ));
+    const o = i * nS;
+    if (NO_SMOOTH.has(cm.trackCh[i])) {
+      out.set(raw, o);
+      continue;
+    }
+    for (let k = 0; k < nS; k++) {
+      // the window never crosses the hold point; outside the timeline the end values hold (or wrap for loops)
+      const lo = holdS >= 0 && k > holdS ? holdS : 0;
+      const hi = holdS >= 0 && k <= holdS ? holdS : nS - 1;
+      let acc = 0;
+      for (let q = -rad; q <= rad; q++) {
+        let m = k + q;
+        if (loop) m = ((m % (nS - 1)) + (nS - 1)) % (nS - 1);
+        else m = m < lo ? lo : m > hi ? hi : m;
+        acc += raw[m] * w[q + rad];
+      }
+      out[o + k] = acc;
+    }
+    // the very ends stay exact (the move starts from / settles into the authored rest poses)
+    if (!loop) {
+      out[o] = raw[0];
+      out[o + nS - 1] = raw[nS - 1];
+      if (holdS >= 0) out[o + holdS] = raw[holdS];
+    }
+  }
+  cm.baked = out;
+  cm.bakedN = nS;
 }
 
 /** Write the move's pose at base time `t` into `out` (only the channels the move touches). */
 export function sampleMove(cm: CompiledMove, t: number, out: Pose, weight = 1): void {
-  const { trackCh, trackOff, trackN, keyT, keyV, keyE, keyM, trackLead } = cm;
+  const { trackCh, trackLead, baked, bakedN } = cm;
   for (let i = 0; i < trackCh.length; i++) {
-    const o = trackOff[i];
-    const n = trackN[i];
-    let v: number;
     const tt = t + trackLead[i];
-    if (tt >= keyT[o + n - 1]) v = keyV[o + n - 1];
-    else {
-      let j = 0;
-      const tc = tt < 0 ? 0 : tt;
-      while (j < n - 2 && tc >= keyT[o + j + 1]) j++;
-      const t0 = keyT[o + j];
-      const t1 = keyT[o + j + 1];
-      const u = t1 > t0 ? (tc - t0) / (t1 - t0) : 1;
-      const a = keyV[o + j];
-      if (keyE[o + j + 1] === E.spline) {
-        const hh = t1 - t0;
-        const u2 = u * u;
-        const u3 = u2 * u;
-        v = (2 * u3 - 3 * u2 + 1) * a + (u3 - 2 * u2 + u) * hh * keyM[o + j] + (-2 * u3 + 3 * u2) * keyV[o + j + 1] + (u3 - u2) * hh * keyM[o + j + 1];
-      } else v = a + (keyV[o + j + 1] - a) * ease(keyE[o + j + 1], u);
-    }
+    let v: number;
+    if (baked) {
+      let f = (tt < 0 ? 0 : tt > cm.total ? cm.total : tt) * BAKE_HZ;
+      if (f > bakedN - 1) f = bakedN - 1;
+      const k = f | 0;
+      const o = i * bakedN + k;
+      v = k >= bakedN - 1 ? baked[o] : baked[o] + (baked[o + 1] - baked[o]) * (f - k);
+    } else v = rawTrack(cm, i, tt);
     const c = trackCh[i];
     out[c] = weight >= 1 ? v : out[c] + (v - out[c]) * weight;
   }
