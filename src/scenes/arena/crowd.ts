@@ -256,6 +256,14 @@ vec3 shirt(float k, float k2){
   // the rest: saturated, varied hues
   return hsv(fract(k * 7.7 + k2 * 3.1), 0.45 + 0.4 * fract(k2 * 5.3), 0.28 + 0.5 * fract(k2 * 9.1 + k));
 }
+/** printed detail on a shirt at local (x across, y up): hoops, a chest logo, a zip line; the rest stay plain */
+vec3 shirtPattern(vec3 col, float x, float y, float k, float k2){
+  float m = fract(k * 3.7 + k2 * 1.3);
+  if (m < 0.16) col = mix(col, col * 0.4 + uTeam2 * 0.12, step(0.5, fract(y * 8.0)));
+  else if (m < 0.3) { if (abs(x) < 0.075 && y > 1.02 && y < 1.2) col = mix(col, vec3(0.8), 0.75); }
+  else if (m < 0.42) { col *= 1.0 - 0.6 * step(abs(x), 0.014); if (y > 1.26) col *= 1.35; }
+  return col;
+}
 vec3 pants(float k){ float q = fract(k * 7.3); return q < 0.45 ? vec3(0.03, 0.045, 0.1) : q < 0.75 ? vec3(0.03, 0.03, 0.035) : vec3(0.1, 0.085, 0.06); }
 /** three slow house lights that sweep the stands (white + the two theme colours): a person catches them as they pass */
 vec3 sweepLight(vec3 w){
@@ -381,7 +389,8 @@ void main(){
     base = shirt(vL.z, vL.w);
     if (vL.x > 0.8 && vHeight > 1.12) base = mix(base, uTeam * 0.9, 0.9);
     // fabric folds + hem darkening
-    base *= 0.82 + 0.18 * sin(vP0.y * 38.0 + vP0.x * 21.0 + vS.y * 40.0);
+    base = shirtPattern(base, vP0.x, vP0.y, vL.y, vL.z);
+    base *= 0.9 + 0.1 * sin(vP0.y * 11.0 + vP0.x * 7.0 + vS.y * 40.0);
     // open collar
     if (vHeight > 1.3 && abs(vP0.x) < 0.045 && vP0.z > 0.0) base = skin(vL.x);
   }
@@ -519,7 +528,8 @@ void main(){
   else col = vec3(0.0);
   if (dHair < 0.0) col = hair(vL.y * 0.6 + 0.05);
   if (dTor < 0.0) {
-    col = sh * (0.9 + 0.1 * sin(yy * 11.0 + q.x * 7.0 + vS.y * 40.0));
+    col = shirtPattern(sh, q.x, yy, vL.y, vL.z);
+    col *= 0.9 + 0.1 * sin(yy * 11.0 + q.x * 7.0 + vS.y * 40.0);
     if (yy > 1.25 && abs(q.x) < 0.04 + (yy - 1.25) * 0.25 && yy < 1.42) col = sk;
     // sleeves darken where an arm crosses the torso
     ao = mix(0.6, 1.0, smoothstep(0.0, 0.05, dA));
