@@ -112,6 +112,9 @@ export class FightScene implements GameScene {
   private jitterT = 0;
   private jitterAmp = 0;
   private jitterIdx = 1;
+  /** NDC y of the lower edge of the scorebug and the upper edge of the bottom controls: the broadcast camera frames the bots between them */
+  private readonly safeBand = { top: 0.7, bot: -0.76 };
+  private safeT = 0;
   private countN = 4;
   private excite = 0;
   private stumps: Array<{ f: Fighter; part: PartKey; t: number; par: Object3D | null; lp: Vector3 | null }> = [];
@@ -414,7 +417,7 @@ export class FightScene implements GameScene {
   private beginReplay(c: ReplayClip, mode: 'live' | 'break' | 'ko'): void {
     this.replayMode = mode;
     this.replay.start(c);
-    const style = c.kind === 'detach' || c.kind === 'ko' ? this.fxRng.int(0, 2) : this.fxRng.int(0, 3);
+    const style = this.fxRng.int(0, 5);
     this.cam.bc.startReplay(c.fx, c.fy, c.fz, c.dx, c.dz, style, this.replay.duration(c));
     this.hud.setReplay(true, c.label);
     this.hud.hideRoundCard();
@@ -474,6 +477,13 @@ export class FightScene implements GameScene {
     this.cam.b.set(fb.bot.root.position.x, 0, fb.bot.root.position.z);
     this.fillBc(this.cam.bfa, fa);
     this.fillBc(this.cam.bfb, fb);
+    this.safeT -= frameDt;
+    if (this.safeT <= 0) {
+      this.safeT = 0.5;
+      this.measureSafeBand();
+    }
+    this.cam.bctx.hudTop = this.safeBand.top;
+    this.cam.bctx.hudBot = this.safeBand.bot;
     this.cam.bctx.phase = this.phase;
     this.cam.bctx.dir = this.director.phase;
     this.cam.bctx.momentum = this.director.momentum;
@@ -507,6 +517,29 @@ export class FightScene implements GameScene {
     this.particles.flush();
     this.hud.update(frameDt, this.world, this.phase);
     this.applyTimeScale(frameDt);
+  }
+
+  /** the HUD's layout boxes (not the animated rects) turned into the NDC band the camera keeps the fighters out of */
+  private measureSafeBand(): void {
+    const H = this.root.clientHeight;
+    if (H < 100) return;
+    const edge = (e: HTMLElement): [number, number] => {
+      let y = 0;
+      let x: HTMLElement | null = e;
+      while (x && x !== this.root) {
+        y += x.offsetTop;
+        x = x.offsetParent as HTMLElement | null;
+      }
+      return [y, y + e.offsetHeight];
+    };
+    let topPx = 0;
+    for (const e of this.root.querySelectorAll<HTMLElement>('.bb-top')) if (e.offsetHeight > 2) topPx = Math.max(topPx, edge(e)[1]);
+    let botPx = H;
+    for (const e of this.root.querySelectorAll<HTMLElement>('.bb-ticker, .bb-coach')) if (e.offsetHeight > 2) botPx = Math.min(botPx, edge(e)[0]);
+    const card = this.root.querySelector<HTMLElement>('.bb-result');
+    if (card && card.offsetHeight > 2) this.cam.titleSafe = clamp(1 - (2 * edge(card)[1]) / H - 0.05, 0.1, 0.6);
+    if (topPx > 0) this.safeBand.top = clamp(1 - (2 * topPx) / H, 0.4, 0.95);
+    this.safeBand.bot = clamp(1 - (2 * botPx) / H, -0.95, -0.5);
   }
 
   private fillBc(o: BcFighter, f: Fighter): void {
@@ -878,7 +911,8 @@ export class FightScene implements GameScene {
       P.impactFlash(e.x, e.y, e.z, 0.9, 0.7, 1.3, 2.0);
       P.sparks(e.x, e.y, e.z, -e.dx, 0.3, -e.dz, 14, 4.5, 0.6, 1.2, 2.2);
       this.cam.addTrauma(0.35);
-      this.requestHitStop(120);
+      this.requestHitStop(90);
+      this.cam.kick(e.dx, e.dz, 0.8, e.dy);
       haptics.play('heavy', 1);
       return;
     }
@@ -887,7 +921,7 @@ export class FightScene implements GameScene {
       P.impactFlash(e.x, e.y, e.z, 0.35 + force * 0.25, 0.9, 1.1, 1.6);
       P.sparks(e.x, e.y, e.z, -e.dx, 0.2, -e.dz, 6 + ((force * 8) | 0), 3.2, 0.9, 1.0, 1.4);
       this.cam.addTrauma(0.1 + force * 0.12);
-      this.requestHitStop(30 + force * 30);
+      if (force > 0.5) this.requestHitStop(40);
       sfx('sfx:block', { fighter: d.idx, force, parry: false });
       sfx('sfx:impact', { force: force * 0.6, material: 'block', part: e.part, x: e.x, y: e.y, z: e.z, crit: false, fighter: d.idx });
       if (mine) haptics.play('light', force);
@@ -908,8 +942,8 @@ export class FightScene implements GameScene {
     if (e.part === 'chest' || e.part === 'core') P.smoke(e.x, e.y, e.z, 1 + (force > 0.8 ? 2 : 0), 0.25, 0.8, 0.5, 0.25);
     this.cam.addTrauma(0.14 + force * 0.34 + (e.crit ? 0.15 : 0));
     if (big) this.cam.hitPunch(force, e.dx);
-    this.requestHitStop(TUNE.hitStopBase + TUNE.hitStopForce * force + (e.crit ? 25 : 0));
-    this.jitterT = (TUNE.hitStopBase + TUNE.hitStopForce * force) / 1000;
+    const stopMs = this.impactFeel(force, e.dx, e.dz, e.dy, e.crit);
+    this.jitterT = stopMs / 1000;
     this.jitterAmp = 0.012 + 0.016 * force;
     this.jitterIdx = d.idx;
     this.gl.post.pulseChroma(0.3 + force * 0.5);
@@ -923,6 +957,20 @@ export class FightScene implements GameScene {
       this.cam.addTrauma(0.3);
     }
     if (a.comboCount >= 3) this.hud.combo(a.comboCount, a.idx === this.playerIdx);
+  }
+
+  /**
+   * The felt part of a heavy hit or a special: ONE short hit-stop (40..90 ms rising with force, none for light taps; `requestHitStop` keeps
+   * the longest, so a strike that also raises a special event never stacks) and a directional camera kick along the blow. Returns the
+   * hit-stop in ms.
+   */
+  private impactFeel(force: number, dx: number, dz: number, dy: number, crit: boolean): number {
+    if (force < 0.4 && !crit) return 0;
+    const f = clamp((force - 0.4) / 0.7, 0, 1);
+    const ms = Math.min(90, TUNE.hitStopBase + TUNE.hitStopForce * f + (crit ? 10 : 0));
+    this.requestHitStop(ms);
+    this.cam.kick(dx, dz, force + (crit ? 0.25 : 0), dy);
+    return ms;
   }
 
   private requestHitStop(ms: number): void {
@@ -964,7 +1012,8 @@ export class FightScene implements GameScene {
     }
     this.cam.addTrauma(0.6);
     this.cam.hitPunch(1.2, 0);
-    this.requestHitStop(180);
+    this.cam.kick(vx, vz, 1.3, vy);
+    this.requestHitStop(110);
     this.slowmo(0.28, 0.75);
     this.excite = 1.2;
     sfx('sfx:detach', { part, fighter: d.idx, force });
@@ -1160,7 +1209,8 @@ export class FightScene implements GameScene {
         if (big >= 1.0) {
           this.cam.hitPunch(1 + big * 0.3, e.dx);
           this.slowmo(0.45, 0.16 + 0.1 * big);
-          this.requestHitStop(60 + 50 * big);
+          this.requestHitStop(Math.min(90, 60 + 40 * big));
+          this.cam.kick(e.dx, e.dz, 0.95 + big * 0.35, 0);
           this.gl.post.pulseChroma(0.5 + 0.3 * big);
           this.arena.crowdCue('gasp', 0.5);
           if (e.id !== 'tesla' || e.down) this.replayEvent('crit', 72 + big * 8, e.x, e.y, e.z, e.dx, e.dz, spec.callout);
@@ -1176,6 +1226,7 @@ export class FightScene implements GameScene {
         this.cam.addTrauma(0.85);
         this.cam.bc.hit(e.x, 0.4, e.z, 1.5, true, false, false);
         this.requestHitStop(90);
+        this.cam.kick(0, 0, 1.4, 0);
         this.slowmo(0.35, 0.3);
         this.arena.crowdCue('gasp', 0.8);
         this.hud.callout(spec.callout, 'crit', mine);
@@ -1187,7 +1238,8 @@ export class FightScene implements GameScene {
         this.cam.addTrauma(0.9);
         this.cam.bc.hit(e.x, e.y, e.z, 1.6, true, false, false);
         this.cam.hitPunch(1.5, e.dx);
-        this.requestHitStop(130);
+        this.requestHitStop(90);
+        this.cam.kick(e.dx, e.dz, 1.5, 0);
         this.slowmo(0.3, 0.4);
         this.arena.crowdCue('gasp', 0.9);
         this.comm.say('sp_wall', a.idx);
