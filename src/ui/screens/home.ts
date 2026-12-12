@@ -6,6 +6,7 @@ import { iconEl, type IconName } from '../icons';
 import { BaseScreen, type Params } from '../screen';
 import type { GarageScene } from '../../scenes/garage';
 import { ensurePortraits, portraitEl } from '../portraits';
+import { isStarterBuild, showcaseBuild } from './title';
 
 export class HomeScreen extends BaseScreen {
   readonly id = 'home' as const;
@@ -21,8 +22,10 @@ export class HomeScreen extends BaseScreen {
     const next = cup.fights[fightIdx];
     // the next opponent's portrait is rendered first (it borrows the studio), then the player's bot goes back on the turntable
     ensurePortraits(g, [next.build]);
-    g.setBuild({ ...game.build });
-    g.setAccent(accentOf(game.build));
+    // still on the starter scrap: show the premium showcase set; once anything else is equipped it is the player's own garage bot
+    const hero = isStarterBuild(game.build) ? showcaseBuild() : game.build;
+    g.setBuild({ ...hero });
+    g.setAccent(accentOf(hero));
     app.stage.frame('home', true);
     app.setBudget(1);
     app.setMusic('menu');
