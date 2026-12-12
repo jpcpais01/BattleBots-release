@@ -591,7 +591,18 @@ export class Fighter {
   private postX = 0;
   private postZ = 0;
 
+  /** set by World while a scripted grapple places the bodies: no spring, no carried momentum */
+  kinematic = false;
+
   private stepSpring(dt: number): void {
+    if (this.kinematic) {
+      this.tgtX = this.postX = this.x;
+      this.tgtZ = this.postZ = this.z;
+      this.svx = this.svz = 0;
+      this.cOff[0].set(0, 0, 0);
+      this.cOff[1].set(0, 0, 0);
+      return;
+    }
     // stiffer for light bots; a knocked-back or falling body follows the hit almost rigidly (the impulse itself is the event)
     const w = (this.state === 'move' || this.state === 'idle' ? 30 - 8 * this.massN : 42);
     const e = Math.exp(-w * dt);

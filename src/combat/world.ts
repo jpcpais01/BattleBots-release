@@ -124,6 +124,7 @@ export class World {
       this.time += dt;
       this.matchTime += dt;
     }
+    a.kinematic = b.kinematic = this.gs.active;
     a.step(dt);
     b.step(dt);
     if (this.gs.active) this.gs.update(dt);
@@ -139,8 +140,10 @@ export class World {
       this.detect(a, b);
       this.detect(b, a);
     }
-    a.contactPass();
-    b.contactPass(1);
+    if (!this.gs.active) {
+      a.contactPass();
+      b.contactPass(1);
+    }
     if (this.live && !this.over) {
       this.tickBleed(a, dt);
       this.tickBleed(b, dt);
