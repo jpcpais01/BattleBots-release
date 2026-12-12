@@ -80,6 +80,16 @@ export class FightDirector {
   private readonly takenAt: [number[], number[]] = [[], []];
   /** stun-lock governor: flinches to shorten after this step's hits */
   private readonly gov: Array<{ f: Fighter; n: number }> = [];
+  /**
+   * the rhythm of the fight: strikes of EITHER bot that follow each other closely are one exchange. It runs for 3-8 strikes (both bots staying in the
+   * pocket, answering each other, no footwork reset in between), then both bots reset for 1-2.5 s (footwork, feints) before the next one starts
+   */
+  private exchN = 0;
+  private exchTarget = 0;
+  private exchLastT = -99;
+  private exchCoolUntil = 0;
+  /** exchanges played / strikes in them (telemetry) */
+  exchangesPlayed = 0;
 
   /** `_styles` is ignored (kept so that old callers keep compiling): temperaments are derived from the builds */
   constructor(world: World, a: Fighter, b: Fighter, _styles: unknown, difficulty: [number, number], rng: Rng) {
@@ -129,6 +139,9 @@ export class FightDirector {
       b.feel = round === 1;
     }
     this.downSeen[0] = this.downSeen[1] = false;
+    this.exchN = 0;
+    this.exchCoolUntil = 0;
+    this.exchLastT = -99;
   }
 
   private emit(kind: DirectorEvent['kind'], who: number): void {
@@ -143,6 +156,10 @@ export class FightDirector {
     this.lastStrikeT = this.t;
     const sign = ia === 0 ? 1 : -1;
     const B = this.brains;
+    const now = this.world.matchTime;
+    // a contact keeps the exchange alive; while it runs, the bot that was hit or had to block fires back within a few tenths of a second
+    this.exchLastT = now;
+    const answer = now >= this.exchCoolUntil;
     this.specials.onHit(e, atk, def);
     if (!e.blocked && !e.parried) this.temper[ia].noteHit(e.part);
     if (e.parried) {
@@ -153,9 +170,12 @@ export class FightDirector {
     if (e.blocked) {
       this.shift(sign * 0.03);
       B[ia].onResult('block');
+      if (answer) B[id].returnFire('block', 0.12);
+      else B[id].returnFire('block', 0.12 + this.exchCoolUntil - now);
       return;
     }
     B[ia].onResult('hit');
+    if (answer && !e.knockdown && !e.stagger) B[id].returnFire('hit', 0.2);
     // stun-lock governor: the more clean hits a bot has taken in the last two seconds, the shorter the flinch of the next one, so it regains
     // control (and its brain gets to cover, step out, tie up or fire back) instead of being chained through a whole string
     {
@@ -232,8 +252,32 @@ export class FightDirector {
   private onStrike(b: Brain, id: string): void {
     this.stats.strikes++;
     this.lastStrikeT = this.t;
-    void b;
     void id;
+    const now = this.world.matchTime;
+    if (now < this.exchCoolUntil) return;
+    if (now - this.exchLastT > 1.4 || this.exchN === 0) {
+      // a new exchange: its length is rolled now (a lopsided or finishing fight runs longer, a feeling-out one shorter)
+      this.exchN = 0;
+      const fin = this.isFinish() ? 2 : 0;
+      this.exchTarget = (this.round === 1 && this.roundT < this.feelUntil ? this.rng.int(2, 5) : this.rng.int(3, 9)) + fin;
+      this.exchangesPlayed++;
+      this.stats.exchanges++;
+    }
+    this.exchLastT = now;
+    this.exchN++;
+    const A = this.brains[0];
+    const B = this.brains[1];
+    if (this.exchN >= this.exchTarget) {
+      // enough: both bots take their breather (footwork, feints), then the next exchange
+      const cool = this.rng.range(1.0, 2.5);
+      this.exchCoolUntil = now + cool + 0.35;
+      this.exchN = 0;
+      A.breakOff(cool + 0.35);
+      B.breakOff(cool + 0.35);
+    } else {
+      A.engagedUntil = B.engagedUntil = now + 1.5;
+    }
+    void b;
   }
 
   /** the contest inside the clinch in progress (who has the position, see grapple.ts) */
@@ -453,14 +497,14 @@ export class FightDirector {
     if (this.phase === 'knockdown') {
       // the downed bot is back on its feet: a short standing recovery before the action resumes
       this.phase = 'recover';
-      this.recoverUntil = this.t + 1.4;
+      this.recoverUntil = this.t + 1.0;
       const idx = this.downSeen[0] ? 0 : 1;
       const dz = this.brains[idx];
       const st = this.brains[1 - idx];
       dz.hurt = this.rng.chance(0.55) ? 'cover' : 'retreat';
-      dz.hurtUntil = dz.t + 1.3;
+      dz.hurtUntil = dz.t + 1.0;
       st.goto = null;
-      st.holdUntil = st.t + 0.7;
+      st.holdUntil = st.t + 0.35;
       this.emit('getup', idx);
       this.downSeen[0] = this.downSeen[1] = false;
     }
@@ -484,7 +528,9 @@ export class FightDirector {
     if (this.phase === 'recover' && this.t >= this.recoverUntil) this.phase = 'reset';
 
     // ---- tempo: no turns. Both brains decide on their own (brain.think); the director only labels the phase and shapes the pace
-    const busy = A.busy || B.busy || fa.state === 'move' && fa.attacking || fb.state === 'move' && fb.attacking;
+    const wc = w.matchTime;
+    const inExch = this.exchN > 0 && wc - this.exchLastT < 1.4 && wc >= this.exchCoolUntil;
+    const busy = A.busy || B.busy || inExch || fa.state === 'move' && fa.attacking || fb.state === 'move' && fb.attacking;
     if (busy) {
       if (this.phase !== 'exchange' && this.phase !== 'finish' && this.phase !== 'feel') this.phase = this.isFinish() ? 'finish' : 'exchange';
     } else if (this.phase === 'exchange' || this.phase === 'finish') {
@@ -552,8 +598,8 @@ export class FightDirector {
     let bd = -1;
     for (let k = 0; k < 8; k++) {
       const ang = (k + 0.5) * (Math.PI / 4);
-      const cx = Math.cos(ang) * 3.9;
-      const cz = Math.sin(ang) * 3.9;
+      const cx = Math.cos(ang) * 3.4;
+      const cz = Math.sin(ang) * 3.4;
       const dd = Math.hypot(cx - down.x, cz - down.z) * 1.0 - Math.hypot(cx - stand.x, cz - stand.z) * 0.8;
       if (dd > bd) {
         bd = dd;
@@ -561,7 +607,7 @@ export class FightDirector {
       }
     }
     const ang = (best + 0.5) * (Math.PI / 4);
-    return { x: Math.cos(ang) * 3.9, z: Math.sin(ang) * 3.9 };
+    return { x: Math.cos(ang) * 3.4, z: Math.sin(ang) * 3.4 };
   }
 
   /**

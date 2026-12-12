@@ -183,6 +183,23 @@ export class Brain {
   private resetUntil = 0;
   /** more plans chained into the same burst */
   private burstLeft = 0;
+  /**
+   * the exchange (director): while the match clock is below this the bot is in a fight at close range: no footwork reset between its strings,
+   * a strong urge to throw again and to answer, and it reads the foe's openings sharper. The director ends it after a few strikes of both bots
+   */
+  engagedUntil = 0;
+  /** a return shot is due (match clock): the foe's strike was blocked or landed, the bot answers inside ~0.3-0.5 s instead of walking off */
+  private replyAt = -1;
+  private replyUntil = -1;
+  private replyTrade = false;
+  /** blocked contacts taken in a row without answering, and the clock of the last (a bot does not shell up for ever) */
+  private blockRun = 0;
+  private lastBlockT = -99;
+  /** own strikes blocked in a row (a bot does not hammer a wall) */
+  private ownBlocked = 0;
+  private breakNext = false;
+  /** the standing bot has played to the crowd during this count */
+  private lyingShow = false;
   private prevDist = 2;
   private prevDistT = 0;
   private closing = 0;
@@ -267,6 +284,8 @@ export class Brain {
     this.planKind = '';
     this.burstLeft = 0;
     this.takenRun = 0;
+    this.replyAt = -1;
+    this.engagedUntil = 0;
   }
 
   /** start an exchange: a plan of `len` strikes, executed as soon as the range is right */
@@ -323,11 +342,81 @@ export class Brain {
       this.beatV = this.beat * 0.5;
       this.beatT = this.t;
     }
+    this.ownBlocked = kind === 'block' ? this.ownBlocked + 1 : 0;
     if (kind === 'parry') this.endPlan();
-    else if (kind === 'block' && this.planI < this.plan.length) {
-      if (!this.rng.chance(0.5 + 0.2 * this.style.aggression * this.heat)) this.endPlan();
+    else if (kind === 'block' && this.ownBlocked >= 3) {
+      // three shots into the same guard: stop hammering the wall, step off the line and look for a way round it (low, feint, grab, special)
+      this.ownBlocked = 0;
+      this.endPlan();
+      this.breakNext = true;
+      this.burstUntil = this.t + 0.4;
+      this.burstSide = this.orbitDir;
+      this.tele.defenses.rerouteWall = (this.tele.defenses.rerouteWall ?? 0) + 1;
+    } else if (kind === 'block' && this.planI < this.plan.length) {
+      // the string goes on round the guard: mostly it carries on (low kick / body shot), now and then it is called off
+      if (!this.rng.chance(0.72 + 0.15 * this.style.aggression * this.heat)) this.endPlan();
       else this.reroute();
     }
+  }
+
+  /**
+   * the foe's strike was blocked by this bot (`block`) or landed on it (`hit`): the answer is due soon (inside ~0.3-0.5 s), the bot does not
+   * walk off into a reset. A bot that has shelled up behind the guard for two or three blocked shots answers for sure, or ties up / steps off.
+   */
+  returnFire(kind: 'hit' | 'block', delay: number): void {
+    if (this.hurt !== 'none') return;
+    const clk = this.clock();
+    const st = this.style;
+    if (kind === 'block') {
+      this.blockRun = clk - this.lastBlockT < 2.6 ? this.blockRun + 1 : 1;
+      this.lastBlockT = clk;
+    } else this.blockRun = 0;
+    if (this.blockRun >= 3 && this.rng.chance(0.45)) {
+      // three blocked shots without a word: tie up the attacker or get off the line instead of sitting behind the guard
+      this.blockRun = 0;
+      this.setHurt(this.rng.chance(0.5 + 0.5 * st.clinch) && this.armOk() ? 'clinch' : 'angle', 1.0);
+      this.tele.defenses.shellBreak = (this.tele.defenses.shellBreak ?? 0) + 1;
+      return;
+    }
+    const p = clamp(0.3 + 0.38 * st.aggression + 0.4 * st.trade + 0.25 * this.skill + (kind === 'block' ? 0.12 : -0.08) + (this.blockRun >= 2 ? 0.55 : 0), 0.3, 0.95);
+    if (!this.rng.chance(p)) return;
+    this.replyAt = clk + delay + this.rng.range(0, 0.1) + (1 - this.skill) * 0.08;
+    this.replyUntil = this.replyAt + (kind === 'hit' ? 1.0 : 0.7);
+    this.replyTrade = this.rng.chance(0.2 + 0.7 * st.trade);
+  }
+
+  /** the exchange is over for now: footwork, feints, a breather (1-2.5 s) before the next one */
+  breakOff(secs: number): void {
+    this.engagedUntil = 0;
+    this.replyAt = -1;
+    this.burstLeft = 0;
+    this.resetUntil = Math.max(this.resetUntil, this.t + secs);
+  }
+
+  private replyCheck(dist: number): void {
+    const f = this.f;
+    const o = f.opp;
+    const clk = this.clock();
+    if (clk > this.replyUntil) {
+      this.replyAt = -1;
+      return;
+    }
+    if (clk < this.replyAt || this.hurt !== 'none' || !f.canAct || this.planActive) return;
+    if (f.state === 'move') {
+      const k = f.runner.cm?.def.kind;
+      if (k !== 'defense' && k !== 'dodge') return;
+    } else if (f.state !== 'idle') return;
+    if (o.state === 'down' || o.state === 'ko' || o.state === 'clinch' || !(f.armUsable(0) || f.armUsable(1)) || f.energy < 6) {
+      this.replyAt = -1;
+      return;
+    }
+    // the foe is still in the middle of its string: a bot that is not looking to trade keeps the guard up until the gap
+    if (o.attacking && !this.replyTrade) return;
+    this.replyAt = -1;
+    if (dist > this.reachOf('cross') + 0.9) return;
+    const r = this.rng.next();
+    this.attack(r < 0.4 ? 1 : r < 0.8 ? 2 : 3, 'counter', { intent: 'exchange' });
+    this.tele.defenses.reply = (this.tele.defenses.reply ?? 0) + 1;
   }
 
   /** a shot was blocked: the rest of the string does not repeat it into the same guard, it goes round (low kick, body shot, or a feint) */
@@ -422,6 +511,7 @@ export class Brain {
     let fwd = 0;
     let side = 0;
     const lying = o.state === 'down' || o.state === 'ko';
+    if (!lying) this.lyingShow = false;
     if (this.t < this.holdUntil || lying) {
       // referee's count / round break: walk to the point, then bounce on the spot with the guard up
       const g = this.goto;
@@ -433,6 +523,11 @@ export class Brain {
       if (!g || hyp2(g.x - f.x, g.z - f.z) < 0.25) {
         fwd = Math.sin(this.t * 3.2 + this.jitterPh) * 0.22;
         side = Math.sin(this.t * 1.9 + this.jitterPh) * 0.25;
+        // at the neutral spot the standing bot bounces on its toes and, once, plays to the crowd (a flex, a shake of the shoulders) while the count runs
+        if (lying && !this.lyingShow && f.state === 'idle' && this.rng.chance(0.03)) {
+          this.lyingShow = true;
+          f.input.move = this.rng.chance(0.6) ? 'tauntFlex' : 'shakeOff';
+        }
       }
       if (lying && this.plan.length) this.endPlan();
     } else if (this.hurt !== 'none' && this.t < this.hurtUntil && !this.planActive) {
@@ -630,7 +725,7 @@ export class Brain {
       else this.blockUntil = Math.max(this.blockUntil, this.t + 0.12);
     }
     // a hurt bot still answers the foe's mistakes: a whiffed strike next to it draws a quick shot back
-    if (guard && f.canAct && (o.recovering || o.state === 'stun') && dist < this.reachOf('cross') && this.rng.chance(0.05 + 0.1 * this.skill + 0.12 * this.style.trade)) {
+    if (guard && f.canAct && (o.recovering || o.state === 'stun') && dist < this.reachOf('cross') && this.rng.chance(0.05 + 0.1 * this.skill + 0.12 * this.style.trade + (this.clock() < this.engagedUntil ? 0.06 : 0))) {
       this.hurt = 'none';
       this.attack(this.rng.int(1, 2), 'counter', { intent: 'punish' });
       this.tele.counters++;
@@ -1116,6 +1211,7 @@ export class Brain {
       this.prevDistT = this.t;
     }
     if (this.counterAt >= 0 && !this.planActive) this.counterCheck(dist);
+    if (this.replyAt >= 0 && !this.planActive) this.replyCheck(dist);
     if (this.t < this.nextThink) return;
     this.nextThink = this.t + 0.09 + rng.next() * 0.06 + (1 - skill) * 0.06;
     if (this.busy || this.hurt !== 'none' || !f.canAct) return;
@@ -1140,11 +1236,14 @@ export class Brain {
     const rattled = this.takenRun > 0 && this.t - this.lastTakenT < 1.2;
     if (rattled) rate *= 0.5;
     if (clk < this.urgeUntil) rate += this.urge;
+    // inside an exchange: both bots are in the pocket, the next string comes straight away (the director calls it off after a few strikes)
+    const engaged = clk < this.engagedUntil;
+    if (engaged) rate += 2.6 * (0.45 + 0.55 * clamp(st.aggression, 0.4, 1.3)) * this.heat;
     // impatience: when neither bot has thrown for a while (a guard-against-guard standoff) the appetite grows until somebody goes
     const lull = Math.min(this.stalled, this.foe ? this.foe.stalled : 9);
     if (lull > 1.1) rate += clamp((lull - 1.1) * 1.1, 0, 3) * (0.5 + 0.5 * st.aggression);
     // the openings are read with the reaction of the bot: a skilled bot punishes almost every one, a poor one misses many
-    const seen = rng.chance(0.5 + 0.45 * skill);
+    const seen = rng.chance(0.5 + 0.45 * skill + (engaged ? 0.15 : 0));
     const gain = 5.2 * (0.35 + 0.65 * skill) * (0.7 + 0.5 * st.counter) * (feel ? 0.6 : 1);
     // a bot that is being beaten up looks harder for the answer: a whiffed or blocked strike next to it draws the return shot
     if (seen) rate += op.open * gain * (1 + 0.3 * clamp(this.beat - 0.8, 0, 2));
@@ -1161,6 +1260,11 @@ export class Brain {
     const st = this.style;
     const rng = this.rng;
     const skill = this.skill;
+    // after three shots into a guard the next string goes round it
+    if (this.breakNext && (kind === 'exchange' || kind === 'breakGuard')) {
+      kind = 'breakGuard';
+      this.breakNext = false;
+    }
     let intent: PlanIntent = kind;
     let len = 2;
     let pk = 'exchange';
@@ -1222,6 +1326,13 @@ export class Brain {
     this.endPlan();
     this.guardLapseUntil = this.t + 0.12 + 0.25 * (1 - this.skill);
     const o = this.f.opp;
+    // inside an exchange nobody walks off: the next string (or the answer to it) follows at once
+    if (this.clock() < this.engagedUntil && o.state !== 'down' && o.state !== 'ko') {
+      this.burstLeft = 0;
+      this.resetUntil = 0;
+      this.nextThink = Math.min(this.nextThink, this.t + 0.1);
+      return;
+    }
     if (this.burstLeft > 0 && !o.blocking && o.state !== 'down') {
       this.burstLeft--;
       this.nextThink = this.t + 0.06;
