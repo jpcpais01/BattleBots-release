@@ -428,6 +428,8 @@ export class FightScene implements GameScene {
   private beginReplay(c: ReplayClip, mode: 'live' | 'break' | 'ko'): void {
     this.replayMode = mode;
     this.replay.start(c);
+    // the KO replay is shot by the broadcast replay cameras too (a dramatic angle on the finishing blow), not by the wide KO frame
+    if (mode === 'ko') this.cam.setMode('fight', true);
     const style = this.fxRng.int(0, 5);
     this.cam.bc.startReplay(c.fx, c.fy, c.fz, c.dx, c.dz, style, this.replay.duration(c));
     this.hud.setReplay(true, c.label);
@@ -447,6 +449,7 @@ export class FightScene implements GameScene {
     const m = this.replayMode;
     this.replayMode = '';
     if (m === 'break') this.hud.showRoundCard(this.round, this.fighters, this.names, this.world.round);
+    if (m === 'ko') this.beginVictory();
   }
 
   private replayEvent(kind: ReplayClip['kind'], score: number, x: number, y: number, z: number, dx: number, dz: number, label: string, detach?: ReplayDetach): void {

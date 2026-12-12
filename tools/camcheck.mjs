@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Broadcast camera check (v2): plays a match frame by frame and measures what the camera director promises.
 //   node tools/camcheck.mjs <tag> <seed> [--a talon --b aegis --styleA aggressor --styleB counter --theme rustbelt]
-//        [--secs 62] [--stride 3] [--w 844 --h 390 --scale 0.4 --dpr 1 --quality low] [--sheet 10 --win 30,42 --out /tmp/g2/cc] [--skipTo fight]
+//        [--secs 62] [--koAt 8] [--stride 3] [--w 844 --h 390 --scale 0.4 --dpr 1 --quality low] [--sheet 10 --win 30,42 --out /tmp/g2/cc] [--skipTo fight]
 // Serves are expected on GFX_PORT (default 5741, a production build). The layout runs at the real viewport (so the HUD band is the real one:
 // it is measured from the DOM) while --scale shrinks only the render resolution, which keeps the run fast.
 // Per sampled frame:
@@ -30,6 +30,7 @@ const pin = flag('pin', '');
 const win = flag('win', '').split(',').map(Number);
 const skipTo = flag('skipTo', 'fight');
 const difficulty = flag('difficulty', '3');
+const koAt = Number(flag('koAt', '0')); // force a KO of fighter 2 at this time (s) to test the KO / replay / victory / stretcher cameras
 const [tag = 'cc', seed = '1'] = args;
 const PORT = Number(process.env.GFX_PORT ?? 5741);
 mkdirSync(out, { recursive: true });
@@ -69,7 +70,7 @@ await page.evaluate((hud) => {
     shots: {}, // per shot: samples
     occ: { arena: 0, bot: 0, anyRay: 0, headHidden: 0, bodyHidden: 0, fullHidden: 0, headHiddenByBot: 0, headHiddenByArena: 0 },
     occByShot: {}, // shot -> { n, headHidden, bodyHidden, fullHidden, anyRay }
-    fr: { headInHud: 0, feetLow: 0, xOut: 0, behind: 0, any: 0, headTop: -9 },
+    fr: { headInHud: 0, feetLow: 0, xOut: 0, behind: 0, any: 0, headTop: -9, postNear: 0 },
     frByShot: {}, elev: {}, minY: 99, maxY: 0, maxR: 0, fovMin: 99, fovMax: 0, minDist: 99, rows: [], bad: [],
     kick: { maxRoll: 0 }, shotSeq: [], minRoll: 0, badHud: [],
   };
@@ -154,6 +155,15 @@ await page.evaluate((hud) => {
       if (tmp2.y < -0.93) feetLow = true;
       if (Math.abs(tmp2.x) > 0.97) xOut = true;
     }
+    // a corner post close to the lens and inside the picture (a big dark column in the foreground)
+    if (!['victory', 'stretcher', 'closeup', 'ko'].includes(shot)) {
+      let near = false;
+      for (let k = 0; k < 8; k++) {
+        const th = (k + 0.5) * (Math.PI / 4), px = Math.cos(th) * 5.36, pz = Math.sin(th) * 5.36;
+        if (Math.hypot(px - P.x, pz - P.z, Math.max(0, P.y - 2.55)) < 2.0) { tmp2.set(px, 1.5, pz); tmp2.project(cam); if (tmp2.z < 1 && Math.abs(tmp2.x) < 1.05) near = true; }
+      }
+      if (near) c.fr.postNear++;
+    }
     if (inHud) { c.fr.headInHud++; fb.headInHud++; if (c.badHud.length < 40) c.badHud.push({ t: +c.t.toFixed(2), shot, dir: s.director.phase, ndc: bots.map((q) => { tmp2.copy(q.head); tmp2.y += 0.28; tmp2.project(cam); return [+tmp2.x.toFixed(2), +tmp2.y.toFixed(2)]; }), fov: +cam.fov.toFixed(1) }); }
     if (feetLow) { c.fr.feetLow++; fb.feetLow++; }
     if (xOut) { c.fr.xOut++; fb.xOut++; }
@@ -197,7 +207,9 @@ const iters = Math.round((secs * 60) / stride);
 const dt = stride / 60;
 const t0 = Date.now();
 const rows = [];
+let koDone = false;
 for (let i = 0; i < iters; i++) {
+  if (koAt && !koDone && i * dt >= koAt) { koDone = true; await page.evaluate(() => __bb.scene().world.forceKO(1, 'CORE_COLLAPSE')); }
   await page.evaluate((n) => __bb.step(n), stride);
   const row = await page.evaluate((dt) => window.__ccSample(dt), dt);
   if (sheet && i % sheet === 0 && (win.length < 2 || (i * dt >= win[0] && i * dt <= win[1]))) { const fn = `${out}/${tag}_f${String(Math.floor(i / sheet)).padStart(4, '0')}.png`; await page.screenshot({ path: fn }); rows.push({ ...row, file: fn }); }
@@ -222,14 +234,14 @@ if (logs.length) res.logs = logs.slice(0, 6);
 writeFileSync(`${out}/${tag}.json`, JSON.stringify(res, null, 1));
 if (sheet) writeFileSync(`${out}/${tag}_rows.json`, JSON.stringify(rows));
 // shots ended by a replay or a knockdown are event cuts; the rhythm numbers are the director's own
-const lens = res.cutLens.filter((c) => !['replay', 'knock'].includes(c.next) && !['replay', 'knock'].includes(c.shot)).map((c) => c.len);
+const lens = res.cutLens.filter((c) => !['replay', 'knock', 'impact'].includes(c.next) && !['replay', 'knock'].includes(c.shot)).map((c) => c.len);
 const shortCuts = lens.filter((l) => l < 1.5).length;
 const pct = (v) => +((100 * v) / Math.max(1, res.n)).toFixed(2);
 const sumBy = (o, k) => Object.fromEntries(Object.entries(o).filter(([, v]) => v[k]).map(([s, v]) => [s, v[k]]));
 console.log(JSON.stringify({
   tag, seed, vp: `${W}x${H}`, hudBand: { top: +res.hud.topNdc.toFixed(3), bot: +res.hud.botNdc.toFixed(3) }, samples: res.n,
   occ: { anyRay: res.occ.anyRay, arena: res.occ.arena, bot: res.occ.bot, headHidden: res.occ.headHidden, bodyHidden: res.occ.bodyHidden, fullHidden: res.occ.fullHidden, anyRayPct: pct(res.occ.anyRay), byShot: sumBy(res.occByShot, 'headHidden'), fullByShot: sumBy(res.occByShot, 'fullHidden') },
-  frame: { headInHud: res.fr.headInHud, feetLow: res.fr.feetLow, xOut: res.fr.xOut, any: res.fr.any, maxHeadNdc: +res.fr.headTop.toFixed(3), hudByShot: sumBy(res.frByShot, 'headInHud') },
+  frame: { postNear: res.fr.postNear, headInHud: res.fr.headInHud, feetLow: res.fr.feetLow, xOut: res.fr.xOut, any: res.fr.any, maxHeadNdc: +res.fr.headTop.toFixed(3), hudByShot: sumBy(res.frByShot, 'headInHud') },
   shots: res.shots, elev: res.elev, cuts: lens.length, shortCuts, lenMin: Math.min(...lens), lenAvg: +(lens.reduce((a, b) => a + b, 0) / Math.max(1, lens.length)).toFixed(2), cutsPerMin: +((lens.length * 60) / secs).toFixed(1),
   minD: res.minDistToBot, maxR: res.maxCamRadius, camY: res.camY, fov: res.fov, accMax: res.accMax, accAvg: res.accAvg, velMax: res.velMax,
   tele: { cutWhy: res.tele.cutWhy, frames: res.tele.frames, msAvg: +(res.tele.ms / Math.max(1, res.tele.frames)).toFixed(3), msMax: +res.tele.msMax.toFixed(2), blocked: res.tele.blocked, why: res.tele.why, fixes: res.tele.fixes, noPlace: res.tele.noPlace, impacts: res.tele.impacts, cuts: res.tele.cuts },
