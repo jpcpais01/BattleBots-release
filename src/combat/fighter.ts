@@ -837,8 +837,8 @@ export class Fighter {
       } else if (this.state === 'idle' && hyp2(fwd, side) < 0.12) {
         const w = 1 - 0.45 * this.massN;
         const ph = this.idx * 2.1;
-        fwd += 0.2 * w * Math.sin(this.t * 3.7 + ph) + 0.08 * w * Math.sin(this.t * 1.3 + ph * 1.7);
-        side += 0.16 * w * Math.sin(this.t * 2.1 + ph * 0.6);
+        fwd += 0.28 * w * Math.sin(this.t * 3.7 + ph) + 0.12 * w * Math.sin(this.t * 1.3 + ph * 1.7);
+        side += 0.22 * w * Math.sin(this.t * 2.1 + ph * 0.6);
       }
     }
     if (this.state === 'move' && r.cm) speedMul = r.cm.def.moveMul ?? (r.cm.def.kind === 'strike' || r.cm.def.kind === 'special' ? 0.12 : r.cm.def.kind === 'taunt' || r.cm.def.kind === 'victory' ? 0 : 0.1);

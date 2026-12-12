@@ -377,13 +377,14 @@ export class Animator {
       if (this.shiftT <= 0) {
         const h = Math.sin(t * 12.9898 + this.phase * 78.233) * 43758.5453;
         const r = h - Math.floor(h);
-        this.shiftT = 0.9 + 1.4 * r;
+        this.shiftT = 0.6 + 0.9 * r;
         const sg = r < 0.5 ? -1 : 1;
         const rs = this.react;
-        if (r < 0.3) { rs.kick(RS.chY, sg * 1.3); rs.kick(RS.a0Z, 0.9); }
-        else if (r < 0.55) { rs.kick(RS.hdP, 1.6); rs.kick(RS.drop, 0.5); }
-        else if (r < 0.8) { rs.kick(RS.spY, sg * 1.0); rs.kick(RS.a1Y, 0.7); }
-        else { rs.kick(RS.chR, sg * 0.9); rs.kick(RS.pvX, sg * 0.25); }
+        // shoulder feint with a lead-hand pump, a head dip, a rear-hand pump with a torso turn, a hip shift
+        if (r < 0.3) { rs.kick(RS.chY, sg * 1.8); rs.kick(RS.a0Z, 1.5); rs.kick(RS.chP, 0.8); }
+        else if (r < 0.55) { rs.kick(RS.hdP, 2.0); rs.kick(RS.drop, 0.8); rs.kick(RS.chP, 0.6); }
+        else if (r < 0.8) { rs.kick(RS.spY, sg * 1.4); rs.kick(RS.a1Y, 1.0); rs.kick(RS.a1Z, 0.9); }
+        else { rs.kick(RS.chR, sg * 1.2); rs.kick(RS.pvX, sg * 0.4); }
       }
     }
     // heels: lifted at the top of the bounce (toes stay planted)
