@@ -74,9 +74,12 @@ void main(){
       p.y = floorY + h;
     }
   }
-  if (p.y < floorY) p.y = floorY;
   float ease = 1.0 - (1.0 - k) * (1.0 - k);
   float size = mix(aLife.z, aLife.w, ease);
+  // soft smoke: a big opaque billboard centred on the floor would be cut by it in a hard line, so lift smoke / dust / steam sprites by a third of
+  // their size (their faded rim then ends above the floor) and let them thin out over the last bit of the lift
+  if (addv < 0.5 && aMisc.w < 0.5 && bounceFlag < 0.5) p.y = max(p.y, floorY + min(size * 0.34, 0.26));
+  if (p.y < floorY) p.y = floorY;
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   vec2 q = position.xy;
   if (aMisc.w > 0.5) {
@@ -491,6 +494,12 @@ export class Particles {
     this.decals.addDirected(DECAL.scorch, x, z, size, this.clock + delay, 12, heading, r, g, b);
   }
 
+  /** a web of fissures with a dark crater (the quake stomp): the cracks glow `r,g,b` for a moment and stay as scars for `life` s */
+  crack(x: number, z: number, radius: number, life = 9, r = 2.2, g = 0.8, b = 0.25): void {
+    if (x * x + z * z > 5.6 * 5.6) return;
+    this.decals.add(DECAL.crack, x, z, radius, this.clock, life, r, g, b, 1);
+  }
+
   /** the floor lights up under a flash for an instant */
   floorLight(x: number, z: number, radius: number, strength: number, r: number, g: number, b: number, life = 0.22): void {
     if (x * x + z * z > 5.2 * 5.2) return;
@@ -728,6 +737,25 @@ export class Particles {
         x + Math.cos(a) * rr, y, z + Math.sin(a) * rr, this.rr(-1, 1) * speed * 0.3, this.rr(-0.5, 1) * speed, this.rr(-1, 1) * speed * 0.3,
         this.rr(2.2, 4.2), 0.11, 0.1, c[0], c[1], c[2], 1, c[0], c[1], c[2], 1, 2.4, 1.9, this.rr(-9, 9), 0, TILE.paper, 0,
       );
+    }
+  }
+
+  /**
+   * victory pyro (not wired to a caller yet, call it from the KO/victory moment): two confetti cannons that pop up and fan out, a sparkler fountain and
+   * a few star bursts. `scale` 1 = full; the cost is about 90 particles.
+   */
+  victoryBurst(x: number, z: number, scale = 1): void {
+    const k = Math.max(0.4, scale) * (this.kd < 0.7 ? 0.6 : 1);
+    for (let s = -1; s <= 1; s += 2) {
+      const cx = x + s * 1.6;
+      this.confetti(cx, 0.3, z, Math.round(22 * k), 0.15, 7.5);
+      this.emit(cx, 0.3, z, 0, 0, 0, 0.18, 0.4, 1.3, 2.6, 2.0, 1.0, 0.9, 1.2, 0.7, 0.3, 0, 0, 0, 0, 0, TILE.flare, 1);
+      for (let i = 0, n = Math.round(14 * k); i < n; i++) {
+        this.emit(cx, 0.3, z, this.rr(-0.8, 0.8), this.rr(4, 8), this.rr(-0.8, 0.8), this.rr(0.6, 1.2), 0.1, 0.03, 2.8, 2.2, 1.2, 1, 1.4, 0.5, 0.1, 0.8, 9.8, 0.5, 0, 3.6, TILE.streak, 1, 1);
+      }
+    }
+    for (let i = 0, n = Math.round(3 * k); i < n; i++) {
+      this.emit(x + this.rr(-1.2, 1.2), 3.2 + this.rr(0, 1), z + this.rr(-0.8, 0.8), 0, 0, 0, 0.5, 0.4, 2.0, this.rr(1, 2.6), this.rr(0.8, 2), this.rr(0.4, 2.4), 0.9, 0.3, 0.2, 0.2, 0, 0, 0, this.rr(-1, 1), 0, TILE.burst, 1);
     }
   }
 

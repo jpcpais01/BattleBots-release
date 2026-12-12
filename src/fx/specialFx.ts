@@ -347,6 +347,58 @@ export class SpecialFx {
       this.P.emit(x + Math.cos(a) * 0.2, 0.06, z + Math.sin(a) * 0.2, Math.cos(a) * s, this.rr(0.15, 0.6), Math.sin(a) * s, this.rr(0.6, 1.0), size * 0.5, size * 1.7, 0.62, 0.55, 0.46, 0.5, 0.42, 0.38, 0.33, 0, -0.1, 2.6, this.rr(-1, 1), 0, TILE.dust, 0);
     }
   }
+  /** a ring of streaks in the plane perpendicular to the horizontal direction (dx,dz): a shock disc that reads from every camera angle */
+  private discBurst(x: number, y: number, z: number, dx: number, dz: number, n: number, speed: number, r: number, g: number, b: number, life = 0.3, size = 0.14): void {
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * 6.283 + this.rr(-0.14, 0.14);
+      const cu = Math.cos(a) * speed * this.rr(0.8, 1.15);
+      const sv = Math.sin(a) * speed * this.rr(0.8, 1.15);
+      this.P.emit(
+        x, y, z, -dz * sv + dx * speed * 0.12, cu, dx * sv + dz * speed * 0.12, life * this.rr(0.8, 1.15), size, size * 0.35, r, g, b, 1, r * 0.35, g * 0.3, b * 0.3, 0,
+        0, 2.6, 0, 3.8, TILE.streak, 1,
+      );
+    }
+  }
+  /** slow glowing embers that drift up and cool from orange to dull red */
+  private embers(x: number, y: number, z: number, n: number, spread: number, rise: number): void {
+    for (let i = 0; i < n; i++) {
+      this.P.emit(
+        x + this.rr(-0.06, 0.06), y, z + this.rr(-0.06, 0.06), this.rr(-1, 1) * spread, rise * this.rr(0.5, 1.4), this.rr(-1, 1) * spread,
+        this.rr(0.8, 1.7), 0.055, 0.012, 2.8, 1.25, 0.3, 1, 0.8, 0.1, 0.02, 0.2, -1.4, 0.8, 0, 0, TILE.dot, 1,
+      );
+    }
+  }
+  /** soft pale vapour that stays where it was born (contrails, condensation) */
+  private vapor(x: number, y: number, z: number, n: number, size: number, r: number, g: number, b: number, life = 0.9, a = 0.4): void {
+    for (let i = 0; i < n; i++) {
+      this.P.emit(
+        x + this.rr(-0.05, 0.05), y + this.rr(-0.05, 0.05), z + this.rr(-0.05, 0.05), this.rr(-0.3, 0.3), this.rr(0, 0.3), this.rr(-0.3, 0.3),
+        life * this.rr(0.8, 1.2), size * 0.5, size * 2.0, r, g, b, a, r * 0.6, g * 0.65, b * 0.7, 0, -0.1, 1.4, this.rr(-1, 1), 0, this.rnd() < 0.5 ? TILE.smoke : TILE.smoke2, 0,
+      );
+    }
+  }
+  /** an electric bolt with side forks: the main trunk and two short branches */
+  private forkBolt(ax: number, ay: number, az: number, bx: number, by: number, bz: number, r: number, g: number, b: number, w = 0.2): void {
+    this.bolt(ax, ay, az, bx, by, bz, 8, 0.14, r, g, b, w);
+    for (let i = 0; i < 2; i++) {
+      const k = this.rr(0.3, 0.75);
+      const px = ax + (bx - ax) * k + this.rr(-0.06, 0.06);
+      const py = ay + (by - ay) * k + this.rr(-0.06, 0.06);
+      const pz = az + (bz - az) * k + this.rr(-0.06, 0.06);
+      const L = this.rr(0.3, 0.55);
+      this.bolt(px, py, pz, px + this.rr(-1, 1) * L, py + this.rr(-0.6, 0.8) * L, pz + this.rr(-1, 1) * L, 4, 0.07, r, g, b, w * 0.6);
+    }
+  }
+  /** three long crossing streaks in the plane facing (dx,dz): the gash of a blade */
+  private gash(x: number, y: number, z: number, dx: number, dz: number, r: number, g: number, b: number): void {
+    for (let i = 0; i < 3; i++) {
+      const a = -0.7 + i * 0.7 + this.rr(-0.12, 0.12);
+      const s = 12 * this.rr(0.9, 1.2);
+      const ux = -dz;
+      const uz = dx;
+      this.P.emit(x - ux * Math.cos(a) * 0.2, y - Math.sin(a) * 0.2, z - uz * Math.cos(a) * 0.2, ux * Math.cos(a) * s, Math.sin(a) * s, uz * Math.cos(a) * s, 0.2, 0.26, 0.05, 2.6, 2.2, 2.2, 1, r, g, b, 0, 0, 3.2, 0, 5.5, TILE.streak, 1);
+    }
+  }
   /** a jagged bolt of stretched streaks: bright white core with a coloured glow, lives one flicker */
   private bolt(ax: number, ay: number, az: number, bx: number, by: number, bz: number, segs: number, amp: number, r: number, g: number, b: number, w = 0.22): void {
     let px = ax;
@@ -430,49 +482,93 @@ export class SpecialFx {
     const fz = Math.cos(f.yaw);
     switch (id) {
       case 'piston':
+        // Kodiak: amber / steel / white steam. The ram vents pressure, then fires.
         if (stage === 'charge') {
-          if (this.sock(f, `fist.${this.fistSide(f)}.device`, _a)) this.P.steam(_a.x, _a.y, _a.z, 0, 0.6, 0, this.n(6), 1.4, 0.2);
+          if (this.sock(f, `fist.${this.fistSide(f)}.device`, _a)) {
+            this.P.steam(_a.x, _a.y, _a.z, -fz * 0.8, 0.7, fx * 0.8, this.n(5), 1.9, 0.24);
+            this.P.steam(_a.x, _a.y, _a.z, fz * 0.8, 0.7, -fx * 0.8, this.n(5), 1.9, 0.24);
+            this.glow(_a.x, _a.y, _a.z, 0.3, 2.4, 1.2, 0.3, 0.2);
+          }
         } else if (stage === 'fire' && this.sock(f, `fist.${this.fistSide(f)}.strike`, _a)) {
           this.flare(_a.x, _a.y, _a.z, 0.9, 2.6, 1.7, 0.7, 0.18);
-          this.streaks(_a.x, _a.y, _a.z, fx, 0, fz, this.n(12), 10, 0.7, 2.6, 1.6, 0.5, 0.3, 0.14);
-          this.P.steam(_a.x, _a.y, _a.z, fx * 0.4, 0.2, fz * 0.4, this.n(6), 2.6, 0.24);
+          this.discBurst(_a.x, _a.y, _a.z, fx, fz, this.n(16), 7.5, 2.6, 1.7, 0.6, 0.3, 0.15);
+          this.streaks(_a.x, _a.y, _a.z, fx, 0, fz, this.n(10), 11, 0.6, 2.6, 1.6, 0.5, 0.3, 0.14);
+          this.P.steam(_a.x, _a.y, _a.z, fx * 0.5, 0.2, fz * 0.5, this.n(8), 3.2, 0.3);
+          this.vapor(_a.x, _a.y, _a.z, this.n(2), 0.25, 0.9, 0.9, 0.92, 0.6, 0.35);
         }
         break;
       case 'jet':
+        // Zephyr: ion-blue thrusters
         if (stage === 'charge') {
-          for (const s of ['L', 'R']) if (this.sock(f, `fist.${s}.thruster`, _a)) this.flare(_a.x, _a.y, _a.z, 0.5, 0.9, 1.6, 2.8, 0.2);
+          for (const s of ['L', 'R']) {
+            if (!this.sock(f, `fist.${s}.thruster`, _a)) continue;
+            this.flare(_a.x, _a.y, _a.z, 0.55, 0.9, 1.6, 2.8, 0.2);
+            this.discBurst(_a.x, _a.y, _a.z, -fx, -fz, this.n(8), 4.5, 0.6, 1.3, 2.6, 0.22, 0.1);
+          }
         } else if (stage === 'fire' && this.sock(f, `fist.${this.fistSide(f)}.strike`, _a)) {
-          this.flare(_a.x, _a.y, _a.z, 0.8, 1.2, 1.8, 2.8, 0.18);
-          this.ringBb(_a.x, _a.y, _a.z, 0.2, 1.4, 0.6, 1.2, 2.6, 0.3);
+          this.flare(_a.x, _a.y, _a.z, 0.9, 1.2, 1.8, 2.8, 0.18);
+          this.ringBb(_a.x, _a.y, _a.z, 0.2, 1.5, 0.6, 1.2, 2.6, 0.3);
+          this.discBurst(_a.x, _a.y, _a.z, fx, fz, this.n(16), 8.5, 0.7, 1.5, 2.8, 0.3, 0.14);
+          this.vapor(_a.x, _a.y, _a.z, this.n(3), 0.3, 0.75, 0.9, 1.0, 0.7, 0.35);
         }
         break;
       case 'saw':
-        if (stage === 'charge' && this.sock(f, `fist.${this.fistSide(f)}.strike`, _a)) this.P.sparks(_a.x, _a.y, _a.z, 0, 0.5, 0, this.n(10), 2.4);
+        // Talon: red-hot steel, a shower of orange sparks
+        if (stage === 'charge' && this.sock(f, `fist.${this.fistSide(f)}.strike`, _a)) {
+          this.P.sparks(_a.x, _a.y, _a.z, 0, 0.5, 0, this.n(12), 2.6, 2.6, 0.9, 0.3);
+          this.glow(_a.x, _a.y, _a.z, 0.4, 2.6, 0.5, 0.15, 0.18);
+          this.ringBb(_a.x, _a.y, _a.z, 0.1, 0.7, 2.2, 0.5, 0.2, 0.22);
+        }
         break;
       case 'tesla':
+        // Volta: blue-white lightning; a forked bolt leaps off the knuckles
         if (stage === 'fire' && this.sock(f, `fist.${this.fistSide(f)}.strike`, _a)) {
-          this.flare(_a.x, _a.y, _a.z, 1.0, 1.0, 1.8, 2.8, 0.2);
-          // the arc leaps ahead of the fist
-          for (let i = 0; i < 3; i++) this.bolt(_a.x, _a.y, _a.z, _a.x + fx * 1.4 + this.rr(-0.3, 0.3), _a.y + this.rr(-0.25, 0.3), _a.z + fz * 1.4 + this.rr(-0.3, 0.3), 7, 0.16, 0.5, 1.2, 2.6, 0.2);
+          this.flare(_a.x, _a.y, _a.z, 1.1, 1.0, 1.8, 2.8, 0.2);
+          f.opp.bot.joints.chest.getWorldPosition(_b);
+          const far = Math.hypot(_b.x - _a.x, _b.z - _a.z) < 3.2;
+          const tx = far ? _b.x : _a.x + fx * 1.4;
+          const ty = far ? _b.y : _a.y;
+          const tz = far ? _b.z : _a.z + fz * 1.4;
+          this.forkBolt(_a.x, _a.y, _a.z, tx - fx * 0.1, ty, tz - fz * 0.1, 0.5, 1.2, 2.6, 0.26);
+          for (let i = 0; i < 2; i++) this.bolt(_a.x, _a.y, _a.z, _a.x + fx * 1.0 + this.rr(-0.4, 0.4), _a.y + this.rr(-0.3, 0.4), _a.z + fz * 1.0 + this.rr(-0.4, 0.4), 6, 0.14, 0.5, 1.2, 2.6, 0.18);
+          this.P.sparks(_a.x, _a.y, _a.z, fx, 0.2, fz, this.n(10), 3.4, 0.5, 1.2, 2.4);
         }
         break;
       case 'wreck':
+        // Scrapyard: rust, soot, heavy dust
         if (stage === 'fire' && this.sock(f, `fist.${this.fistSide(f)}.strike`, _a)) {
-          this.flare(_a.x, _a.y, _a.z, 0.8, 2.0, 1.2, 0.5, 0.16);
-          this.smoke(_a.x, _a.y, _a.z, this.n(3), 0.3, 0.3, 0.3);
+          this.flare(_a.x, _a.y, _a.z, 0.7, 2.0, 1.2, 0.5, 0.16);
+          this.smoke(_a.x, _a.y, _a.z, this.n(4), 0.3, 0.3, 0.3);
+          this.P.sparks(_a.x, _a.y, _a.z, fx, 0.1, fz, this.n(10), 3.4, 2.2, 1.0, 0.35);
         }
         break;
       case 'knee':
+        // Zephyr legs: a hot orange rocket, soot trail, ignition flash
         if (stage === 'boost') {
-          for (const sd of ['L', 'R']) if (this.legSock(f, sd, 'booster', _a)) this.flare(_a.x, _a.y, _a.z, 0.7, 0.9, 1.7, 2.8, 0.2);
-          this.dustRing(f.x, f.z, this.n(10), 2.2, 0.4);
+          for (const sd of ['L', 'R']) {
+            if (!this.legSock(f, sd, 'booster', _a)) continue;
+            this.flare(_a.x, _a.y, _a.z, 1.0, 2.8, 2.0, 1.0, 0.2);
+            this.ringBb(_a.x, _a.y, _a.z, 0.15, 1.2, 2.4, 1.3, 0.6, 0.26);
+            this.smoke(_a.x - fx * 0.2, _a.y, _a.z - fz * 0.2, this.n(3), 0.3, 0.32, 0.25);
+            this.embers(_a.x, _a.y, _a.z, this.n(5), 1.0, 1.0);
+          }
+          this.dustRing(f.x, f.z, this.n(12), 2.4, 0.4);
+          this.P.floorLight(f.x, f.z, 1.6, 0.5, 2.2, 1.2, 0.5, 0.3);
         }
         break;
       case 'quake':
-        if (stage === 'fire') this.dustRing(f.x + fx * 0.3, f.z + fz * 0.3, this.n(8), 1.4, 0.35);
+        // Kodiak legs: the stomp lands, grit sprays (the big moment is the 'shock' event)
+        if (stage === 'fire') {
+          this.dustRing(f.x + fx * 0.3, f.z + fz * 0.3, this.n(8), 1.4, 0.35);
+          this.P.chips(f.x + fx * 0.35, 0.1, f.z + fz * 0.35, this.n(6), 2.4, 0.45, 0.4, 0.36);
+        }
         break;
       case 'flame':
-        if (stage === 'cone' && this.sock(f, `foot.${this.legSide(f)}.sole`, _a)) this.flare(_a.x, _a.y, _a.z, 0.8, 2.6, 1.3, 0.4, 0.2);
+        if (stage === 'cone' && this.sock(f, `foot.${this.legSide(f)}.sole`, _a)) {
+          this.flare(_a.x, _a.y, _a.z, 0.9, 2.6, 1.3, 0.4, 0.2);
+          this.embers(_a.x, _a.y, _a.z, this.n(8), 1.6, 1.2);
+          this.smoke(_a.x, _a.y + 0.1, _a.z, this.n(3), 0.3, 0.2, 0.7);
+        }
         break;
       default:
         break;
@@ -488,34 +584,43 @@ export class SpecialFx {
         this.hit(e);
         break;
       case 'shock': {
-        // Earthquake: expanding flat rings, a cracked disc, a radial wall of dust, debris
-        this.startRing(0, e.x, e.z, 0.4, 3.4, 0.55, 2.4, 1.5, 0.6, 1);
-        this.startRing(0, e.x, e.z, 0.3, 2.2, 0.4, 2.4, 2.2, 1.6, 0.7);
-        this.startRing(-1, e.x, e.z, 3.2, 3.5, 1.5, 1.4, 1.0, 0.6, 0.65, 0.04);
+        // Earthquake: the floor splits (crack decal + a dim dusty pressure ring), a wall of dust, flying rubble. No bright flash on purpose:
+        // the old floor flash whited out half the screen.
+        this.startRing(0, e.x, e.z, 0.4, 3.6, 0.6, 1.05, 0.72, 0.42, 0.5);
+        this.startRing(0, e.x, e.z, 0.3, 2.3, 0.42, 0.85, 0.7, 0.5, 0.32);
+        this.P.crack(e.x, e.z, 2.9, 11, 2.0, 0.7, 0.2);
         this.dustRing(e.x, e.z, this.n(30), 5.6, 0.55);
         this.dustRing(e.x, e.z, this.n(16), 3.0, 0.4);
-        this.P.chips(e.x, 0.15, e.z, this.n(16), 3.6, 0.5, 0.45, 0.4);
-        this.P.sparks(e.x, 0.1, e.z, 0, 0.7, 0, this.n(26), 4.8, 2.4, 1.3, 0.4);
-        this.flare(e.x, 0.25, e.z, 1.3, 2.6, 1.8, 0.8, 0.2);
-        this.ringBb(e.x, 0.4, e.z, 0.4, 2.2, 2.0, 1.4, 0.7, 0.35);
+        this.P.chips(e.x, 0.15, e.z, this.n(22), 4.2, 0.42, 0.38, 0.34);
+        this.P.sparks(e.x, 0.1, e.z, 0, 0.7, 0, this.n(9), 3.4, 1.9, 0.9, 0.35);
+        this.flare(e.x, 0.25, e.z, 0.55, 1.2, 0.85, 0.45, 0.12);
+        this.ringBb(e.x, 0.4, e.z, 0.3, 1.9, 0.8, 0.62, 0.42, 0.3);
+        this.smoke(e.x, 0.15, e.z, this.n(6), 0.5, 0.3, 0.5);
         break;
       }
       case 'wall': {
-        this.startRing(0, e.x, e.z, 0.3, 2.4, 0.45, 1.0, 1.9, 2.6, 0.9, 0.5);
-        this.flare(e.x, e.y, e.z, 1.6, 1.2, 1.9, 2.8, 0.22);
+        this.startRing(0, e.x, e.z, 0.3, 2.4, 0.45, 0.8, 1.5, 2.2, 0.7, 0.5);
+        this.flare(e.x, e.y, e.z, 1.4, 1.2, 1.9, 2.8, 0.22);
         this.ringBb(e.x, e.y, e.z, 0.3, 2.6, 0.6, 1.4, 2.6, 0.4);
+        this.discBurst(e.x, e.y, e.z, dx, dz, this.n(18), 6, 0.7, 1.5, 2.8, 0.3, 0.14);
         this.P.sparks(e.x, e.y, e.z, -dx, 0.3, -dz, this.n(34), 5.2, 1.2, 1.9, 2.8);
-        this.P.chips(e.x, e.y, e.z, this.n(14), 3.4, 0.5, 0.5, 0.52);
+        this.P.chips(e.x, e.y, e.z, this.n(18), 3.8, 0.5, 0.5, 0.52);
         this.dustRing(e.x, e.z, this.n(14), 2.8, 0.5);
+        this.smoke(e.x, e.y, e.z, this.n(4), 0.4, 0.4, 0.3);
         break;
       }
       case 'ignite':
         this.P.impactFlash(e.x, e.y, e.z, 0.9, 2.6, 1.3, 0.4);
         this.flames(e.x, e.y, e.z, 0, 1, 0, this.n(10), 2.2, 0.8, 0.45, false, 0.5);
+        this.embers(e.x, e.y, e.z, this.n(8), 1.2, 1.4);
+        this.smoke(e.x, e.y + 0.2, e.z, this.n(3), 0.3, 0.14, 0.9);
+        this.P.scuff(e.x, e.z, 0.55, this.rr(0, 6.28), 0, 2.2, 0.8, 0.2);
         break;
       case 'trip': {
         this.P.arcs(e.x, 0.2, e.z, this.n(14), 3.4);
         this.startRing(0, e.x, e.z, 0.2, 1.8, 0.4, 0.5, 1.3, 2.6, 0.9);
+        this.P.floorLight(e.x, e.z, 1.5, 0.7, 0.5, 1.0, 2.4, 0.3);
+        this.P.scuff(e.x, e.z, 0.45, this.rr(0, 6.28), 0, 0.5, 1.1, 2.6);
         this.elec[e.def!.idx] = this.P.time + 0.7;
         break;
       }
@@ -524,10 +629,13 @@ export class SpecialFx {
         this.flare(e.x, e.y, e.z, 1.3, 1.0, 1.8, 2.8, 0.22);
         this.P.arcs(e.x, e.y, e.z, this.n(18), 4);
         this.chainBolts(e.def!, 5);
+        this.P.floorLight(e.def!.x, e.def!.z, 1.6, 0.6, 0.5, 1.0, 2.4, 0.3);
+        this.P.scuff(e.def!.x, e.def!.z, 0.4, this.rr(0, 6.28), 0, 0.5, 1.1, 2.6);
         break;
       case 'parry':
         this.flare(e.x, e.y, e.z, 1.2, 0.9, 2.0, 2.8, 0.2);
         this.ringBb(e.x, e.y, e.z, 0.25, 1.9, 0.5, 1.6, 2.6, 0.38);
+        this.discBurst(e.x, e.y, e.z, dx, dz, this.n(14), 5.5, 0.6, 1.6, 2.8, 0.28, 0.12);
         this.P.sparks(e.x, e.y, e.z, -dx, 0.3, -dz, this.n(24), 5, 0.8, 2.0, 2.8);
         this.shieldUntil[e.def!.idx] = this.P.time + 0.5;
         break;
@@ -547,67 +655,98 @@ export class SpecialFx {
     }
     switch (e.id) {
       case 'piston':
+        // a telescoping blast: an expanding disc of streaks, a billboard ring, steam venting back, dust shockwave on the floor
         this.flare(x, y, z, 1.0, 2.6, 1.8, 0.8, 0.14);
         this.ringBb(x, y, z, 0.2, 2.6, 2.4, 1.4, 0.5, 0.42);
-        this.streaks(x, y, z, dx, 0.15, dz, this.n(18), 11, 0.9, 2.6, 1.5, 0.5, 0.34, 0.15);
-        this.P.sparks(x, y, z, dx, 0.3, dz, this.n(24), 6);
+        this.discBurst(x, y, z, dx, dz, this.n(22), 8, 2.6, 1.6, 0.5, 0.34, 0.16);
+        this.streaks(x, y, z, dx, 0.15, dz, this.n(14), 11, 0.9, 2.6, 1.5, 0.5, 0.34, 0.15);
+        this.P.sparks(x, y, z, dx, 0.3, dz, this.n(22), 6);
         this.P.chips(x, y, z, this.n(8), 3.4);
-        this.P.steam(x, y, z, dx * 0.5, 0.3, dz * 0.5, this.n(8), 3, 0.28);
+        this.P.steam(x, y, z, -dx * 0.6, 0.3, -dz * 0.6, this.n(8), 3, 0.3);
+        this.dustRing(x, z, this.n(12), 3.4, 0.45);
+        this.startRing(0, x, z, 0.2, 2.0, 0.4, 0.9, 0.7, 0.45, 0.35);
+        this.smoke(x, y, z, this.n(3), 0.35, 0.4, 0.4);
         break;
       case 'jet':
+        // a sonic boom: blue disc and white vapour
         this.flare(x, y, z, 0.9, 1.0, 1.8, 2.8, 0.14);
-        this.ringBb(x, y, z, 0.2, 1.9, 0.6, 1.3, 2.8, 0.38);
-        this.P.sparks(x, y, z, dx, 0.3, dz, this.n(22), 6.2, 0.7, 1.6, 2.8);
+        this.ringBb(x, y, z, 0.2, 2.0, 0.6, 1.3, 2.8, 0.38);
+        this.discBurst(x, y, z, dx, dz, this.n(22), 9, 0.7, 1.5, 2.8, 0.32, 0.14);
+        this.P.sparks(x, y, z, dx, 0.3, dz, this.n(16), 6.2, 0.7, 1.6, 2.8);
         this.streaks(x, y, z, dx, 0.1, dz, this.n(10), 9, 0.7, 0.8, 1.6, 2.8, 0.26, 0.12);
+        this.vapor(x, y, z, this.n(4), 0.4, 0.85, 0.95, 1.05, 0.7, 0.4);
         break;
       case 'saw':
-        this.P.sparks(x, y, z, dx * 0.4 + this.rr(-0.5, 0.5), 0.5, dz * 0.4 + this.rr(-0.5, 0.5), this.n(9), 4.6);
-        this.glow(x, y, z, 0.5, 2.6, 0.8, 0.2, 0.12);
-        if (this.rnd() < 0.5) this.P.chips(x, y, z, 1, 2.8);
+        // a string of hits: orange sparks, a red-hot glow, shavings, a scorched floor mark
+        this.P.sparks(x, y, z, dx * 0.4 + this.rr(-0.5, 0.5), 0.5, dz * 0.4 + this.rr(-0.5, 0.5), this.n(11), 4.8);
+        this.glow(x, y, z, 0.55, 2.6, 0.6, 0.15, 0.14);
+        this.P.chips(x, y, z, this.n(2), 3.2, 0.7, 0.7, 0.74);
+        if (this.rnd() < 0.5) this.P.scuff(x + this.rr(-0.2, 0.2), z + this.rr(-0.2, 0.2), 0.14, this.rr(0, 6.28), 0.2, 2.6, 0.6, 0.15);
         if (this.rnd() < 0.3) this.P.oil(x, y, z, -dx * 0.3, 0.4, -dz * 0.3, this.n(2));
         break;
       case 'tesla':
-        this.flare(x, y, z, 0.9, 1.0, 1.8, 2.8, 0.14);
+        // blue-white lightning: a forked bolt, an arc crackle, a scorch and light pool under the victim (the 'chain' event adds the body arcs)
+        this.flare(x, y, z, 1.0, 1.0, 1.8, 2.8, 0.14);
         this.P.arcs(x, y, z, this.n(16), 4);
+        this.discBurst(x, y, z, dx, dz, this.n(14), 6, 0.5, 1.2, 2.8, 0.26, 0.1);
+        this.forkBolt(x, y, z, x + this.rr(-0.6, 0.6) - dx * 0.3, y + this.rr(-0.6, 0.6), z + this.rr(-0.6, 0.6) - dz * 0.3, 0.5, 1.2, 2.6, 0.2);
+        this.P.floorLight(x, z, 1.4, 0.55, 0.45, 1.0, 2.6, 0.28);
         break;
       case 'bash':
         this.flare(x, y, z, 1.0, 1.0, 2.0, 2.8, 0.14);
         this.ringBb(x, y, z, 0.2, 2.2, 0.6, 1.6, 2.8, 0.4);
-        this.P.sparks(x, y, z, dx, 0.3, dz, this.n(26), 6.4, 1.2, 2.0, 2.8);
+        this.discBurst(x, y, z, dx, dz, this.n(18), 7, 0.6, 1.6, 2.8, 0.3, 0.14);
+        this.P.sparks(x, y, z, dx, 0.3, dz, this.n(22), 6.4, 1.2, 2.0, 2.8);
         this.P.chips(x, y, z, this.n(6), 3);
+        this.startRing(0, x, z, 0.2, 1.9, 0.38, 0.35, 0.9, 1.5, 0.5);
         break;
       case 'wreck':
+        // a mountain of dust, rubble and soot, a crater scar under the victim
         this.flare(x, y, z, 1.0, 2.4, 1.5, 0.6, 0.14);
         this.ringBb(x, y, z, 0.3, 2.6, 2.0, 1.2, 0.5, 0.46);
-        this.dustRing(x, z, this.n(18), 3.6, 0.5);
-        this.P.chips(x, y, z, this.n(22), 4.4, 0.42, 0.34, 0.28);
-        this.smoke(x, y, z, this.n(6), 0.45, 0.28, 0.6);
-        this.P.sparks(x, y, z, dx, 0.3, dz, this.n(24), 6.4);
+        this.dustRing(x, z, this.n(20), 3.8, 0.55);
+        this.P.chips(x, y, z, this.n(26), 4.6, 0.42, 0.34, 0.28);
+        this.smoke(x, y, z, this.n(7), 0.5, 0.28, 0.6);
+        this.P.sparks(x, y, z, dx, 0.3, dz, this.n(22), 6.4, 2.4, 1.0, 0.3);
+        this.startRing(0, x, z, 0.3, 2.6, 0.5, 0.85, 0.6, 0.38, 0.4);
+        this.P.crack(x, z, 1.3, 9, 2.0, 0.6, 0.15);
         break;
       case 'knee':
-        this.flare(x, y, z, 1.0, 1.0, 1.8, 2.8, 0.14);
-        this.ringBb(x, y, z, 0.2, 2.2, 0.6, 1.3, 2.8, 0.4);
-        this.P.sparks(x, y, z, dx, 0.35, dz, this.n(26), 6.4, 0.8, 1.7, 2.8);
-        this.streaks(x, y, z, dx, 0.1, dz, this.n(12), 10, 0.7, 0.9, 1.7, 2.8, 0.28, 0.13);
+        // rocket knee: a hot white-orange burst with a long blast of streaks
+        this.flare(x, y, z, 1.1, 2.8, 2.0, 0.9, 0.14);
+        this.ringBb(x, y, z, 0.2, 2.2, 2.4, 1.3, 0.6, 0.4);
+        this.discBurst(x, y, z, dx, dz, this.n(20), 8, 2.6, 1.6, 0.6, 0.3, 0.14);
+        this.P.sparks(x, y, z, dx, 0.35, dz, this.n(26), 6.4, 2.6, 1.3, 0.4);
+        this.streaks(x, y, z, dx, 0.1, dz, this.n(12), 10, 0.7, 2.6, 1.5, 0.5, 0.28, 0.13);
+        this.smoke(x, y, z, this.n(3), 0.35, 0.3, 0.4);
         break;
       case 'blade':
+        // a red gash and a cloud of sparks, the wound keeps bleeding
         this.flare(x, y, z, 0.8, 2.6, 0.6, 0.35, 0.14);
+        this.gash(x, y, z, dx, dz, 2.0, 0.25, 0.2);
         this.P.sparks(x, y, z, dx, 0.3, dz, this.n(22), 6, 2.6, 0.6, 0.3);
         this.P.oil(x, y, z, dx * 0.4, 0.5, dz * 0.4, this.n(6));
         break;
       case 'sweep':
+        // low blue arc along the floor
         this.flare(x, y, z, 0.8, 1.0, 1.8, 2.8, 0.14);
         this.P.arcs(x, y, z, this.n(14), 4);
+        this.P.floorLight(x, z, 1.3, 0.5, 0.45, 1.0, 2.6, 0.26);
         break;
       case 'ram':
         this.flare(x, y, z, 0.8, 1.2, 1.9, 2.8, 0.14);
+        this.discBurst(x, y, z, dx, dz, this.n(14), 5.5, 0.7, 1.6, 2.8, 0.28, 0.13);
         this.P.sparks(x, y, z, dx, 0.3, dz, this.n(14), 4.4, 1.2, 1.9, 2.8);
         this.dustRing(x, z, this.n(8), 2.4, 0.4);
         break;
       case 'flame':
-        this.flare(x, y, z, 0.8, 2.6, 1.3, 0.4, 0.14);
-        this.flames(x, y, z, dx * 0.3, 0.6, dz * 0.3, this.n(10), 3, 1.2, 0.45, false, 0.5);
+        // the target is engulfed: flame burst, embers and a scorch
+        this.flare(x, y, z, 0.9, 2.6, 1.3, 0.4, 0.14);
+        this.flames(x, y, z, dx * 0.3, 0.6, dz * 0.3, this.n(12), 3, 1.2, 0.45, false, 0.5);
+        this.embers(x, y, z, this.n(8), 1.4, 1.2);
         this.P.sparks(x, y, z, dx, 0.5, dz, this.n(12), 4.2);
+        this.smoke(x, y + 0.2, z, this.n(2), 0.3, 0.14, 0.9);
+        this.P.floorLight(x, z, 1.3, 0.5, 2.4, 1.0, 0.3, 0.3);
         break;
       default:
         break;
@@ -668,14 +807,22 @@ export class SpecialFx {
     switch (id) {
       case 'piston': {
         if (this.tipOn[f.idx] > 0.05) {
+          // the ram is out: hot tip, steam blowing back along the rod
           const tp = this.tip[f.idx];
           this.glow(tp.x, tp.y, tp.z, 0.35, 2.6, 1.5, 0.4, 0.08);
           if (this.rnd() < dt * 40 * rate) this.P.steam(tp.x, tp.y, tp.z, 0, 0.5, 0, 1, 1.6, 0.14);
+          if (this.sock(f, `fist.${this.fistSide(f)}.device`, _a) && this.rnd() < dt * 50 * rate) this.P.steam(_a.x, _a.y, _a.z, -fx * 0.5, 0.35, -fz * 0.5, 1, 2.2, 0.2);
         }
         if (t > 0.1 && t < 0.46 && this.sock(f, `fist.${this.fistSide(f)}.device`, _a)) {
+          // pressure building: the ram housing glows amber and vents steam from both sides, faster as it nears the shot
           const u = clamp((t - 0.1) / 0.3, 0, 1);
           this.glow(_a.x, _a.y, _a.z, 0.18 + 0.3 * u, 2.4, 0.9 + 0.5 * u, 0.25, 0.1);
-          if (this.rnd() < dt * 22 * rate) this.P.steam(_a.x, _a.y, _a.z, -fx * 0.3, 0.6, -fz * 0.3, 1, 1.6, 0.16);
+          const n = acc(24 + 50 * u);
+          for (let q = 0; q < n; q++) {
+            const s = q & 1 ? 1 : -1;
+            this.P.steam(_a.x, _a.y, _a.z, -fz * 0.9 * s - fx * 0.2, 0.6, fx * 0.9 * s - fz * 0.2, 1, 1.7, 0.17);
+          }
+          if (this.rnd() < dt * 10 * rate) this.P.sparks(_a.x, _a.y, _a.z, 0, 0.4, 0, 1, 1.8, 2.6, 1.5, 0.5);
         }
         break;
       }
@@ -686,10 +833,14 @@ export class SpecialFx {
             const n = acc(90);
             this.flames(_a.x, _a.y, _a.z, -fx, 0.1, -fz, n, 5.5, 0.35, 0.24, true, 0.3);
             if (this.rnd() < dt * 40) this.glow(_a.x, _a.y, _a.z, 0.45, 0.6, 1.3, 2.8, 0.1);
+            // a pale contrail stays hanging where the thrusters passed
+            if (this.rnd() < dt * 36 * rate) this.vapor(_a.x - fx * 0.15, _a.y, _a.z - fz * 0.15, 1, 0.22, 0.8, 0.92, 1.0, 0.8, 0.32);
           }
           this.body(f, _b);
           const n2 = acc(26);
           for (let q = 0; q < n2; q++) this.streaks(_b.x + this.rr(-0.4, 0.4), _b.y + this.rr(-0.5, 0.4), _b.z + this.rr(-0.4, 0.4), -fx, 0, -fz, 1, 6, 0.1, 0.7, 1.4, 2.6, 0.22, 0.1);
+          // the dash kicks dust off the floor behind the feet
+          if (this.rnd() < dt * 30 * rate) this.dustRing(f.x - fx * 0.2, f.z - fz * 0.2, 2, 1.8, 0.3);
         }
         break;
       }
@@ -698,7 +849,12 @@ export class SpecialFx {
           const spin = t > cm.actStart - 0.05;
           const n = acc(spin ? 80 : 30);
           if (n > 0) this.P.sparks(_a.x, _a.y, _a.z, fx * 0.7, 0.2, fz * 0.7, n, spin ? 4.2 : 2.2);
-          if (spin) this.glow(_a.x, _a.y, _a.z, 0.4, 2.6, 0.7, 0.18, 0.08);
+          if (spin) {
+            this.glow(_a.x, _a.y, _a.z, 0.4, 2.6, 0.7, 0.18, 0.08);
+            // bright tangential spark spray off the blade and the odd metal shaving
+            if (this.rnd() < dt * 40 * rate) this.streaks(_a.x, _a.y, _a.z, -fz, 0.5, fx, 1, 6, 0.8, 2.8, 1.5, 0.5, 0.22, 0.1);
+            if (this.rnd() < dt * 12 * rate) this.P.chips(_a.x, _a.y, _a.z, 1, 2.6, 0.7, 0.7, 0.74);
+          }
         }
         break;
       }
@@ -707,15 +863,26 @@ export class SpecialFx {
           const u = clamp(t / 0.5, 0, 1);
           for (const s of ['L', 'R']) {
             if (!this.sock(f, `fist.${s}.strike`, _a)) continue;
-            this.glow(_a.x, _a.y, _a.z, 0.2 + 0.35 * u, 0.5, 1.2, 2.8, 0.1);
-            if (this.rnd() < dt * (14 + 30 * u) * rate) this.bolt(_a.x, _a.y, _a.z, _a.x + this.rr(-0.4, 0.4), _a.y + this.rr(-0.35, 0.4), _a.z + this.rr(-0.4, 0.4), 3, 0.07, 0.5, 1.2, 2.6, 0.16);
+            // a flickering plasma ball on the knuckles and arcs crawling over the whole forearm
+            const fl = 0.7 + 0.5 * this.rnd();
+            this.glow(_a.x, _a.y, _a.z, (0.2 + 0.35 * u) * fl, 0.5, 1.2, 2.8, 0.1);
+            if (this.rnd() < dt * (24 + 40 * u) * rate) this.bolt(_a.x, _a.y, _a.z, _a.x + this.rr(-0.45, 0.45), _a.y + this.rr(-0.4, 0.45), _a.z + this.rr(-0.45, 0.45), 3, 0.08, 0.5, 1.2, 2.6, 0.16);
+            f.bot.joints.hand[s as 'L' | 'R'].getWorldPosition(_c);
+            if (this.rnd() < dt * (12 + 24 * u) * rate) this.bolt(_a.x, _a.y, _a.z, _c.x + this.rr(-0.1, 0.1), _c.y + this.rr(-0.1, 0.25), _c.z + this.rr(-0.1, 0.1), 4, 0.09, 0.5, 1.2, 2.6, 0.12);
+            if (this.rnd() < dt * 30 * rate) this.P.sparks(_a.x, _a.y, _a.z, 0, 0.2, 0, 1, 2.4, 0.5, 1.2, 2.4);
           }
         }
         break;
       }
       case 'wreck': {
-        // the ball is a prop (updateProps); dust kicks off the ground on the haul
+        // dust kicks off the ground on the haul; the ball leaves a streak of rust sparks and a grey smoke trail as it swings
         if (t > 0.3 && t < 0.52 && this.rnd() < dt * 14 * rate) this.dustRing(f.x, f.z, 3, 1.0, 0.3);
+        const bp = this.ball.position;
+        if (bp.y > 0 && t > 0.12 && t < 0.85) {
+          this.slash(f.idx, bp, dt, 1.8, 0.9, 0.4, 0.3);
+          if (this.rnd() < dt * 24 * rate) this.smoke(bp.x, bp.y, bp.z, 1, 0.22, 0.25, 0.1);
+          if (this.rnd() < dt * 20 * rate) this.P.sparks(bp.x, bp.y, bp.z, 0, 0.1, 0, 1, 1.8, 2.2, 1.0, 0.35);
+        } else this.prevOk[f.idx] = false;
         break;
       }
       case 'bash': {
@@ -724,45 +891,58 @@ export class SpecialFx {
       }
       case 'quake': {
         if (t < 0.6 && this.sock(f, `foot.${this.legSide(f)}.sole`, _a)) {
+          // the raised foot: hydraulic steam off the knee, grit shaking loose, a warm glow under the sole
           const u = clamp(t / 0.5, 0, 1);
-          this.glow(_a.x, _a.y, _a.z, 0.2 + 0.4 * u, 2.4, 1.0, 0.3, 0.1);
-          if (this.rnd() < dt * 20 * rate) this.P.steam(_a.x, _a.y + 0.1, _a.z, 0, 0.5, 0, 1, 1.6, 0.16);
+          this.glow(_a.x, _a.y, _a.z, 0.2 + 0.4 * u, 1.8, 0.9, 0.3, 0.1);
+          if (this.rnd() < dt * 26 * rate) this.P.steam(_a.x, _a.y + 0.1, _a.z, 0, 0.5, 0, 1, 1.6, 0.16);
+          if (this.rnd() < dt * 18 * rate) this.P.chips(_a.x, _a.y, _a.z, 1, 0.8, 0.45, 0.4, 0.36);
         }
+        if (t < 0.5 && this.rnd() < dt * 12 * rate) this.dustRing(f.x, f.z, 2, 0.8 + t, 0.25);
         break;
       }
       case 'knee': {
         if (t > 0.18 && t < 0.78) {
           for (const sd of ['L', 'R']) {
             if (!this.legSock(f, sd, 'booster', _a)) continue;
-            const n = acc(80);
-            this.flames(_a.x, _a.y, _a.z, -fx * 0.5, -0.8, -fz * 0.5, n, 4.8, 0.4, 0.24, true, 0.32);
-            this.glow(_a.x, _a.y, _a.z, 0.45, 0.6, 1.3, 2.8, 0.1);
+            // a hot rocket: orange-white exhaust, a bright nozzle, a sooty trail that hangs in the air, heat shimmer
+            const n = acc(90);
+            this.flames(_a.x, _a.y, _a.z, -fx * 0.5, -0.8, -fz * 0.5, n, 5.0, 0.4, 0.26, false, 0.34);
+            this.glow(_a.x, _a.y, _a.z, 0.5, 2.8, 1.7, 0.7, 0.1);
+            if (this.rnd() < dt * 40 * rate) this.smoke(_a.x - fx * 0.2, _a.y - 0.1, _a.z - fz * 0.2, 1, 0.26, 0.3, 0.1);
+            if (this.rnd() < dt * 24 * rate) this.vapor(_a.x - fx * 0.4, _a.y - 0.15, _a.z - fz * 0.4, 1, 0.4, 0.5, 0.42, 0.38, 0.7, 0.1);
+            if (this.rnd() < dt * 20 * rate) this.embers(_a.x, _a.y, _a.z, 1, 0.8, 0.6);
           }
           this.body(f, _b);
           const n2 = acc(36);
-          for (let q = 0; q < n2; q++) this.streaks(_b.x + this.rr(-0.35, 0.35), _b.y + this.rr(-0.9, 0.2), _b.z + this.rr(-0.35, 0.35), -fx, 0, -fz, 1, 6.5, 0.1, 0.7, 1.5, 2.8, 0.24, 0.1);
+          for (let q = 0; q < n2; q++) this.streaks(_b.x + this.rr(-0.35, 0.35), _b.y + this.rr(-0.9, 0.2), _b.z + this.rr(-0.35, 0.35), -fx, 0, -fz, 1, 6.5, 0.1, 2.0, 1.2, 0.5, 0.24, 0.1);
         }
         break;
       }
       case 'blade': {
-        if (t > cm.actStart - 0.12 && t < cm.actEnd + 0.16 && this.legSock(f, this.legSide(f), 'heel', _a)) this.slash(f.idx, _a, dt, 2.6, 0.55, 0.3, 0.34);
-        else this.prevOk[f.idx] = false;
+        if (t > cm.actStart - 0.12 && t < cm.actEnd + 0.16 && this.legSock(f, this.legSide(f), 'heel', _a)) {
+          this.slash(f.idx, _a, dt, 2.8, 0.4, 0.25, 0.5);
+          this.glow(_a.x, _a.y, _a.z, 0.45, 2.6, 0.35, 0.2, 0.08);
+          if (this.rnd() < dt * 30 * rate) this.P.sparks(_a.x, _a.y, _a.z, 0, 0.2, 0, 1, 2.4, 2.6, 0.6, 0.25);
+        } else this.prevOk[f.idx] = false;
         break;
       }
       case 'sweep': {
         if (t > cm.actStart - 0.1 && t < cm.actEnd + 0.18 && this.legSock(f, this.legSide(f), 'arc', _a)) {
           this.slash(f.idx, _a, dt, 0.7, 1.5, 2.8, 0.28);
           if (this.rnd() < dt * 40 * rate) this.bolt(_a.x, 0.06, _a.z, _a.x + fx * this.rr(0.2, 0.9) + this.rr(-0.4, 0.4), 0.06, _a.z + fz * this.rr(0.2, 0.9) + this.rr(-0.4, 0.4), 4, 0.07, 0.5, 1.2, 2.6, 0.16);
+          if (this.rnd() < dt * 20 * rate) this.P.floorLight(_a.x, _a.z, 0.9, 0.4, 0.45, 1.0, 2.6, 0.2);
         } else this.prevOk[f.idx] = false;
         break;
       }
       case 'ram': {
         if (t > 0.3 && t < 1.0) {
-          // speed lines and the dust the feet kick up
+          // speed lines, a condensation cone off the shoulder, dust and a spray of skid sparks off the feet
           this.body(f, _b);
           const n = acc(40);
           for (let q = 0; q < n; q++) this.streaks(_b.x + this.rr(-0.6, 0.6), _b.y + this.rr(-0.7, 0.5), _b.z + this.rr(-0.6, 0.6), -fx, 0, -fz, 1, 7, 0.12, 1.0, 1.7, 2.8, 0.22, 0.1);
           if (this.rnd() < dt * 26 * rate) this.dustRing(f.x - fx * 0.2, f.z - fz * 0.2, 2, 1.4, 0.3);
+          if (this.rnd() < dt * 16 * rate) this.vapor(_b.x + fx * 0.5, _b.y + this.rr(-0.2, 0.3), _b.z + fz * 0.5, 1, 0.3, 0.85, 0.95, 1.05, 0.5, 0.25);
+          if (this.rnd() < dt * 30 * rate) this.P.sparks(f.x - fx * 0.1, 0.05, f.z - fz * 0.1, -fx, 0.15, -fz, 1, 2.8, 1.2, 1.9, 2.8);
           this.shieldUntil[f.idx] = this.P.time + 0.1;
         }
         break;
@@ -773,12 +953,18 @@ export class SpecialFx {
           const n = acc(60);
           this.flames(_b.x, _b.y, _b.z, -fx * 0.3, 0.25, -fz * 0.3, n, 2.6, 0.5, 0.2, false, 0.3);
           this.glow(_b.x, _b.y, _b.z, 0.35, 2.6, 1.0, 0.25, 0.1);
+          if (this.rnd() < dt * 14 * rate) this.smoke(_b.x, _b.y + 0.1, _b.z, 1, 0.22, 0.16, 0.9);
         }
         if (t > cm.actStart - 0.04 && t < cm.actEnd + 0.1 && this.sock(f, `foot.${this.legSide(f)}.sole`, _a)) {
+          // the flame jet: roaring fire, a hot white-yellow core, embers sprayed along it, black smoke behind and a scorch on the floor
           const n = acc(150);
           this.flames(_a.x, _a.y, _a.z, fx, 0.15, fz, n, 6.2, 0.55, 0.3, false, 0.42);
           if (this.rnd() < dt * 30 * rate) this.smoke(_a.x + fx * 0.8, _a.y + 0.2, _a.z + fz * 0.8, 1, 0.3, 0.2, 0.8);
-          this.glow(_a.x + fx * 0.3, _a.y, _a.z + fz * 0.3, 0.6, 2.6, 1.0, 0.25, 0.1);
+          this.glow(_a.x + fx * 0.3, _a.y, _a.z + fz * 0.3, 0.38, 1.9, 0.7, 0.18, 0.1);
+          this.glow(_a.x + fx * 0.1, _a.y, _a.z + fz * 0.1, 0.18, 2.4, 1.8, 0.9, 0.08);
+          const ne = acc(30);
+          if (ne > 0) this.embers(_a.x + fx * 0.6, _a.y, _a.z + fz * 0.6, ne, 1.4, 1.0);
+          if (this.rnd() < dt * 8 * rate) this.P.scuff(_a.x + fx * this.rr(0.6, 1.6), _a.z + fz * this.rr(0.6, 1.6), 0.3, this.rr(0, 6.28), 0, 2.2, 0.8, 0.2);
         }
         break;
       }
