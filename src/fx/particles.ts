@@ -13,6 +13,7 @@ import {
   SRGBColorSpace,
   Uniform,
 } from 'three';
+import { DECAL, FloorDecals } from './decals';
 
 /**
  * One GPU particle system for the whole fight (DESIGN 11: all particles in 1-2 draw calls): a single instanced quad
@@ -20,7 +21,7 @@ import {
  * velocity, drag, gravity, spin, size/colour over life), so the CPU only writes a record when a particle is born and
  * nothing is iterated per frame. One shared procedural atlas, premultiplied-alpha blending with an additive mix.
  */
-export const TILE = { glow: 0, dot: 1, smoke: 2, streak: 3, ring: 4, flare: 5, chip: 6, paper: 7, flame: 8, dust: 9 } as const;
+export const TILE = { glow: 0, dot: 1, smoke: 2, streak: 3, ring: 4, flare: 5, chip: 6, paper: 7, flame: 8, dust: 9, smoke2: 10, steam: 11, drop: 12, burst: 13 } as const;
 type Tile = (typeof TILE)[keyof typeof TILE];
 
 const VERT = /* glsl */ `
@@ -93,11 +94,15 @@ void main(){
   mv.xy += q;
   gl_Position = projectionMatrix * mv;
   float tile = aExtra.x;
-  vec2 cell = vec2(mod(tile, 4.0), floor(tile / 4.0));
+  vec2 cell = vec2(mod(tile, 4.0), 3.0 - floor(tile / 4.0)); // canvas rows run top-down, the texture is flipped
   vUv = (cell + position.xy + 0.5) * 0.25;
   float fadeIn = smoothstep(0.0, 0.05, k);
   float fadeOut = 1.0 - smoothstep(0.5, 1.0, k);
-  vCol = mix(aCol0, aCol1, k);
+  // hot streaks cool fast at first (white -> orange) and then glow a long dim red; they also flicker like real sparks
+  bool hotStreak = aMisc.w > 0.5 && addv > 0.5;
+  float ck = hotStreak ? 1.0 - pow(1.0 - k, 2.2) : k;
+  vCol = mix(aCol0, aCol1, ck);
+  if (hotStreak) vCol.rgb *= 0.72 + 0.56 * hash(vec3(aPos.x * 7.0, aVel.y, floor(t * 45.0)));
   vCol.a *= fadeIn * fadeOut;
   vAdd = addv;
 }`;
@@ -117,10 +122,12 @@ void main(){
 let atlas: CanvasTexture | null = null;
 function buildAtlas(): CanvasTexture {
   if (atlas) return atlas;
-  const S = 64;
+  const S = 128;
   const c = document.createElement('canvas');
   c.width = c.height = S * 4;
   const g = c.getContext('2d')!;
+  let seed = 7;
+  const rnd = (): number => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   const cell = (i: number, fn: (x: number, y: number) => void): void => {
     g.save();
     g.beginPath();
@@ -135,62 +142,161 @@ function buildAtlas(): CanvasTexture {
     g.fillStyle = gr;
     g.fillRect(x - S / 2, y - S / 2, S, S);
   };
-  // glow
-  cell(0, (x, y) => radial(x, y, S / 2, [[0, 'rgba(255,255,255,1)'], [0.25, 'rgba(255,255,255,0.7)'], [0.6, 'rgba(255,255,255,0.15)'], [1, 'rgba(255,255,255,0)']]));
-  // dot
-  cell(1, (x, y) => radial(x, y, S / 2, [[0, 'rgba(255,255,255,1)'], [0.55, 'rgba(255,255,255,0.95)'], [0.85, 'rgba(255,255,255,0.3)'], [1, 'rgba(255,255,255,0)']]));
-  // smoke puff: overlapped soft circles
-  cell(2, (x, y) => {
-    let s = 7;
-    const rnd = (): number => ((s = (s * 16807) % 2147483647) / 2147483647);
-    for (let i = 0; i < 12; i++) {
-      const a = rnd() * 6.283;
-      const d = rnd() * S * 0.2;
-      radial(x + Math.cos(a) * d, y + Math.sin(a) * d, S * (0.16 + rnd() * 0.14), [[0, 'rgba(255,255,255,0.4)'], [1, 'rgba(255,255,255,0)']]);
+  /** multiply the cell with a radial mask so billows never touch the cell edge */
+  const vignette = (x: number, y: number, r0 = 0.3, r1 = 0.5): void => {
+    g.globalCompositeOperation = 'destination-in';
+    radial(x, y, S / 2, [[0, 'rgba(0,0,0,1)'], [r0 / 0.5, 'rgba(0,0,0,1)'], [r1 / 0.5, 'rgba(0,0,0,0)'], [1, 'rgba(0,0,0,0)']]);
+    g.globalCompositeOperation = 'source-over';
+  };
+  /** billowy smoke: lots of overlapping soft discs, denser in the core, with a few dark creases */
+  const billow = (x: number, y: number, count: number, spread: number, rmin: number, rmax: number, a: number): void => {
+    for (let i = 0; i < count; i++) {
+      const an = rnd() * 6.283;
+      const d = Math.sqrt(rnd()) * S * spread;
+      const rr = S * (rmin + rnd() * (rmax - rmin));
+      radial(x + Math.cos(an) * d, y + Math.sin(an) * d, rr, [[0, `rgba(255,255,255,${a})`], [0.55, `rgba(255,255,255,${a * 0.55})`], [1, 'rgba(255,255,255,0)']]);
     }
-  });
-  // streak (long axis = x): bright core fading to both ends
+    // darker folds: erase a few thin arcs so the puff reads as a volume and not a blob
+    g.globalCompositeOperation = 'destination-out';
+    for (let i = 0; i < 5; i++) {
+      const an = rnd() * 6.283;
+      const d = rnd() * S * spread * 0.8;
+      radial(x + Math.cos(an) * d, y + Math.sin(an) * d, S * (0.05 + rnd() * 0.07), [[0, 'rgba(0,0,0,0.28)'], [1, 'rgba(0,0,0,0)']]);
+    }
+    g.globalCompositeOperation = 'source-over';
+  };
+  // glow
+  cell(0, (x, y) => radial(x, y, S / 2, [[0, 'rgba(255,255,255,1)'], [0.2, 'rgba(255,255,255,0.78)'], [0.5, 'rgba(255,255,255,0.22)'], [0.8, 'rgba(255,255,255,0.04)'], [1, 'rgba(255,255,255,0)']]));
+  // dot
+  cell(1, (x, y) => radial(x, y, S / 2, [[0, 'rgba(255,255,255,1)'], [0.55, 'rgba(255,255,255,0.97)'], [0.85, 'rgba(255,255,255,0.3)'], [1, 'rgba(255,255,255,0)']]));
+  // smoke puff A and B (different shapes so a plume does not repeat), steam wisp
+  cell(2, (x, y) => { billow(x, y, 34, 0.2, 0.1, 0.2, 0.2); vignette(x, y, 0.3, 0.5); });
+  cell(10, (x, y) => { billow(x, y, 26, 0.26, 0.08, 0.17, 0.22); vignette(x, y, 0.28, 0.5); });
+  cell(11, (x, y) => { billow(x, y, 40, 0.24, 0.05, 0.12, 0.13); vignette(x, y, 0.22, 0.5); });
+  // streak (long axis = x): hot white head at the front, thin tail fading to nothing
   cell(3, (x, y) => {
     const gr = g.createLinearGradient(x - S / 2, y, x + S / 2, y);
     gr.addColorStop(0, 'rgba(255,255,255,0)');
-    gr.addColorStop(0.55, 'rgba(255,255,255,0.55)');
-    gr.addColorStop(0.9, 'rgba(255,255,255,1)');
-    gr.addColorStop(1, 'rgba(255,255,255,0.6)');
+    gr.addColorStop(0.45, 'rgba(255,255,255,0.35)');
+    gr.addColorStop(0.85, 'rgba(255,255,255,1)');
+    gr.addColorStop(1, 'rgba(255,255,255,0.7)');
     g.fillStyle = gr;
     g.beginPath();
-    g.ellipse(x, y, S / 2, S * 0.11, 0, 0, 6.283);
+    g.moveTo(x - S / 2, y);
+    g.quadraticCurveTo(x + S * 0.05, y - S * 0.14, x + S * 0.5, y);
+    g.quadraticCurveTo(x + S * 0.05, y + S * 0.14, x - S / 2, y);
     g.fill();
+    radial(x + S * 0.38, y, S * 0.17, [[0, 'rgba(255,255,255,1)'], [1, 'rgba(255,255,255,0)']]);
   });
-  // ring
-  cell(4, (x, y) => radial(x, y, S / 2, [[0, 'rgba(255,255,255,0)'], [0.62, 'rgba(255,255,255,0)'], [0.82, 'rgba(255,255,255,0.95)'], [0.94, 'rgba(255,255,255,0.35)'], [1, 'rgba(255,255,255,0)']]));
-  // flare (4-point star)
+  // shock ring: crisp bright rim with a soft inner and outer falloff
+  cell(4, (x, y) => radial(x, y, S / 2, [[0, 'rgba(255,255,255,0)'], [0.6, 'rgba(255,255,255,0)'], [0.74, 'rgba(255,255,255,0.18)'], [0.84, 'rgba(255,255,255,1)'], [0.89, 'rgba(255,255,255,0.8)'], [0.96, 'rgba(255,255,255,0.12)'], [1, 'rgba(255,255,255,0)']]));
+  // flare: hot core, long thin cross, short diagonals
   cell(5, (x, y) => {
-    radial(x, y, S / 2, [[0, 'rgba(255,255,255,1)'], [0.18, 'rgba(255,255,255,0.55)'], [0.5, 'rgba(255,255,255,0.08)'], [1, 'rgba(255,255,255,0)']]);
-    for (const [w, h] of [[S, 5], [5, S]] as Array<[number, number]>) {
-      const gr = g.createRadialGradient(x, y, 0, x, y, S / 2);
-      gr.addColorStop(0, 'rgba(255,255,255,0.95)');
+    radial(x, y, S / 2, [[0, 'rgba(255,255,255,1)'], [0.12, 'rgba(255,255,255,0.8)'], [0.3, 'rgba(255,255,255,0.2)'], [0.6, 'rgba(255,255,255,0.04)'], [1, 'rgba(255,255,255,0)']]);
+    const ray = (ang: number, len: number, w: number): void => {
+      g.save();
+      g.translate(x, y);
+      g.rotate(ang);
+      const gr = g.createLinearGradient(-len, 0, len, 0);
+      gr.addColorStop(0, 'rgba(255,255,255,0)');
+      gr.addColorStop(0.5, 'rgba(255,255,255,0.95)');
       gr.addColorStop(1, 'rgba(255,255,255,0)');
       g.fillStyle = gr;
-      g.fillRect(x - w / 2, y - h / 2, w, h);
-    }
+      g.beginPath();
+      g.moveTo(-len, 0);
+      g.quadraticCurveTo(0, -w, len, 0);
+      g.quadraticCurveTo(0, w, -len, 0);
+      g.fill();
+      g.restore();
+    };
+    ray(0, S * 0.5, S * 0.07);
+    ray(Math.PI / 2, S * 0.5, S * 0.07);
+    ray(Math.PI / 4, S * 0.3, S * 0.035);
+    ray(-Math.PI / 4, S * 0.3, S * 0.035);
   });
-  // chip (crisp square)
+  // chip: a faceted shard (varied grey so it catches light like cut metal)
   cell(6, (x, y) => {
+    const pts: Array<[number, number]> = [];
+    const n = 6;
+    for (let i = 0; i < n; i++) {
+      const an = (i / n) * 6.283 + rnd() * 0.5;
+      const rr = S * (0.2 + rnd() * 0.16);
+      pts.push([x + Math.cos(an) * rr * 1.2, y + Math.sin(an) * rr * 0.8]);
+    }
     g.fillStyle = 'rgba(255,255,255,1)';
-    g.fillRect(x - S * 0.3, y - S * 0.3, S * 0.6, S * 0.6);
-    g.fillStyle = 'rgba(0,0,0,0.0)';
+    g.beginPath();
+    pts.forEach((pt, i) => (i ? g.lineTo(pt[0], pt[1]) : g.moveTo(pt[0], pt[1])));
+    g.closePath();
+    g.fill();
+    g.fillStyle = 'rgba(120,120,120,1)';
+    g.beginPath();
+    g.moveTo(pts[0][0], pts[0][1]);
+    g.lineTo(pts[2][0], pts[2][1]);
+    g.lineTo(pts[4][0], pts[4][1]);
+    g.closePath();
+    g.fill();
+    g.fillStyle = 'rgba(190,190,190,1)';
+    g.beginPath();
+    g.moveTo(pts[1][0], pts[1][1]);
+    g.lineTo(pts[2][0], pts[2][1]);
+    g.lineTo(x, y);
+    g.closePath();
+    g.fill();
   });
   // paper (confetti rect)
   cell(7, (x, y) => {
     g.fillStyle = 'rgba(255,255,255,1)';
     g.fillRect(x - S * 0.4, y - S * 0.18, S * 0.8, S * 0.36);
   });
-  // flame blob
+  // flame: a billowing blob with a bright core and a licking edge
   cell(8, (x, y) => {
-    radial(x, y, S / 2, [[0, 'rgba(255,255,255,1)'], [0.35, 'rgba(255,255,255,0.8)'], [0.7, 'rgba(255,255,255,0.22)'], [1, 'rgba(255,255,255,0)']]);
+    for (let i = 0; i < 9; i++) {
+      const an = rnd() * 6.283;
+      const d = rnd() * S * 0.14;
+      radial(x + Math.cos(an) * d, y + Math.sin(an) * d - S * 0.03, S * (0.22 + rnd() * 0.12), [[0, 'rgba(255,255,255,0.5)'], [0.5, 'rgba(255,255,255,0.28)'], [1, 'rgba(255,255,255,0)']]);
+    }
+    radial(x, y, S * 0.2, [[0, 'rgba(255,255,255,0.9)'], [1, 'rgba(255,255,255,0)']]);
+    vignette(x, y, 0.26, 0.5);
   });
   // dust
-  cell(9, (x, y) => radial(x, y, S / 2, [[0, 'rgba(255,255,255,0.55)'], [0.6, 'rgba(255,255,255,0.2)'], [1, 'rgba(255,255,255,0)']]));
+  cell(9, (x, y) => { billow(x, y, 22, 0.22, 0.12, 0.22, 0.1); vignette(x, y, 0.28, 0.5); });
+  // teardrop (fat head toward +x so it follows the velocity)
+  cell(12, (x, y) => {
+    g.fillStyle = 'rgba(255,255,255,1)';
+    g.beginPath();
+    g.moveTo(x - S * 0.5, y);
+    g.bezierCurveTo(x - S * 0.1, y - S * 0.02, x + S * 0.02, y - S * 0.2, x + S * 0.26, y - S * 0.2);
+    g.arc(x + S * 0.26, y, S * 0.2, -Math.PI / 2, Math.PI / 2);
+    g.bezierCurveTo(x + S * 0.02, y + S * 0.2, x - S * 0.1, y + S * 0.02, x - S * 0.5, y);
+    g.fill();
+    // wet highlight
+    radial(x + S * 0.32, y - S * 0.08, S * 0.09, [[0, 'rgba(255,255,255,1)'], [1, 'rgba(255,255,255,0)']]);
+  });
+  // starburst: thin rays out of a hot centre (the impact flash)
+  cell(13, (x, y) => {
+    g.save();
+    g.translate(x, y);
+    const rays = 14;
+    for (let i = 0; i < rays; i++) {
+      const an = (i / rays) * 6.283 + rnd() * 0.18;
+      const len = S * (0.26 + rnd() * 0.24);
+      const w = S * (0.012 + rnd() * 0.022);
+      g.save();
+      g.rotate(an);
+      const gr = g.createLinearGradient(0, 0, len, 0);
+      gr.addColorStop(0, 'rgba(255,255,255,0.95)');
+      gr.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = gr;
+      g.beginPath();
+      g.moveTo(0, -w);
+      g.lineTo(len, 0);
+      g.lineTo(0, w);
+      g.fill();
+      g.restore();
+    }
+    g.restore();
+    radial(x, y, S * 0.3, [[0, 'rgba(255,255,255,1)'], [0.3, 'rgba(255,255,255,0.55)'], [1, 'rgba(255,255,255,0)']]);
+  });
   atlas = new CanvasTexture(c);
   atlas.colorSpace = SRGBColorSpace;
   atlas.minFilter = LinearFilter;
@@ -204,14 +310,24 @@ export class Particles {
   private readonly geo: InstancedBufferGeometry;
   private readonly mat: ShaderMaterial;
   private readonly capacity: number;
+  /** floor decals (oil puddles, glowing scuffs, light pools): one extra instanced draw call, child of the particle mesh */
+  readonly decals: FloorDecals;
+  /** effect density of this tier (the low tier keeps the readable core of every effect and drops the extras) */
+  private readonly kd: number;
+  private readonly floorY: number;
   private head = 0;
   private total = 0;
   private dirty = false;
   private clock = 0;
+  /** spawn delay for the next emit() calls (a splash born at the moment a drop lands) */
+  private delay = 0;
   private seed = 1234567;
 
   constructor(capacity = 900, floorY = 0.02) {
     this.capacity = capacity;
+    this.floorY = floorY + 0.012;
+    this.kd = capacity <= 800 ? 0.6 : capacity <= 1050 ? 0.85 : 1;
+    this.decals = new FloorDecals(capacity <= 800 ? 20 : capacity <= 1050 ? 30 : 40, floorY);
     const geo = new InstancedBufferGeometry();
     geo.setAttribute('position', new Float32BufferAttribute([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], 3));
     geo.setIndex([0, 1, 2, 0, 2, 3]);
@@ -255,6 +371,7 @@ export class Particles {
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 20;
     this.mesh.name = 'particles';
+    this.mesh.add(this.decals.mesh);
   }
 
   private aPos: InstancedBufferAttribute;
@@ -278,6 +395,7 @@ export class Particles {
   setTime(t: number): void {
     this.clock = t;
     this.mat.uniforms.uTime.value = t;
+    this.decals.setTime(t);
   }
 
   /** upload newly spawned particles (once per frame, after all emitters ran) */
@@ -288,6 +406,7 @@ export class Particles {
       this.dirty = false;
     }
     this.geo.instanceCount = Math.min(this.total, this.capacity);
+    this.decals.flush();
   }
 
   clear(): void {
@@ -296,9 +415,11 @@ export class Particles {
     this.total = 0;
     this.head = 0;
     this.dirty = true;
+    this.decals.clear();
   }
 
   dispose(): void {
+    this.decals.dispose();
     this.geo.dispose();
     this.mat.dispose();
   }
@@ -322,7 +443,7 @@ export class Particles {
     const i = this.head;
     this.head = (this.head + 1) % this.capacity;
     this.total++;
-    const t = this.clock;
+    const t = this.clock + this.delay;
     const p3 = this.aPos.array as Float32Array;
     p3[i * 3] = x; p3[i * 3 + 1] = y; p3[i * 3 + 2] = z;
     const v3 = this.aVel.array as Float32Array;
@@ -342,18 +463,70 @@ export class Particles {
 
   // ---- presets ---------------------------------------------------------------------------------------
 
-  /** a spray of hot sparks along (dx,dy,dz) with spread: bright streaks that bounce on the floor, plus a few slow embers */
+  /**
+   * where (xz) and when (s after now) a bouncing particle first touches the floor, mirroring the vertex shader's maths.
+   * Returns the landing time or -1 (never within `life`, or no gravity); the point is left in `land`.
+   */
+  private readonly land = { x: 0, z: 0 };
+  private landing(x: number, y: number, z: number, vx: number, vy: number, vz: number, grav: number, drag: number, life: number): number {
+    const gE = grav * (1 - 0.6 * Math.min(drag, 1));
+    if (gE <= 0.5) return -1;
+    const y0 = y - this.floorY;
+    const t0 = (vy + Math.sqrt(Math.max(vy * vy + 2 * gE * Math.max(y0, 0), 0))) / gE;
+    if (!(t0 > 0) || t0 > life * 0.85) return -1;
+    const f = (1 - Math.exp(-drag * t0)) / drag;
+    this.land.x = x + vx * f;
+    this.land.z = z + vz * f;
+    // only inside the ring (the arena is centred on the origin, the wall apothem is 4.9)
+    return this.land.x * this.land.x + this.land.z * this.land.z < 4.6 * 4.6 ? t0 : -1;
+  }
+
+  /** an oil puddle that appears where a drop lands `delay` seconds from now */
+  oilSpot(x: number, z: number, size: number, delay = 0): void {
+    this.decals.add(DECAL.oil, x, z, size, this.clock + delay, 55);
+  }
+
+  /** a hot scuff: soot mark with a glowing core that cools, along a heading */
+  scuff(x: number, z: number, size: number, heading: number, delay = 0, r = 2.4, g = 0.95, b = 0.25): void {
+    this.decals.addDirected(DECAL.scorch, x, z, size, this.clock + delay, 12, heading, r, g, b);
+  }
+
+  /** the floor lights up under a flash for an instant */
+  floorLight(x: number, z: number, radius: number, strength: number, r: number, g: number, b: number, life = 0.22): void {
+    if (x * x + z * z > 5.2 * 5.2) return;
+    this.decals.add(DECAL.pool, x, z, radius, this.clock, life, r, g, b, strength);
+  }
+
+  /** a spray of hot sparks along (dx,dy,dz) with spread: white-hot streaks that cool to orange then dim red, bounce on the floor and leave glowing scuffs */
   sparks(x: number, y: number, z: number, dx: number, dy: number, dz: number, n: number, power: number, r = 2.6, g = 1.35, b = 0.45): void {
+    n = Math.max(1, Math.round(n * this.kd));
+    const cold = b > r;
+    // white-hot at birth, the base colour as it cools, then a dim ember red (or a faint blue for arcs)
+    const hr = r * 0.5 + 1.7, hg = g * 0.6 + 1.4, hb = b * 0.7 + 1.1;
+    const cr = cold ? r * 0.35 : r * 0.62, cg = cold ? g * 0.5 : g * 0.17, cb = cold ? b * 0.75 : b * 0.05;
+    let scuffs = 0;
     for (let i = 0; i < n; i++) {
       const sp = power * this.rr(0.45, 1.25);
       const vx = dx * sp + this.rr(-1, 1) * power * 0.55;
       const vy = dy * sp + this.rr(-0.2, 1) * power * 0.55;
       const vz = dz * sp + this.rr(-1, 1) * power * 0.55;
-      if (this.rnd() < 0.22) {
-        // ember: slower, glows orange then red, bounces and lingers
-        this.emit(x, y, z, vx * 0.5, vy * 0.6 + 0.6, vz * 0.5, this.rr(0.9, 1.6), 0.05, 0.02, r, g * 0.6, b * 0.3, 1, r * 0.35, g * 0.08, 0, 0.8, 7.5, 0.8, 0, 0, TILE.dot, 1, 1);
+      const q = this.rnd();
+      if (q < 0.2) {
+        // ember: slower, fatter, glows orange then red, bounces and lingers
+        this.emit(x, y, z, vx * 0.5, vy * 0.6 + 0.6, vz * 0.5, this.rr(0.9, 1.7), 0.055, 0.02, hr * 0.8, hg * 0.55, hb * 0.3, 1, cr * 0.6, cg * 0.5, 0, 0.85, 7.5, 0.8, 0, 0, TILE.dot, 1, 1);
+      } else if (q < 0.45) {
+        // hero spark: faster, longer, thinner, brief
+        this.emit(x, y, z, vx * 1.25, vy * 1.2, vz * 1.25, this.rr(0.28, 0.55), 0.12, 0.03, hr, hg, hb, 1, cr, cg, cb, 0.9, 9.8, 0.7, 0, 5.2, TILE.streak, 1, 1);
       } else {
-        this.emit(x, y, z, vx, vy, vz, this.rr(0.3, 0.85), 0.1, 0.035, r, g, b, 1, r * 0.55, g * 0.22, b * 0.08, 0.9, 9.8, 0.9, 0, 3.2, TILE.streak, 1, 1);
+        const life = this.rr(0.3, 0.85);
+        this.emit(x, y, z, vx, vy, vz, life, 0.14, 0.045, hr, hg, hb, 1, cr, cg, cb, 0.9, 9.8, 0.9, 0, 3.2, TILE.streak, 1, 1);
+        if (!cold && scuffs < 2 && n >= 5 && this.rnd() < 0.3) {
+          const t0 = this.landing(x, y, z, vx, vy, vz, 9.8, 0.9, life);
+          if (t0 > 0) {
+            this.scuff(this.land.x, this.land.z, 0.07 + 0.06 * this.rnd(), Math.atan2(vz, vx), t0, r, g * 0.8, b);
+            scuffs++;
+          }
+        }
       }
     }
   }
@@ -365,82 +538,176 @@ export class Particles {
       this.emit(
         x + this.rr(-0.02, 0.02), y, z + this.rr(-0.02, 0.02),
         dx * sp + this.rr(-0.25, 0.25), dy * sp + this.rr(0.1, 0.5), dz * sp + this.rr(-0.25, 0.25),
-        this.rr(0.55, 1.0), size * 0.35, size * 1.9, 0.85, 0.88, 0.95, 0.5, 0.55, 0.58, 0.62, 0,
-        -0.5, 1.7, this.rr(-1.2, 1.2), 0, TILE.smoke, 0,
+        this.rr(0.6, 1.1), size * 0.3, size * 2.1, 0.92, 0.94, 1.0, 0.55, 0.6, 0.63, 0.68, 0,
+        -0.45, 1.6, this.rr(-1.2, 1.2), 0, TILE.steam, 0,
       );
     }
   }
 
-  /** oil / coolant drops falling from a wound: slow, glossy dark with a warm edge */
+  /** oil / coolant drops falling from a wound: teardrops that each leave a small glossy spot where they land */
   drip(x: number, y: number, z: number, n: number): void {
     for (let i = 0; i < n; i++) {
-      this.emit(x + this.rr(-0.03, 0.03), y, z + this.rr(-0.03, 0.03), this.rr(-0.15, 0.15), this.rr(-0.1, 0.1), this.rr(-0.15, 0.15), this.rr(0.5, 0.9), 0.045, 0.035, 0.1, 0.07, 0.035, 0.95, 0.05, 0.035, 0.02, 0.9, 9.8, 0.1, 0, 2.2, TILE.dot, 0, 1);
+      const px = x + this.rr(-0.03, 0.03), pz = z + this.rr(-0.03, 0.03);
+      const vx = this.rr(-0.15, 0.15), vy = this.rr(-0.1, 0.1), vz = this.rr(-0.15, 0.15);
+      let life = this.rr(0.5, 0.9);
+      const t0 = this.landing(px, y, pz, vx, vy, vz, 9.8, 0.1, life * 1.6);
+      // the drop ends where it lands: a glossy spot appears there and a few droplets jump
+      if (t0 > 0) life = t0 + 0.02;
+      this.emit(px, y, pz, vx, vy, vz, life, 0.06, 0.05, 0.1, 0.07, 0.035, 0.95, 0.05, 0.035, 0.02, 0.9, 9.8, 0.1, 0, 2.6, TILE.drop, 0, 1);
+      if (t0 > 0) {
+        this.splash(this.land.x, this.land.z, t0);
+        if (this.rnd() < 0.7) this.oilSpot(this.land.x, this.land.z, 0.07 + 0.06 * this.rnd(), t0);
+      }
     }
+  }
+
+  /** a tiny oil splash on the floor `delay` s from now */
+  private splash(x: number, z: number, delay: number): void {
+    this.delay = delay;
+    for (let j = 0; j < 3; j++) {
+      const a = this.rr(0, 6.283), s = this.rr(0.2, 0.7);
+      this.emit(x, this.floorY, z, Math.cos(a) * s, this.rr(0.8, 1.6), Math.sin(a) * s, 0.28, 0.03, 0.02, 0.1, 0.07, 0.04, 0.9, 0.05, 0.035, 0.02, 0.6, 9.8, 0.2, 0, 1.4, TILE.dot, 0, 0);
+    }
+    this.delay = 0;
   }
 
   /** a short flickering glow at a wound (orange-white): re-emitted a few times a second for heat shimmer */
   glow(x: number, y: number, z: number, size = 0.3, r = 2.4, g = 0.9, b = 0.2): void {
     this.emit(x, y, z, 0, 0, 0, 0.16, size * 0.7, size, r, g, b, 0.85, r * 0.6, g * 0.3, b * 0.1, 0, 0, 0, 0, 0, TILE.glow, 1);
+    if (this.kd > 0.7) this.emit(x, y, z, 0, 0, 0, 0.1, size * 0.25, size * 0.4, r * 0.6 + 1.2, g * 0.6 + 1.2, b + 1.0, 0.9, r, g, b, 0, 0, 0, 0, 0, TILE.glow, 1);
   }
 
-  /** the contact flash: a flare and a shock ring */
+  /**
+   * the contact flash: a hot white core, a starburst of rays, a crisp shock ring, a soft glow that lights the air, radial spikes,
+   * and a brief light pool on the floor under the hit
+   */
   impactFlash(x: number, y: number, z: number, size: number, r = 1.5, g = 1.2, b = 0.8): void {
-    this.emit(x, y, z, 0, 0, 0, 0.14, size, size * 1.35, r, g, b, 1, r, g * 0.6, b * 0.4, 0, 0, 0, 0, 0, TILE.flare, 1);
-    this.emit(x, y, z, 0, 0, 0, 0.26, size * 0.35, size * 1.9, r * 0.8, g * 0.7, b * 0.5, 0.85, r * 0.5, g * 0.35, b * 0.2, 0, 0, 0, 0, 0, TILE.ring, 1);
+    // white-hot core (very short)
+    this.emit(x, y, z, 0, 0, 0, 0.085, size * 0.5, size * 0.95, r * 0.5 + 1.8, g * 0.5 + 1.8, b * 0.5 + 1.7, 1, r, g * 0.8, b * 0.5, 0, 0, 0, 0, 0, TILE.flare, 1);
+    // starburst rays, tinted
+    this.emit(x, y, z, 0, 0, 0, 0.14, size * 0.9, size * 1.9, r * 1.1, g * 0.95, b * 0.7, 0.95, r * 0.5, g * 0.35, b * 0.2, 0, 0, 0, this.rr(-0.6, 0.6), 0, TILE.burst, 1);
+    // crisp shock ring
+    this.emit(x, y, z, 0, 0, 0, 0.17, size * 0.25, size * 1.2, r * 0.9, g * 0.8, b * 0.6, 0.8, r * 0.3, g * 0.22, b * 0.15, 0, 0, 0, 0, 0, TILE.ring, 1);
+    // soft halo that lights the surroundings
+    this.emit(x, y, z, 0, 0, 0, 0.2, size * 0.9, size * 1.9, r * 0.55, g * 0.4, b * 0.22, 0.3, r * 0.2, g * 0.12, b * 0.06, 0, 0, 0, 0, 0, TILE.glow, 1);
+    if (this.kd > 0.7) {
+      // radial spikes: a handful of very fast, very short streaks
+      const k = this.kd > 0.9 ? 7 : 4;
+      for (let i = 0; i < k; i++) {
+        const a = this.rr(0, 6.283), e = this.rr(-0.6, 0.9), ce = Math.sqrt(1 - e * e);
+        const sp = size * this.rr(9, 15);
+        this.emit(x, y, z, Math.cos(a) * ce * sp, e * sp, Math.sin(a) * ce * sp, this.rr(0.07, 0.13), size * 0.18, size * 0.06, r * 0.4 + 1.8, g * 0.4 + 1.5, b * 0.4 + 1.0, 1, r, g * 0.4, b * 0.15, 0, 0, 3.5, 0, 5.5, TILE.streak, 1);
+      }
+    }
+    this.floorLight(x, z, size * 2.4, Math.max(0.12, 0.62 - y * 0.2) * Math.min(1.3, size), r * 0.8 + 0.3, g * 0.6 + 0.2, b * 0.4 + 0.1);
   }
 
   smoke(x: number, y: number, z: number, n: number, size = 0.35, life = 1.2, rise = 0.9, dark = 0.18, vx = 0, vz = 0): void {
+    n = Math.max(1, Math.round(n * (this.kd < 0.7 ? 0.7 : 1)));
     for (let i = 0; i < n; i++) {
+      // freshly vented smoke is still hot: a warm tint that fades to the soot grey as it rises
       this.emit(
         x + this.rr(-0.08, 0.08), y, z + this.rr(-0.08, 0.08),
         vx + this.rr(-0.25, 0.25), rise * this.rr(0.6, 1.2), vz + this.rr(-0.25, 0.25),
-        life * this.rr(0.7, 1.2), size * 0.5, size * 2.1, dark, dark, dark * 1.1, 0.75, dark * 0.6, dark * 0.6, dark * 0.65, 0,
-        -0.3, 1.1, this.rr(-0.8, 0.8), 0, TILE.smoke, 0,
+        life * this.rr(0.7, 1.2), size * 0.5, size * 2.2, dark + 0.1, dark + 0.04, dark * 1.1, 0.75, dark * 0.62, dark * 0.62, dark * 0.68, 0,
+        -0.3, 1.1, this.rr(-0.8, 0.8), 0, this.rnd() < 0.5 ? TILE.smoke : TILE.smoke2, 0,
       );
     }
   }
 
-  /** dark oil spurting from a stump */
+  /** dark oil spurting from a stump: thick drops and ribbons that land as glossy puddles */
   oil(x: number, y: number, z: number, dx: number, dy: number, dz: number, n: number): void {
+    let pools = 0;
+    n = Math.max(2, Math.round(n * (this.kd < 0.7 ? 0.7 : 1)));
     for (let i = 0; i < n; i++) {
-      const sp = this.rr(1.2, 3.2);
-      this.emit(x, y, z, dx * sp + this.rr(-0.6, 0.6), dy * sp + this.rr(0.4, 2.0), dz * sp + this.rr(-0.6, 0.6), this.rr(0.5, 1.1), 0.07, 0.04, 0.05, 0.035, 0.02, 0.95, 0.03, 0.02, 0.01, 0, 9.8, 0.4, 0, 1.5, TILE.dot, 0);
+      const sp = this.rr(1.2, 3.4);
+      const vx = dx * sp + this.rr(-0.6, 0.6), vy = dy * sp + this.rr(0.4, 2.2), vz = dz * sp + this.rr(-0.6, 0.6);
+      let life = this.rr(0.55, 1.2);
+      const ribbon = this.rnd() < 0.35;
+      const t0 = this.landing(x, y, z, vx, vy, vz, 9.8, 0.4, life * 1.5);
+      if (t0 > 0) life = t0 + 0.02;
+      this.emit(x, y, z, vx, vy, vz, life, ribbon ? 0.085 : 0.075, 0.04, 0.05, 0.035, 0.02, 0.95, 0.03, 0.02, 0.01, 0, 9.8, 0.4, 0, ribbon ? 2.8 : 1.6, ribbon ? TILE.drop : TILE.dot, 0, 1);
+      if (t0 > 0 && pools < 6) {
+        this.splash(this.land.x, this.land.z, t0);
+        if (this.rnd() < 0.5) this.oilSpot(this.land.x, this.land.z, 0.12 + 0.16 * this.rnd(), t0);
+        pools++;
+      }
     }
   }
 
-  /** hot metal chips / debris pieces */
+  /** hot metal chips / debris pieces: glow orange at first, then cool to bare metal; they bounce on the floor */
   chips(x: number, y: number, z: number, n: number, power: number, r = 0.45, g = 0.42, b = 0.4): void {
+    n = Math.max(1, Math.round(n * (this.kd < 0.7 ? 0.7 : 1)));
     for (let i = 0; i < n; i++) {
       this.emit(
         x, y, z, this.rr(-1, 1) * power, this.rr(0.3, 1.2) * power, this.rr(-1, 1) * power,
-        this.rr(0.6, 1.3), 0.06, 0.05, r, g, b, 1, r * 0.8, g * 0.8, b * 0.8, 0.9, 12, 0.3, this.rr(-14, 14), 0, TILE.chip, 0,
+        this.rr(0.6, 1.3), 0.075, 0.06, r + 1.3, g + 0.55, b + 0.12, 1, r * 0.8, g * 0.8, b * 0.8, 0.9, 12, 0.3, this.rr(-14, 14), 0, TILE.chip, 0, 1,
       );
     }
   }
 
-  /** big reactor explosion: fireball, shock ring, embers, smoke, chips */
+  /** big reactor explosion: fireball, shock ring, embers, smoke, chips, a scorched floor */
   explosion(x: number, y: number, z: number, scale = 1): void {
-    this.emit(x, y, z, 0, 0, 0, 0.22, 1.3 * scale, 3.4 * scale, 2.6, 2.0, 1.2, 1, 1.8, 0.8, 0.3, 0, 0, 0, 0, 0, TILE.flare, 1);
-    this.emit(x, y, z, 0, 0, 0, 0.5, 0.5 * scale, 4.6 * scale, 1.8, 1.2, 0.6, 0.8, 0.8, 0.35, 0.15, 0, 0, 0, 0, 0, TILE.ring, 1);
-    for (let i = 0; i < 16; i++) {
+    const kd = this.kd < 0.7 ? 0.75 : 1;
+    this.emit(x, y, z, 0, 0, 0, 0.16, 1.1 * scale, 3.0 * scale, 3.4, 3.0, 2.4, 1, 2.2, 1.1, 0.4, 0, 0, 0, 0, 0, TILE.flare, 1);
+    this.emit(x, y, z, 0, 0, 0, 0.3, 1.3 * scale, 4.2 * scale, 2.2, 1.5, 0.8, 0.9, 0.9, 0.4, 0.15, 0, 0, 0, this.rr(-0.5, 0.5), 0, TILE.burst, 1);
+    this.emit(x, y, z, 0, 0, 0, 0.5, 0.5 * scale, 5.2 * scale, 1.8, 1.2, 0.6, 0.85, 0.7, 0.3, 0.12, 0, 0, 0, 0, 0, TILE.ring, 1);
+    this.emit(x, y, z, 0, 0, 0, 0.35, 1.6 * scale, 4.0 * scale, 1.2, 0.7, 0.3, 0.45, 0.3, 0.12, 0.05, 0, 0, 0, 0, 0, TILE.glow, 1);
+    for (let i = 0, nn = Math.round(16 * kd); i < nn; i++) {
       const a = this.rr(0, 6.283);
       const e = this.rr(-0.4, 1);
       const s = this.rr(1.2, 4.6) * scale;
-      this.emit(x, y, z, Math.cos(a) * s * (1 - e * 0.3), e * s * 0.9 + 1.2, Math.sin(a) * s * (1 - e * 0.3), this.rr(0.5, 1.1), 0.8 * scale, 1.9 * scale, 2.4, 1.3, 0.45, 0.95, 0.6, 0.12, 0.04, 0, -0.5, 2.4, this.rr(-2, 2), 0, TILE.flame, 1);
+      this.emit(x, y, z, Math.cos(a) * s * (1 - e * 0.3), e * s * 0.9 + 1.2, Math.sin(a) * s * (1 - e * 0.3), this.rr(0.5, 1.1), 0.8 * scale, 1.9 * scale, 2.6, 1.5, 0.5, 0.95, 0.6, 0.12, 0.04, 0, -0.5, 2.4, this.rr(-2, 2), 0, TILE.flame, 1);
     }
-    for (let i = 0; i < 14; i++) {
+    for (let i = 0, nn = Math.round(14 * kd); i < nn; i++) {
       const a = this.rr(0, 6.283);
       const s = this.rr(0.6, 2.4) * scale;
-      this.emit(x, y, z, Math.cos(a) * s, this.rr(0.6, 2.6) * scale, Math.sin(a) * s, this.rr(1.3, 2.4), 0.6 * scale, 2.3 * scale, 0.12, 0.11, 0.11, 0.8, 0.1, 0.1, 0.1, 0, -0.9, 1.4, this.rr(-0.8, 0.8), 0, TILE.smoke, 0);
+      this.emit(x, y, z, Math.cos(a) * s, this.rr(0.6, 2.6) * scale, Math.sin(a) * s, this.rr(1.3, 2.4), 0.6 * scale, 2.3 * scale, 0.2, 0.15, 0.12, 0.8, 0.1, 0.1, 0.1, 0, -0.9, 1.4, this.rr(-0.8, 0.8), 0, this.rnd() < 0.5 ? TILE.smoke : TILE.smoke2, 0);
     }
     this.sparks(x, y, z, 0, 0.5, 0, 36, 7 * scale, 1.9, 1.0, 0.4);
     this.chips(x, y, z, 14, 5.5 * scale);
+    this.floorLight(x, z, 3.2 * scale, 0.9, 2.2, 1.2, 0.5, 0.4);
+    const n = this.kd < 0.7 ? 2 : 4;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * 6.283 + this.rr(-0.3, 0.3);
+      this.scuff(x + Math.cos(a) * 0.5 * scale, z + Math.sin(a) * 0.5 * scale, 0.55 * scale, a, 0.05, 2.2, 0.8, 0.2);
+    }
   }
 
-  /** an electric arc burst (blue-white) */
+  /** an electric short: a crackle of blue-white sparks and a few jagged bolts that live one flicker */
   arcs(x: number, y: number, z: number, n: number, power = 3): void {
     this.sparks(x, y, z, 0, 0.2, 0, n, power, 0.5, 1.2, 2.2);
-    this.emit(x, y, z, 0, 0, 0, 0.12, 0.45, 0.8, 0.6, 1.1, 2.4, 0.9, 0.2, 0.5, 1.4, 0, 0, 0, 0, 0, TILE.flare, 1);
+    this.emit(x, y, z, 0, 0, 0, 0.12, 0.3, 0.7, 0.9, 1.5, 2.8, 0.9, 0.2, 0.5, 1.4, 0, 0, 0, 0, 0, TILE.flare, 1);
+    this.emit(x, y, z, 0, 0, 0, 0.18, 0.5, 1.0, 0.25, 0.55, 1.3, 0.35, 0.08, 0.2, 0.5, 0, 0, 0, 0, 0, TILE.glow, 1);
+    const bolts = this.kd < 0.7 ? 1 : n >= 8 ? 3 : 2;
+    for (let i = 0; i < bolts; i++) {
+      const a = this.rr(0, 6.283), e = this.rr(-0.5, 0.8), ce = Math.sqrt(1 - e * e);
+      const L = 0.16 + power * 0.07 * this.rr(0.6, 1.2);
+      this.bolt(x, y, z, x + Math.cos(a) * ce * L, y + e * L, z + Math.sin(a) * ce * L, 4, L * 0.2, 0.35, 0.8, 2.4, 0.07);
+    }
+  }
+
+  /** a jagged bolt of stretched streaks: a bright white core inside a coloured glow, lives about one flicker */
+  bolt(ax: number, ay: number, az: number, bx: number, by: number, bz: number, segs: number, amp: number, r: number, g: number, b: number, w = 0.1): void {
+    let px = ax, py = ay, pz = az;
+    const dx = bx - ax, dy = by - ay, dz = bz - az;
+    for (let i = 1; i <= segs; i++) {
+      const k = i / segs;
+      const last = i === segs;
+      const x = ax + dx * k + (last ? 0 : this.rr(-amp, amp));
+      const y = ay + dy * k + (last ? 0 : this.rr(-amp, amp));
+      const z = az + dz * k + (last ? 0 : this.rr(-amp, amp));
+      const sx = x - px, sy = y - py, sz = z - pz;
+      const L = Math.hypot(sx, sy, sz);
+      if (L > 1e-4) {
+        const mx = (x + px) * 0.5, my = (y + py) * 0.5, mz = (z + pz) * 0.5;
+        const vx = (sx / L) * 0.03, vy = (sy / L) * 0.03, vz = (sz / L) * 0.03;
+        const life = this.rr(0.06, 0.11);
+        this.emit(mx, my, mz, vx, vy, vz, life, w * 1.6, w * 1.3, r, g, b, 0.8, r * 0.5, g * 0.5, b * 0.6, 0, 0, 2, 0, (L * 1.25) / (w * 1.6 * 0.35), TILE.streak, 1);
+        this.emit(mx, my, mz, vx, vy, vz, life, w * 0.7, w * 0.5, 2.6, 2.6, 2.8, 1, 1.2, 1.4, 2.0, 0, 0, 2, 0, (L * 1.2) / (w * 0.7 * 0.35), TILE.streak, 1);
+      }
+      px = x; py = y; pz = z;
+    }
   }
 
   /** a thruster / jet burst along a direction */

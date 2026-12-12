@@ -699,8 +699,9 @@ export class World {
       // reaction: arms absorb, body rocks a little
       d.anim.react.hit('arm', lx, dy * 0.4, lz, h.force * 0.8, ai, 0);
       const kbm = Math.sqrt(clamp(a.mass / d.mass, 0.6, 1.6));
-      d.kbx += dx * h.kb * 0.38 * kbm;
-      d.kbz += dz * h.kb * 0.38 * kbm;
+      // a guard soaks the blow in the arms and the torso: a short shove (a step's worth), not a slide across the ring
+      d.kbx += dx * h.kb * 0.24 * kbm;
+      d.kbz += dz * h.kb * 0.24 * kbm;
       d.noteHit();
       a.noteHit();
       this.noteCombo(a, 0);

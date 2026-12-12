@@ -1207,6 +1207,7 @@ export class Fighter {
     else a.look.set(opp.x, opp.bot.height * 0.78, opp.z);
     // footwork knows where the other bot stands: square up in a clinch, never plant a foot on the other bot's feet
     const lo = a.loco;
+    lo.fidget = this.state === 'idle' && !this.locked;
     lo.clinchK = damp(lo.clinchK, this.state === 'clinch' && !this.kinematic ? 1 : 0, 6, dt);
     lo.avoidN = 0;
     if (opp.lyingAmt() < 0.3) {
@@ -1230,7 +1231,7 @@ export class Fighter {
       rs.kick(RS.chP, Math.sin(this.t * (5.2 + 2 * this.massN)) * 0.35 * dt * 60 * 0.08);
       if (this.downLifeT <= 0) {
         const will = clamp(this.getUpAt < 9 ? 1 - this.downT / Math.max(0.5, this.getUpAt) * 0.3 : 0.35, 0.2, 1);
-        this.downLifeT = (0.5 + this.rng.next() * 0.9) / will;
+        this.downLifeT = (0.2 + this.rng.next() * 0.5) / will;
         const r = this.rng.next();
         const sg = this.rng.sign();
         // a slow stir (0.6-1.1 s, eased in and out) held against the springs, not a twitch: the head lifts to look, the chest curls up,
@@ -1249,10 +1250,10 @@ export class Fighter {
         const sg = this.stirSg;
         // dv = K * x * dt holds a spring of stiffness K displaced by x (K: head 130, chest 78, arm 150, pelvis 120)
         switch (this.stirKind) {
-          case 0: rs.kick(RS.hdP, -130 * 0.5 * k); rs.kick(RS.chP, -78 * 0.28 * k); break;
-          case 1: rs.kick(sg > 0 ? RS.a0Y : RS.a1Y, 150 * 0.4 * k); rs.kick(sg > 0 ? RS.a0Z : RS.a1Z, 150 * 0.2 * k); rs.kick(RS.hdY, 130 * sg * 0.25 * k); break;
-          case 2: rs.kick(RS.chR, 78 * sg * 0.32 * k); rs.kick(RS.pvX, 120 * sg * 0.12 * k); rs.kick(RS.hdR, -130 * sg * 0.2 * k); break;
-          default: rs.kick(RS.hdY, 130 * sg * 0.45 * k); rs.kick(RS.hdP, -130 * 0.2 * k); break;
+          case 0: rs.kick(RS.hdP, -130 * 0.7 * k); rs.kick(RS.chP, -78 * 0.42 * k); rs.kick(RS.spP, -62 * 0.2 * k); break;
+          case 1: rs.kick(sg > 0 ? RS.a0Y : RS.a1Y, 150 * 0.6 * k); rs.kick(sg > 0 ? RS.a0Z : RS.a1Z, 150 * 0.3 * k); rs.kick(RS.hdY, 130 * sg * 0.25 * k); break;
+          case 2: rs.kick(RS.chR, 78 * sg * 0.45 * k); rs.kick(RS.pvX, 120 * sg * 0.16 * k); rs.kick(RS.hdR, -130 * sg * 0.2 * k); break;
+          default: rs.kick(RS.hdY, 130 * sg * 0.6 * k); rs.kick(RS.hdP, -130 * 0.3 * k); break;
         }
       }
     }
