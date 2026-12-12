@@ -51,8 +51,13 @@ interface Side {
   fill: HTMLElement;
   trail: HTMLElement;
   energy: HTMLElement;
-  /** the number text node inside the % readout (updated without re-parsing html) */
-  pct: Text;
+  /** the part doll: shown 2.5 s after a part takes a big hit or comes off, then rests as a 35% ghost */
+  fig: HTMLElement;
+  figT: number;
+  /** damage trail: seconds of hold left, and the drain's start value / elapsed time */
+  hold: number;
+  dFrom: number;
+  dT: number;
   /** 0 healthy, 1 hurt, 2 critical (bar colour) */
   tone: number;
   /** body-silhouette cells (array, not Map: the per-frame loop must not allocate iterator entries) */
@@ -60,7 +65,6 @@ interface Side {
   trailV: number;
   lastHp: number;
   lastEnergy: number;
-  flash: number;
   hitAlt: boolean;
   /** the SPECIAL row (label, icon, bar): gold while the special is ready */
   sub: HTMLElement;
@@ -69,6 +73,12 @@ interface Side {
 
 /** a hit shows a floating number only from this much damage up (crits always do) */
 const BIG_HIT = 75;
+/** damage trail: bright hold, then a quick drain (seconds) */
+const TRAIL_HOLD = 0.35;
+const TRAIL_DRAIN = 0.45;
+/** a part losing more than this share of its health in one go (or coming off) pops the part doll up */
+const DOLL_HIT = 0.15;
+const DOLL_SHOW = 2.5;
 
 /**
  * Broadcast fight HUD in DOM/CSS (DESIGN 8.6): a compact scorebug (two fighter plates around the round clock: name, health bar
@@ -85,6 +95,8 @@ export class FightHud {
   private readonly names: [string, string];
   private sides: Side[] = [];
   private top: HTMLElement;
+  /** the fight is decided: the scorebug leaves at once (the KO card and director own the screen) */
+  private koHide = false;
   private timerEl: HTMLElement;
   private callEls: HTMLElement[] = [];
   private callI = 0;
@@ -142,7 +154,7 @@ export class FightHud {
     for (let i = 0; i < 2; i++) top.appendChild(this.makePanel(i, names[i]));
     this.timerEl = document.createElement('div');
     this.timerEl.className = 'bb-timer';
-    this.timerEl.innerHTML = `<i class="rd">Round 1</i><b>60</b><span class="bb-rp">${'<i></i>'.repeat(TUNE.rounds)}</span>`;
+    this.timerEl.innerHTML = `<i class="rd">R1</i><b>60</b><span class="bb-rp">${'<i></i>'.repeat(TUNE.rounds)}</span>`;
     this.roundEl = this.timerEl.querySelector('.rd') as HTMLElement;
     top.insertBefore(this.timerEl, top.children[1]);
     const mk = (cls: string, parent: HTMLElement = root): HTMLElement => {
@@ -193,6 +205,9 @@ export class FightHud {
   private measure(): void {
     this.w = this.root.clientWidth || window.innerWidth;
     this.h = this.root.clientHeight || window.innerHeight;
+    // the HUD is laid out in % of the screen: 1% of each axis, in px
+    this.root.style.setProperty('--hp', `${this.h / 100}px`);
+    this.root.style.setProperty('--wp', `${this.w / 100}px`);
   }
 
   private makePanel(i: number, name: string): HTMLElement {
@@ -216,13 +231,11 @@ export class FightHud {
     const portrait = cachedPortrait(f.build);
     const mono = escapeHtml(name.split(/\s+/).map((w) => w[0] ?? '').join('').slice(0, 2).toUpperCase() || '?');
     p.innerHTML = `
-      <i class="bb-bg"></i>
       <div class="bb-chip">${portrait ? `<img src="${portrait}" alt="" draggable="false">` : `<b>${mono}</b>`}</div>
-      <div class="bb-main">
-        <div class="bb-who"><span class="bb-name">${escapeHtml(name)}</span><em class="bb-mk">${MANUFACTURERS[maker].name}</em><b class="bb-pct">100<i>%</i></b></div>
-        <div class="bb-bar"><div class="bb-trail"></div><div class="bb-fill"></div></div>
-        <div class="bb-sub"><span class="bb-spl" title="${escapeHtml(sp?.name ?? 'Special')}">${icon(sp?.icon ?? 'special')}<i>Special</i></span><div class="bb-en"><div class="bb-enf"></div></div></div>
-      </div>
+      <i class="bb-tab"></i>
+      <div class="bb-bar"><div class="bb-bi"><div class="bb-trail"></div><div class="bb-fill"></div></div></div>
+      <div class="bb-sub"><div class="bb-en"><div class="bb-enf"></div></div><span class="bb-spl" title="${escapeHtml(sp?.name ?? 'Special')}">${icon(sp?.icon ?? 'special')}</span></div>
+      <div class="bb-who"><span class="bb-name">${escapeHtml(name)}</span><em class="bb-mk">${MANUFACTURERS[maker].name}</em></div>
       <div class="bb-fig"><svg class="bb-sil" viewBox="0 0 44 70" aria-hidden="true">${sil}<g class="bb-x">${xs}</g></svg></div>`;
     const xm = new Map<string, SVGGElement>();
     p.querySelectorAll<SVGGElement>('g[data-x]').forEach((g) => xm.set(g.dataset.x as string, g));
@@ -234,13 +247,16 @@ export class FightHud {
       fill: p.querySelector('.bb-fill') as HTMLElement,
       trail: p.querySelector('.bb-trail') as HTMLElement,
       energy: p.querySelector('.bb-enf') as HTMLElement,
-      pct: (p.querySelector('.bb-pct') as HTMLElement).firstChild as Text,
+      fig: p.querySelector('.bb-fig') as HTMLElement,
+      figT: 0,
+      hold: 0,
+      dFrom: 1,
+      dT: 0,
       tone: 0,
       cells,
       trailV: 1,
       lastHp: 1,
       lastEnergy: -1,
-      flash: 0,
       hitAlt: false,
       sub: p.querySelector('.bb-sub') as HTMLElement,
       spReady: false,
@@ -249,7 +265,7 @@ export class FightHud {
   }
 
   setPhaseVisible(v: boolean): void {
-    this.top.classList.toggle('hide', !v);
+    this.top.classList.toggle('hide', !v || this.koHide);
   }
 
   stopControls(): void {
@@ -429,7 +445,7 @@ export class FightHud {
   // ---- rounds, count, cards, replay bug, ticker -------------------------------------------------------------------
 
   setRound(n: number): void {
-    this.roundEl.textContent = `Round ${n}`;
+    this.roundEl.textContent = `R${n}`;
     this.timerEl.querySelectorAll('.bb-rp i').forEach((p, k) => {
       p.className = k + 1 < n ? 'done' : k + 1 === n ? 'cur' : '';
     });
@@ -523,7 +539,13 @@ export class FightHud {
     const over = phase === 'ko' || phase === 'victory' || phase === 'stretcher' || phase === 'done';
     if (over !== this.ended) {
       this.ended = over;
-      if (over) this.clearFightChrome();
+      this.root.classList.toggle('ending', over);
+      // the scorebug leaves the moment the KO is called
+      this.koHide = over;
+      if (over) {
+        this.top.classList.add('hide');
+        this.clearFightChrome();
+      }
     }
     this.coach.setAvailable(phase === 'fight' || phase === 'break' || phase === 'roundEnd');
     this.coach.update(dt, world.matchTime);
@@ -534,15 +556,13 @@ export class FightHud {
       const hp = f.hpPct();
       if (Math.abs(hp - s.lastHp) > 0.001) {
         s.fill.style.transform = `scaleX(${hp.toFixed(4)})`;
-        s.pct.data = String(Math.ceil(hp * 100));
-        const tone = hp <= 0.25 ? 2 : hp <= 0.5 ? 1 : 0;
+        const tone = hp < 0.3 ? 2 : 0;
         if (tone !== s.tone) {
           s.tone = tone;
-          s.bar.classList.toggle('mid', tone === 1);
           s.bar.classList.toggle('low', tone === 2);
         }
         if (hp < s.lastHp) {
-          s.flash = 0.1;
+          s.hold = TRAIL_HOLD;
           // hit flash on the bar + a small shake of the plate; two alternating classes restart the CSS animation without a forced reflow
           const a = s.hitAlt ? 'hitA' : 'hitB';
           s.bar.classList.remove(s.hitAlt ? 'hitB' : 'hitA');
@@ -553,11 +573,19 @@ export class FightHud {
         }
         s.lastHp = hp;
       }
-      // delayed trail: holds, then drains
+      // delayed trail: holds at full strength for 350 ms, then drains linearly over 450 ms
       if (s.trailV > hp) {
-        // holds ~0.1 s, then closes the gap fast (about 0.4 s to vanish)
-        if (s.flash > 0) s.flash -= dt;
-        else s.trailV = Math.max(hp, s.trailV - Math.max(0.1, (s.trailV - hp) * 7) * dt);
+        if (s.hold > 0) {
+          s.hold -= dt;
+          if (s.hold <= 0) {
+            s.dFrom = s.trailV;
+            s.dT = 0;
+          }
+        } else {
+          s.dT += dt;
+          s.trailV = Math.max(hp, s.dFrom + (hp - s.dFrom) * Math.min(1, s.dT / TRAIL_DRAIN));
+          if (s.dT >= TRAIL_DRAIN) s.trailV = hp;
+        }
         s.trail.style.transform = `scaleX(${s.trailV.toFixed(4)})`;
       } else if (s.trailV < hp) {
         s.trailV = hp;
@@ -584,12 +612,24 @@ export class FightHud {
         const det = f.detached[c.k];
         const fr = det ? 1 : f.partFrac(c.k);
         if (c.last < 0 || Math.abs(fr - c.last) > 0.008) {
+          // a big hit on a part (more than 15% of it in one go) or a part coming off wakes the part doll
+          if (c.last >= 0 && ((det && !c.g.classList.contains('gone')) || (!det && fr - c.last > DOLL_HIT))) {
+            s.fig.classList.add('seen', 'show');
+            s.figT = DOLL_SHOW;
+          }
           c.g.style.fill = det ? '' : dmgColor(fr);
           c.g.classList.toggle('gone', !!det);
           c.g.classList.toggle('flash', !det && fr >= 0.85);
           c.last = fr;
           if (c.x) c.x.style.display = det ? 'block' : 'none';
         }
+      }
+    }
+    for (let i = 0; i < 2; i++) {
+      const s = this.sides[i];
+      if (s.figT > 0) {
+        s.figT -= dt;
+        if (s.figT <= 0) s.fig.classList.remove('show');
       }
     }
     const left = Math.max(0, TUNE.roundSeconds - world.time);
