@@ -296,9 +296,124 @@ export class FightDirector {
     const now = this.world.matchTime;
     this.tie.begin(tieUpStrength(A.f, A.skill, A.style.grapple, now), tieUpStrength(B.f, B.skill, B.style.grapple, now));
     this.strainT = 0;
+    this.insideAt = now + 0.5;
+    this.insideN = 0;
+    this.pinned = false;
     A.reset();
     B.reset();
     this.emit('clinch', 0);
+  }
+
+  // ---- the work inside the tie-up ---------------------------------------------------------------------------------
+
+  private insideAt = 0;
+  private insideN = 0;
+  private pinned = false;
+  /** (tools) short shots thrown inside clinches, per attacker, and rope pins */
+  readonly inside = { shots: [0, 0], pins: 0, byKind: {} as Record<string, number> };
+
+  /**
+   * While the two are tied up and nobody has won the position yet, the bot that is winning the struggle walks the other one back (the pair drifts
+   * along the push, toward the ropes) and works inside: short hooks to the body, a short uppercut, knees to the belly and the thighs. The other
+   * bot fights for it with the odd shot of its own, and a bot that is pinned against the ropes takes more of it. The shots go through the same
+   * scripted-damage path as the knees of the plum clinch (no block, no detach roll), so they stay small: they wear the bot down and soften it
+   * for the throw, the shove-off or the stuffed attempt that ends the clinch.
+   */
+  private insideWork(dt: number): void {
+    const w = this.world;
+    const [A, B] = this.brains;
+    const fa = A.f;
+    const fb = B.f;
+    if (fa.state !== 'clinch' || fb.state !== 'clinch') return;
+    const dom = this.tie.dom;
+    const lead = dom >= 0 ? fa : fb;
+    const back = lead === fa ? fb : fa;
+    const mag = clamp(Math.abs(dom), 0, 1.2);
+    // the push: the whole pair is walked toward the loser's side (the clinch itself keeps the bodies chest to chest and drifts them to the middle at half a metre per second)
+    if (mag > 0.12) {
+      const dx = back.x - lead.x;
+      const dz = back.z - lead.z;
+      const l = Math.hypot(dx, dz) || 1;
+      const v = (0.7 + 1.5 * Math.min(1, mag)) * dt;
+      fa.x += (dx / l) * v;
+      fa.z += (dz / l) * v;
+      fb.x += (dx / l) * v;
+      fb.z += (dz / l) * v;
+    }
+    // pinned: the loser's back is against the ropes while the other one leans on it
+    const rad = Math.hypot(back.x, back.z);
+    const outward = rad > 0 ? (back.x * (back.x - lead.x) + back.z * (back.z - lead.z)) / (rad * (Math.hypot(back.x - lead.x, back.z - lead.z) || 1)) : 0;
+    const pinNow = rad > w.apothem - 1.0 && outward > 0.45 && mag > 0.25;
+    if (pinNow && !this.pinned) {
+      this.pinned = true;
+      this.inside.pins++;
+      w.sink.callout?.('PINNED ON THE ROPES', 'info', back);
+    }
+    const now = w.matchTime;
+    if (now < this.insideAt) return;
+    // who works: the leader, mostly; the other one fights back now and then while the position is still open
+    const worker = this.rng.chance(mag > 0.45 ? 0.85 : 0.62) ? lead : back;
+    const target = worker.opp;
+    const bw = this.brains[worker.idx];
+    this.insideAt = now + this.rng.range(0.5, 0.8) * (this.pinned && worker === lead ? 0.8 : 1) * (worker === lead ? 1 : 1.5);
+    const arms = worker.armUsable(0) || worker.armUsable(1);
+    const legs = worker.legUsable(0) && worker.legUsable(1);
+    if (!arms && !legs) return;
+    const aggr = 0.55 + 0.35 * bw.style.grapple + 0.2 * bw.style.aggression;
+    // the shot: a short hook to the body, a short uppercut (to the chest, or the chin of a bot that is bent over), a knee to the belly or the thighs
+    const ws: Array<[string, number]> = [
+      ['clinchBody', arms ? 1.0 : 0],
+      ['clinchUpper', arms ? 0.55 : 0],
+      ['clinchKnee', legs ? (this.pinned ? 1.2 : 0.75) : 0],
+    ];
+    let total = 0;
+    for (const x of ws) total += x[1];
+    let r = this.rng.next() * total;
+    let kind = ws[0][0];
+    for (const x of ws) {
+      r -= x[1];
+      if (r <= 0) {
+        kind = x[0];
+        break;
+      }
+    }
+    const pin = this.pinned && worker === lead ? 1.3 : 1;
+    const str = clamp(0.5 + 0.5 * mag, 0.45, 1.1) * (worker === lead ? 1 : 0.7) * pin * aggr;
+    let part: 'head' | 'chest' | 'core' | 'legs' = 'core';
+    let dmg = 6.5;
+    let force = 0.3;
+    if (kind === 'clinchUpper') {
+      part = target.partFrac('head') < 0.9 && !target.detached.head && this.rng.chance(0.4) ? 'head' : 'chest';
+      dmg = 7.5;
+      force = 0.34;
+    } else if (kind === 'clinchKnee') {
+      part = this.rng.chance(0.55) ? 'core' : 'legs';
+      dmg = 8;
+      force = 0.36;
+    }
+    w.grappleHit(worker, target, part, dmg * str, force * clamp(str, 0.6, 1.2), false, kind);
+    this.insideN++;
+    this.inside.shots[worker.idx]++;
+    this.inside.byKind[kind] = (this.inside.byKind[kind] ?? 0) + 1;
+    worker.energy = Math.max(0, worker.energy - 1.5);
+    target.poise = Math.max(0, target.poise - 5 * str);
+    // the shot is seen: the thrower drops its weight and drives (a hook / knee), the other one folds over it
+    const rk = worker.anim.react;
+    rk.kick(RS.drop, kind === 'clinchKnee' ? 1.8 : 1.4);
+    rk.kick(RS.chP, kind === 'clinchUpper' ? -1.2 : 2.2);
+    rk.kick(RS.spP, 1.2);
+    rk.kick(RS.pvZ, 0.5);
+    if (kind === 'clinchKnee') w.sink.cue?.(worker, { t: 0, type: 'stomp', arg: 0.7 });
+    else w.sink.cue?.(worker, { t: 0, type: 'servo', arg: 0.6 });
+    const tk = target.anim.react;
+    tk.kick(RS.chP, kind === 'clinchUpper' ? -1.4 : 2.0);
+    tk.kick(RS.drop, 1.0);
+    tk.kick(RS.pvZ, -0.7);
+    // a bot that has been worked over inside loses the position: the clinch is over with a shove
+    if (target.poise <= 0 && this.insideN >= 2 && worker.state === 'clinch') {
+      target.poise = target.poiseMax * 0.3;
+      w.breakClinch(worker);
+    }
   }
 
   /** a scripted grapple (grapple.ts) started: the camera and commentary treat it like a clinch with a payoff */
@@ -393,7 +508,7 @@ export class FightDirector {
     const both = atk.armUsable(0) && atk.armUsable(1) && atk.legUsable(0) && atk.legUsable(1);
     const ahead = clamp(this.tie.s[atk.idx] - this.tie.s[vic.idx], -0.4, 0.4);
     // having the position is no promise of a throw: many tie-ups simply end in the shove-off
-    if (!this.rng.chance(clamp(0.2 + 0.7 * st.grapple + 0.5 * ahead + (vic.rockedUntil > this.world.matchTime ? 0.2 : 0), 0.12, 0.8))) return null;
+    if (!this.rng.chance(clamp(0.2 + 0.7 * st.grapple + 0.5 * ahead + (vic.rockedUntil > this.world.matchTime ? 0.2 : 0) + (this.pinned ? 0.15 : 0) + 0.04 * this.insideN, 0.12, 0.85))) return null;
     const ratio = clamp(atk.mass / vic.mass, 0.5, 1.8);
     const ws: Array<[string, number]> = [['plumKnee', 1.0]];
     if (both) {
@@ -540,6 +655,7 @@ export class FightDirector {
         // the struggle: whoever wins the position acts (throw, knees or the shove-off); the other may wrench free before that
         const r = this.tie.step(dt, fa.clinchT, this.rng);
         this.struggle(dt);
+        this.insideWork(dt);
         if (r.free >= 0) this.breakFree(r.free === 0 ? fa : fb);
         else if (r.winner >= 0) this.resolveTie(r.winner === 0 ? fa : fb);
       }
