@@ -32,21 +32,48 @@ export class LocalStorageStore implements KeyValueStore {
   }
 }
 
-/** Capacitor Preferences backend (native Android / iOS). The plugin is loaded lazily so the web bundle never needs it at boot. */
+/**
+ * Capacitor Preferences backend (native Android / iOS). The plugin is loaded lazily so the web bundle never needs it at boot.
+ * NOTE: never resolve a Promise with a Capacitor plugin proxy (e.g. `.then(m => m.Preferences)`): the proxy answers to `.then`
+ * as if it were a native method, so the promise never settles. That froze the APK at "LOADING SAVE". Keep the module instead.
+ * Every call also falls back to localStorage after a timeout, so storage can never block boot.
+ */
 export class PreferencesStore implements KeyValueStore {
-  private plugin: Promise<typeof import('@capacitor/preferences').Preferences> | null = null;
-  private p(): Promise<typeof import('@capacitor/preferences').Preferences> {
-    this.plugin ??= import('@capacitor/preferences').then((m) => m.Preferences);
-    return this.plugin;
+  private mod: Promise<typeof import('@capacitor/preferences')> | null = null;
+  private fallback = new LocalStorageStore();
+  private m(): Promise<typeof import('@capacitor/preferences')> {
+    this.mod ??= import('@capacitor/preferences');
+    return this.mod;
+  }
+  private guard<T>(work: Promise<T>, fb: () => Promise<T>): Promise<T> {
+    let t: ReturnType<typeof setTimeout>;
+    const timeout = new Promise<T>((resolve) => {
+      t = setTimeout(() => resolve(fb()), 2500);
+    });
+    return Promise.race([work.catch(() => fb()), timeout]).finally(() => clearTimeout(t));
   }
   async get(key: string): Promise<string | null> {
-    return (await (await this.p()).get({ key })).value;
+    return this.guard(
+      this.m().then(async (mod) => {
+        const r = await mod.Preferences.get({ key });
+        return r.value ?? (await this.fallback.get(key));
+      }),
+      () => this.fallback.get(key),
+    );
   }
   async set(key: string, value: string): Promise<void> {
-    await (await this.p()).set({ key, value });
+    void this.fallback.set(key, value); // mirror, so a later fallback read still finds the save
+    return this.guard(
+      this.m().then((mod) => mod.Preferences.set({ key, value })),
+      async () => undefined,
+    );
   }
   async remove(key: string): Promise<void> {
-    await (await this.p()).remove({ key });
+    void this.fallback.remove(key);
+    return this.guard(
+      this.m().then((mod) => mod.Preferences.remove({ key })),
+      async () => undefined,
+    );
   }
 }
 
