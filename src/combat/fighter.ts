@@ -860,6 +860,42 @@ export class Fighter {
     this.runner.start(this.idx === 0 ? MOVES.clinchHold : MOVES.clinchHoldB, 1);
   }
 
+  /** callback set by the World: aim the hands for a running grapple (true = handled) */
+  grappleAim: ((f: Fighter) => boolean) | null = null;
+
+  /** start one half of a paired grapple (grapple.ts): the move plays in lock-step with the partner's, the world places the bodies */
+  enterGrapple(p: Fighter, moveId: string): void {
+    if (this.state !== 'clinch') this.clinches++;
+    this.state = 'clinch';
+    this.clinchWith = p;
+    this.clinchT = 0;
+    this.cmd = null;
+    this.rootScale = 1;
+    this.vlx = 0;
+    this.vlz = 0;
+    this.runner.start(MOVES[moveId] ?? MOVES.clinchHold, 1);
+  }
+
+  /**
+   * A throw ended: the body is already lying in the last pose of its grapple move. Carry on as an ordinary knock-down from the landed
+   * segment of the fall, so the referee's count, the get-up and the KO hold all work as usual.
+   */
+  finishThrow(): void {
+    this.state = 'down';
+    this.clinchWith = null;
+    this.lieDir = 1;
+    this.fallSign = 1;
+    const cm = MOVES.knockBack;
+    this.runner.start(cm, 1);
+    this.runner.t = cm.segEnd[3] - 0.02;
+    this.runner.prevT = this.runner.t;
+    this.poise = this.poiseMax * 0.6;
+    this.downT = 0;
+    this.getUpAt = 3;
+    this.knockdowns++;
+    this.cmd = null;
+  }
+
   leaveClinch(): void {
     if (this.state !== 'clinch') return;
     this.clinchWith = null;
@@ -936,6 +972,7 @@ export class Fighter {
     a.aimHold[0] = a.aimHold[1] = false;
     a.kickHold[0] = a.kickHold[1] = false;
     if (this.state === 'clinch' && this.clinchWith) {
+      if (this.grappleAim && this.grappleAim(this)) return;
       this.twoHandAim(this.clinchWith, 'collar');
       return;
     }
@@ -990,7 +1027,8 @@ export class Fighter {
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
     const hd = hyp2(dx, dz) || 1;
     if ((dx * fx + dz * fz) / hd < 0.25) return;
-    const back = (limbIsFoot ? radius * 0.35 + 0.12 : radius * 0.55 + this.strikeOff) / (dist || 1);
+    // the fist / foot stops just inside the target's surface (a few cm of sink so the hit reads as contact) instead of burying itself in the capsule
+    const back = (limbIsFoot ? radius * 0.72 + 0.12 : radius * 0.82 + this.strikeOff) / (dist || 1);
     const tgt = limbIsFoot ? a.kickAim[lim] : a.aim[lim];
     tgt.set(_v.x - dx * back, _v.y - dy * back, _v.z - dz * back);
     if (limbIsFoot) a.kickValid[lim] = true;

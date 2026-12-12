@@ -69,6 +69,7 @@ const fire = async () => { for (let w = 0; w < 2; w++) for (const c of cmds[w]) 
     if (k === 'stun') f.enterStun(0.5, x); else if (k === 'stagger') f.enterStagger(); else if (k === 'down') { f.enterDown(false); s.world.rollGetUp?.(f); f.getUpAt = 2.2; } else if (k === 'downF') { f.enterDown(true); f.getUpAt = 2.2; } else if (k === 'ko') f.enterKO(false);
     else if (k === 'hit') { f.anim.react.hit(x, 0, 0.1, -1, +y, 0, 0.3); } else if (k === 'clinch') { s.world.tryClinch(s.fighters[0], s.fighters[1]); }
     else if (k === 'break') { s.world.breakClinch(f); }
+    else if (k === 'grapple') { const [a, b] = s.fighters; if (a.state !== 'clinch') s.world.tryClinch(a, b); const ok = s.world.gs.start(a, b, x); console.log('grapple', x, ok); }
   } else f.input.move = m; }, [w, c.m]); };
 let nextShot = START;
 if (LIVE) {

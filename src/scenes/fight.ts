@@ -179,6 +179,7 @@ export class FightScene implements GameScene {
       count: (f, n) => this.onCount(f, n),
       roundEnd: (r) => this.beginRoundEnd(r),
       clinch: (a, d) => this.onClinch(a, d),
+      grapple: (id, a) => this.director.onGrapple(id, a),
       clinchBreak: (s, v) => this.onClinchBreak(s, v),
       step: (f, foot, heavy) => this.onStep(f, foot, heavy),
       parry: (d) => {
@@ -515,6 +516,7 @@ export class FightScene implements GameScene {
       case 'swing': c.say('swingFor', e.who); break;
       case 'pressure': c.say('pressure', e.who); break;
       case 'clinch': c.say('clinch', 0); break;
+      case 'grapple': c.say('grapple', e.who); break;
       case 'shove': c.say('shove', e.who); break;
       case 'stalemate': c.say('stalemate', 0); break;
       case 'taunt': c.say('taunt', e.who); break;
