@@ -22,9 +22,10 @@ const set = (i: number, k: number, zeta: number): void => {
   K[i] = k;
   C[i] = 2 * zeta * Math.sqrt(k);
 };
-for (const i of [RS.hdP, RS.hdY, RS.hdR]) set(i, 190, 0.26);
-for (const i of [RS.chP, RS.chY, RS.chR]) set(i, 115, 0.4);
-for (const i of [RS.spP, RS.spY, RS.spR]) set(i, 85, 0.5);
+// softer (lower, slower) than a servo: a blow throws the head and chest further and they come back over ~0.3 s instead of a quick nod
+for (const i of [RS.hdP, RS.hdY, RS.hdR]) set(i, 130, 0.3);
+for (const i of [RS.chP, RS.chY, RS.chR]) set(i, 78, 0.42);
+for (const i of [RS.spP, RS.spY, RS.spR]) set(i, 62, 0.5);
 set(RS.pvX, 120, 0.7);
 set(RS.pvZ, 120, 0.7);
 set(RS.drop, 190, 0.5);
@@ -105,12 +106,17 @@ export class ReactionSprings {
         break;
       case 'arm': {
         const o = armIdx === 0 ? RS.a0X : RS.a1X;
-        v[o] += 1.8 * f * dx;
-        v[o + 1] += 1.8 * f * dy;
-        v[o + 2] += 1.8 * f * dz;
-        v[RS.chY] += 1.2 * f * dx;
-        v[RS.chP] += 0.8 * f * dz;
-        v[RS.drop] += 0.2 * f;
+        // a blow on the arm drives the glove back into the face and the chest: the whole upper body gives, not just the forearm
+        v[o] += 2.6 * f * dx;
+        v[o + 1] += 2.2 * f * dy;
+        v[o + 2] += 2.6 * f * dz;
+        v[RS.chY] += 1.8 * f * dx;
+        v[RS.chP] += 2.2 * f * dz;
+        v[RS.spP] += 0.9 * f * dz;
+        v[RS.hdP] += 3.4 * f * dz;
+        v[RS.hdY] += 1.6 * f * dx;
+        v[RS.pvZ] += 0.25 * f * dz;
+        v[RS.drop] += 0.35 * f;
         break;
       }
       case 'leg':

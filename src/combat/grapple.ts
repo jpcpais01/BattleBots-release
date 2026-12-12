@@ -573,9 +573,9 @@ export class GrappleSystem {
       g.sepX += (px / nl) * step;
       g.sepZ += (pz / nl) * step;
       const sl = hyp2(g.sepX, g.sepZ);
-      if (sl > 0.7) {
-        g.sepX *= 0.7 / sl;
-        g.sepZ *= 0.7 / sl;
+      if (sl > 0.4) {
+        g.sepX *= 0.4 / sl;
+        g.sepZ *= 0.4 / sl;
       }
     } else {
       const k = 1 - Math.exp(-1.5 / 60);

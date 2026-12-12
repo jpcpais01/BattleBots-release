@@ -1201,12 +1201,12 @@ export class Fighter {
         const e = Math.sin(Math.PI * clamp(this.stirT / this.stirDur, 0, 1));
         const k = e * e * this.stirAmp * dt;
         const sg = this.stirSg;
-        // dv = K * x * dt holds a spring of stiffness K displaced by x (K: head 190, chest 115, arm 150, pelvis 120)
+        // dv = K * x * dt holds a spring of stiffness K displaced by x (K: head 130, chest 78, arm 150, pelvis 120)
         switch (this.stirKind) {
-          case 0: rs.kick(RS.hdP, -190 * 0.5 * k); rs.kick(RS.chP, -115 * 0.28 * k); break;
-          case 1: rs.kick(sg > 0 ? RS.a0Y : RS.a1Y, 150 * 0.4 * k); rs.kick(sg > 0 ? RS.a0Z : RS.a1Z, 150 * 0.2 * k); rs.kick(RS.hdY, 190 * sg * 0.25 * k); break;
-          case 2: rs.kick(RS.chR, 115 * sg * 0.32 * k); rs.kick(RS.pvX, 120 * sg * 0.12 * k); rs.kick(RS.hdR, -190 * sg * 0.2 * k); break;
-          default: rs.kick(RS.hdY, 190 * sg * 0.45 * k); rs.kick(RS.hdP, -190 * 0.2 * k); break;
+          case 0: rs.kick(RS.hdP, -130 * 0.5 * k); rs.kick(RS.chP, -78 * 0.28 * k); break;
+          case 1: rs.kick(sg > 0 ? RS.a0Y : RS.a1Y, 150 * 0.4 * k); rs.kick(sg > 0 ? RS.a0Z : RS.a1Z, 150 * 0.2 * k); rs.kick(RS.hdY, 130 * sg * 0.25 * k); break;
+          case 2: rs.kick(RS.chR, 78 * sg * 0.32 * k); rs.kick(RS.pvX, 120 * sg * 0.12 * k); rs.kick(RS.hdR, -130 * sg * 0.2 * k); break;
+          default: rs.kick(RS.hdY, 130 * sg * 0.45 * k); rs.kick(RS.hdP, -130 * 0.2 * k); break;
         }
       }
     }
