@@ -79,6 +79,10 @@ export class Locomotion {
   onStep: ((foot: number, heavy: number) => void) | null = null;
   /** 0..1 locked in a clinch: the feet square up and step back under hips that sit back (set by the fighter) */
   clinchK = 0;
+  /** set by the fighter: idle between exchanges (re-plant steps allowed) */
+  fidget = false;
+  private fidgetT = 0.8;
+  private fidgetSeed = 12345;
   /** the other bot's feet (world x,z pairs): a landing spot is never chosen on top of them */
   readonly avoid = new Float32Array(4);
   avoidN = 0;
@@ -305,6 +309,33 @@ export class Locomotion {
         }
       }
     }
+    // standing in range a fighter keeps re-setting its feet (a half step to re-square, a shift of weight): when no step is due for a
+    // while, the foot furthest from its spot (if it is off at all) takes a small re-plant step
+    if (best < 0 && still && swingingCount === 0 && this.fidget) {
+      this.fidgetT -= dt;
+      if (this.fidgetT <= 0) {
+        this.fidgetSeed = (this.fidgetSeed * 1103515245 + 12345) & 0x7fffffff;
+        this.fidgetT = 0.6 + (this.fidgetSeed / 0x7fffffff) * 0.8;
+        let fb = -1;
+        let fs = 0.22;
+        for (let i = 0; i < 2; i++) {
+          const f = this.feet[i];
+          if (!f.present || !f.planted || this.suppress[i]) continue;
+          const ix = r.x + this.homeAdjX(i) * c + this.homeAdjZ(i) * s;
+          const iz = r.z - this.homeAdjX(i) * s + this.homeAdjZ(i) * c;
+          const sc = hyp2(f.x - ix, f.z - iz) / thr + Math.abs(angleDiff(f.yaw, r.yaw + this.homeYaw[i])) / 0.75;
+          if (sc > fs) {
+            fs = sc;
+            fb = i;
+          }
+        }
+        if (fb < 0 && !this.hop) fb = this.fidgetSeed & 1 ? 1 : 0;
+        if (fb >= 0 && this.feet[fb].present && this.feet[fb].planted && !this.suppress[fb]) {
+          best = fb;
+          bestScore = 1;
+        }
+      }
+    } else this.fidgetT = Math.max(this.fidgetT, 0.35);
     if (best >= 0) {
       const f = this.feet[best];
       f.planted = false;

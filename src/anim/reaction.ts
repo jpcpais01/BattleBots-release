@@ -59,6 +59,19 @@ export class ReactionSprings {
    * armIdx = which arm spring set (0 lead / 1 rear) when part = 'arm'; lat = off-center factor (-1..1) twisting the part.
    */
   hit(part: HitPart, dx: number, dy: number, dz: number, force: number, armIdx = 0, lat = 0): void {
+    this.v0.set(this.v);
+    this.hitV(part, dx, dy, dz, force, armIdx, lat);
+    // the struck part moves on the contact frame itself (a snap), the spring then carries it on and brings it back: with the soft
+    // springs a pure velocity kick took ~0.15 s to show
+    const x = this.x;
+    const v = this.v;
+    const v0 = this.v0;
+    for (let i = 0; i < RS.N; i++) x[i] += (v[i] - v0[i]) * 0.045;
+  }
+
+  private readonly v0 = new Float32Array(RS.N);
+
+  private hitV(part: HitPart, dx: number, dy: number, dz: number, force: number, armIdx: number, lat: number): void {
     const f = force * this.gain * 1.3;
     const v = this.v;
     // big hits (force >= ~0.9, crits) also twist the torso against the pelvis and make the knees give: the extra terms grow with force^2 so jabs stay light
@@ -120,9 +133,10 @@ export class ReactionSprings {
         break;
       }
       case 'leg':
-        v[RS.pvX] += 0.7 * f * dx;
-        v[RS.pvZ] += 0.5 * f * dz;
-        v[RS.drop] += 1.0 * f;
+        // the struck leg gives: the hips drop and shift off it
+        v[RS.pvX] += 1.1 * f * dx;
+        v[RS.pvZ] += 0.6 * f * dz;
+        v[RS.drop] += 1.8 * f;
         v[RS.spR] += -1.6 * f * dx;
         v[RS.spP] += 1.2 * f * dz;
         v[RS.hdP] += 1.4 * f * dz;
