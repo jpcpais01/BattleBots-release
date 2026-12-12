@@ -167,11 +167,26 @@ Anticipation must be visible but short (light jab 80 ms, heavy 250–350 ms), re
 
 ## 7. Combat
 
-### 7.1 Controls (mobile-first, landscape)
-- **Left thumb:** floating virtual joystick: move/strafe relative to opponent (always faces opponent; lock-on).
-- **Right thumb cluster:** `JAB` (big), `HEAVY` (hook/uppercut, direction-sensitive: hold stick forward = uppercut), `KICK`, `BLOCK` (hold), `SPECIAL` (energy ring around it), `DODGE` (swipe or button; i-frames, direction from stick).
-- Combos: Jab-Jab-Heavy, Jab-Kick, etc. via cancel windows. Input buffer 150 ms.
-- Keyboard: WASD move, J jab, K heavy, L kick, Space block, U special, Shift dodge. Gamepad support.
+### 7.1 Spectator fights (no direct control)  — REVISED 2026-12-12
+**The player never controls the bot during a fight.** The player's game is the build (garage) and the career (cups). Fights are AI vs AI and are watched like a televised prize fight. Everything in the fight exists to be *great to watch*: fluid, dynamic, readable, realistic, with drama.
+
+- **Player input before the fight:** the build, plus a **Fighting Style** chosen on the VS screen (Balanced, Aggressor, Counter-puncher, Out-boxer, Brawler, Limb Hunter). Styles bias the AI's utility weights (range preference, aggression, risk, target selection, special usage). Each opponent has its own style/personality.
+- **Input during the fight:** only spectator controls: playback speed (1x / 2x), Skip to result, Pause. Optionally a "cheer" tap that adds a crowd swell and a tiny momentum boost (cosmetic-first; keep it subtle).
+- **Both fighters use the same AI**, parameterized by style, difficulty and bot stats. Difficulty now means "skill" of the opponent bot (reaction time, decision quality), and the player's bot skill comes from its parts (Head = reaction/accuracy) and career level.
+
+### 7.1b Fight choreography (what makes it watchable)
+A director layer above the two AIs shapes pacing so fights have structure, not a 90 s button-mash:
+- **Phases / rhythm:** feeling-out (circling, feints, range-finding jabs) → exchanges (2–5 strike flurries with real responses: block, slip/dodge, counter, trade) → resets (step back, circle, taunt, shake off) → momentum swings (a big hit gives the hitter a pressure window; the hurt bot covers up, retreats, clinches or desperately counters) → finish (hurt bot staggers, finisher sequence).
+- **Interactions, not isolated moves:** counters timed to the opponent's recovery, slips under hooks, parries with push-off, blocks that visibly absorb force (slide back), trades where both land, clinch/shove to break range, corner pressure against the ring wall, knockdown + count + get-up.
+- **Footwork:** constant circling and angle changes, in-and-out bouncing at range, lateral steps, pivots; bots never stand still or stand toe-to-toe idling.
+- **Readability:** every strike has clear anticipation; the defender's reaction is visible (head snap, torso twist, knee buckle, stumble steps); damage accumulates visibly.
+- **No dead time, no loops:** the director prevents repetitive patterns (move-variety memory), breaks stalemates, and keeps average action density high.
+
+### 7.1c Broadcast presentation
+- **Camera director:** a set of shot types (wide master, side tracking, low hero angle, over-the-shoulder, ringside handheld, overhead, tight close-up on impact, slow-mo replay cam), chosen by fight events and shot-length rules (no cut faster than ~1.5 s except impact punch-ins; avoid crossing the 180° line within a cut sequence; always keep both bots in frame except deliberate close-ups).
+- **Instant replays:** big moments (part detached, knockdown, chest explosion, KO, big crit) are recorded in a ring buffer of sim snapshots and replayed in slow-mo from a dramatic angle with a REPLAY bug, then cut back to live.
+- **On-screen graphics:** broadcast HUD (names, makers, HP/part damage silhouettes, round timer), event callouts, a commentary ticker with short generated lines ("KODIAK lands a crushing hook!", "That arm is hanging by a wire…"), stat cards (strikes landed %, damage) during resets.
+- **Rounds:** 3 rounds of 60 s with a 5 s between-round break (bots in corners, drone medics spray sparks, stats card, replay of the round's best moment). KO ends immediately; otherwise decision on damage.
 
 ### 7.2 Hitboxes
 - **Hurtboxes**: capsules per part, attached to joints (head, chest, core, upperArm/forearm L/R, thigh/shin L/R). Hit part = which capsule got hit.
@@ -195,7 +210,7 @@ Energy bar regen over time; spent by Special, Block (per hit absorbed), Dodge. L
 Utility-based state machine: spacing (in/out of range), attack selection (weighted by range, opponent state, combo chances), blocking/dodging reactions with reaction-time from Head stats + difficulty, punishing whiffs, retreating when hurt, using specials smartly, targeting damaged parts at higher difficulty. Difficulty tiers per cup. Must look like it is fighting, not twitching: commit to plans for 0.5–1.5 s, add idle feints and stance shifts.
 
 ### 7.6 Match flow
-Pre-fight intro (camera flyby, both bots walk in, name cards "VS") → "3, 2, 1, FIGHT!" → fight (90 s) → KO/decision → slow-mo final hit replay angle → **Victory scene** → **Stretcher scene** → Results (rewards, XP, parts won).
+Pre-fight intro (camera flyby, both bots walk in, name cards "VS") → "3, 2, 1, FIGHT!" → fight (3 × 60 s rounds, spectator view) → KO/decision → slow-mo final hit replay angle → **Victory scene** → **Stretcher scene** → Results (rewards, XP, parts won).
 
 ---
 
