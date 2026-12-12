@@ -1246,7 +1246,7 @@ export class Fighter {
         // an arm reaches across, the body rolls half onto a shoulder
         this.stirKind = r < 0.35 ? 0 : r < 0.6 ? 1 : r < 0.85 ? 2 : 3;
         this.stirSg = sg;
-        this.stirAmp = will * 1.25;
+        this.stirAmp = will * 1.7;
         this.stirDur = 0.6 + this.rng.next() * 0.5;
         // once in the count: a real try to rise (head and chest come well up, the arms brace) that sinks back
         if (!this.triedRise && this.downT > 1.1) {
