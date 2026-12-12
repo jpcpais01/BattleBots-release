@@ -44,6 +44,8 @@ import {
   type ArenaUniforms,
 } from './shaders';
 import { ARENA, buildArenaGeometry, C8, T8 } from './structure';
+import { buildThemeProps, type ThemeProps } from './props';
+import { buildWallCard } from './wallcard';
 import { createRingMaterial, type RingMaterial } from './ringMaterial';
 import { arenaLivery, themeFor, type ArenaTheme } from './themes';
 
@@ -126,6 +128,8 @@ export class ArenaScene implements GameScene {
   private crowd: Crowd;
   private motes: Motes | null = null;
   private haze: Haze | null = null;
+  private props: ThemeProps | null = null;
+  private wallCard: { mesh: Mesh; dispose(): void } | null = null;
   private contact = new ContactShadows();
   private _cp = new Vector3();
   private geos: BufferGeometry[] = [];
@@ -239,6 +243,7 @@ export class ArenaScene implements GameScene {
       this.scene.add(this.haze.mesh);
     }
     const poolMat = createPoolMaterial(theme, this.uniforms);
+    geo.pools.setDrawRange(0, geo.poolIndexCount(beamsN));
     const pools = new Mesh(geo.pools, poolMat);
     pools.frustumCulled = false;
     pools.renderOrder = 4;
@@ -262,6 +267,12 @@ export class ArenaScene implements GameScene {
     barrier.renderOrder = 6;
     this.scene.add(barrier);
     this.mats.push(screenMat, coneMat, poolMat, bdMat, ribbonMat, barrierMat);
+
+    // ---- theme set dressing: back-wall backdrop card + ceiling / stands props (<= 4 extra draw calls) ----------------------------------
+    this.wallCard = buildWallCard(theme, this.uniforms);
+    this.scene.add(this.wallCard.mesh);
+    this.props = buildThemeProps(theme, quality.tier === 'low');
+    for (const o of this.props.objects) this.scene.add(o);
 
     // ---- crowd ---------------------------------------------------------------------------------
     const nearBudget = quality.tier === 'high' ? 200 : quality.tier === 'med' ? 150 : 100;
@@ -487,6 +498,8 @@ export class ArenaScene implements GameScene {
     this.crowd.dispose();
     this.motes?.dispose();
     this.haze?.dispose();
+    this.props?.dispose();
+    this.wallCard?.dispose();
     this.contact.dispose();
     this.floorTex.dispose();
     this.atlas.dispose();

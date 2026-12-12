@@ -79,43 +79,38 @@ function brandWidth(g: CanvasRenderingContext2D, b: Brand, h: number): number {
   return w;
 }
 
+/** the sponsor strip is a row of this many equal cells (4:1 each), one logo centred per cell */
+export const STRIP_CELLS = 8;
+
 /**
- * Seamless LED ribbon texture (2048x128): sponsor logos on dark panels with a theme-coloured baseline.
- * Scrolled by the ribbon shader; repeat wrapping.
+ * Seamless LED ribbon texture (4096x128): STRIP_CELLS cells of 512x128, one sponsor centred in each, so a ribbon quad that spans a whole
+ * number of cells never cuts a name (the octagon corners / posts land between two cells; see ribbonRing in structure.ts).
  */
 export function buildSponsorStrip(theme: ArenaTheme, aniso = 4, order = 0): CanvasTexture {
-  const W = 2048, H = 128;
+  const CW = 512, H = 128, W = CW * STRIP_CELLS;
   const c = document.createElement('canvas');
   c.width = W;
   c.height = H;
   const g = c.getContext('2d')!;
   g.fillStyle = '#04060a';
   g.fillRect(0, 0, W, H);
-  // pick as many sponsors as fit WITHOUT overlapping (the old strip packed all twelve into 2048 px and the names collided)
   const all = SPONSORS.slice(order).concat(SPONSORS.slice(0, order));
   const h = 74;
-  const MIN_GAP = 96;
-  const list: Brand[] = [];
-  const widths: number[] = [];
-  let used = 0;
-  for (const b of all) {
-    const w = brandWidth(g, b, h);
-    if (used + w + MIN_GAP * (list.length + 1) > W) continue;
-    list.push(b);
-    widths.push(w);
-    used += w;
-  }
-  const gap = (W - used) / list.length;
-  let x = gap * 0.5;
-  list.forEach((b, i) => {
-    drawBrand(g, b, x, H * 0.5 - 2, h);
-    x += widths[i] + gap;
-    // separator tick between sponsors
+  for (let i = 0; i < STRIP_CELLS; i++) {
+    const b = all[i % all.length];
+    const bw = brandWidth(g, b, h);
+    const sc = Math.min(1, (CW - 90) / bw);
+    g.save();
+    g.translate(i * CW + CW / 2, H * 0.5 - 2);
+    g.scale(sc, sc);
+    drawBrand(g, b, -bw / 2, 0, h);
+    g.restore();
+    // hairline tick between cells (the corner posts hide the ones on the octagon vertices)
     g.fillStyle = css(theme.led);
-    g.globalAlpha = 0.55;
-    g.fillRect(x - gap * 0.5 - 2, H * 0.3, 4, H * 0.4);
+    g.globalAlpha = 0.5;
+    g.fillRect(i * CW - 2, H * 0.32, 4, H * 0.36);
     g.globalAlpha = 1;
-  });
+  }
   g.fillStyle = css(theme.led);
   g.fillRect(0, H - 10, W, 4);
   g.fillStyle = css(theme.led2);
@@ -280,10 +275,10 @@ export class MatchCard {
     };
     g.textAlign = 'left';
     g.fillStyle = '#ffffff';
-    fit(i.nameA.toUpperCase(), 430, 84);
+    fit(i.nameA.toUpperCase(), 372, 84);
     g.fillText(i.nameA.toUpperCase(), 36, 130);
     g.textAlign = 'right';
-    fit(i.nameB.toUpperCase(), 430, 84);
+    fit(i.nameB.toUpperCase(), 372, 84);
     g.fillText(i.nameB.toUpperCase(), W - 36, 130);
     g.font = FONT(34, 700);
     g.textAlign = 'left';
@@ -295,7 +290,7 @@ export class MatchCard {
     // centre: VS + round
     g.textAlign = 'center';
     g.fillStyle = '#ffffff';
-    g.font = FONT(96);
+    g.font = FONT(80);
     g.fillText('VS', W / 2, 130);
     g.font = FONT(34, 700);
     g.fillStyle = css(th.screenA);

@@ -34,6 +34,8 @@ export interface ArenaTheme {
   screenA: number;
   screenB: number;
   logo: 'ring' | 'bolt' | 'star';
+  /** media-barrier / apron trim glow (distinct from the LED chase colours) */
+  trim: number;
   crowdTint: number;
   /** extra rust/dirt on the structure material */
   rust: number;
@@ -52,6 +54,7 @@ export const THEMES: Record<string, ArenaTheme> = {
   /** Detroit: charcoal steel, amber LED accents */
   rustbelt: {
     id: 'rustbelt', name: 'Rust Belt Open',
+    trim: 0xffc21a,
     wall: 0x262930, steel: 0x2a2e35, led: 0xffb460, led2: 0xffe3bd, accent: 0xff9a2e,
     floorA: 0x2a2c31, floorB: 0x383b42, backTop: 0x04050a, backHorizon: 0x0d1118, fog: 0x070a10, fogDensity: 0.011,
     key: 0xf4f6ff, keyIntensity: 1, rimA: 0x78b6ff, rimB: 0xffa04a, spot: 0xeef3ff,
@@ -61,6 +64,7 @@ export const THEMES: Record<string, ArenaTheme> = {
   /** Tokyo: magenta / cyan neon on glossy black: hot saturation, deep purple air, a dimmer key so the neon rules */
   neon: {
     id: 'neon', name: 'Neon Circuit',
+    trim: 0xb04dff,
     wall: 0x15182a, steel: 0x14151f, led: 0xff2d9a, led2: 0x20e6ff, accent: 0x20e6ff,
     floorA: 0x101118, floorB: 0x1b1d2a, backTop: 0x03030a, backHorizon: 0x1d0a33, fog: 0x0a0516, fogDensity: 0.013,
     key: 0xe9e6ff, keyIntensity: 0.88, rimA: 0xff2d9a, rimB: 0x20e6ff, spot: 0xe0dcff,
@@ -70,6 +74,7 @@ export const THEMES: Record<string, ArenaTheme> = {
   /** Dubai: warm gold light through dusty air, sand-stone floor */
   sandstorm: {
     id: 'sandstorm', name: 'Sandstorm Grand Prix',
+    trim: 0x2fd0c4,
     wall: 0x3a3128, steel: 0x2d2a26, led: 0xffc24a, led2: 0xfff1d6, accent: 0xffc24a,
     floorA: 0x2a2520, floorB: 0x3b342b, backTop: 0x06050a, backHorizon: 0x2c1809, fog: 0x160e07, fogDensity: 0.016,
     key: 0xffe6bd, keyIntensity: 1.04, rimA: 0xffa23a, rimB: 0x4fb4c9, spot: 0xffe9c4,
@@ -79,6 +84,7 @@ export const THEMES: Record<string, ArenaTheme> = {
   /** Reykjavik: cold steel-blue light, frosty haze, deep blue shadows */
   ice: {
     id: 'ice', name: 'Glacier Crown',
+    trim: 0xcfeeff,
     wall: 0x233044, steel: 0x1a2330, led: 0x6fd6ff, led2: 0xeaf6ff, accent: 0x7fe0ff,
     floorA: 0x0d141c, floorB: 0x182330, backTop: 0x030610, backHorizon: 0x0f2a40, fog: 0x08121c, fogDensity: 0.016,
     key: 0xe3f0ff, keyIntensity: 0.92, rimA: 0x6fd6ff, rimB: 0xb47cff, spot: 0xdcecff,
@@ -88,6 +94,7 @@ export const THEMES: Record<string, ArenaTheme> = {
   /** Rotterdam: harbour night, teal steel with shipping-orange accents */
   canal: {
     id: 'canal', name: 'Iron Canal Classic',
+    trim: 0xff6a1f,
     wall: 0x1c2a30, steel: 0x1f2b30, led: 0x45d6ee, led2: 0xff8a3c, accent: 0xff8a3c,
     floorA: 0x141c20, floorB: 0x222d33, backTop: 0x03070b, backHorizon: 0x0e2430, fog: 0x07121a, fogDensity: 0.014,
     key: 0xf0f8ff, keyIntensity: 0.98, rimA: 0x45d6ee, rimB: 0xff8a3c, spot: 0xe6f4ff,
@@ -97,6 +104,7 @@ export const THEMES: Record<string, ArenaTheme> = {
   /** Rio: carnival greens and yellows, saturated and loud */
   carnival: {
     id: 'carnival', name: 'Carnival of Steel',
+    trim: 0xff3da0,
     wall: 0x12261a, steel: 0x18241c, led: 0x2ee86a, led2: 0xffd23a, accent: 0xffd23a,
     floorA: 0x111a15, floorB: 0x1d2a22, backTop: 0x03080a, backHorizon: 0x0c2c18, fog: 0x07140c, fogDensity: 0.013,
     key: 0xfff6e2, keyIntensity: 0.95, rimA: 0x2ee86a, rimB: 0xff3da0, spot: 0xf4ffe6,
@@ -106,6 +114,7 @@ export const THEMES: Record<string, ArenaTheme> = {
   /** Lunar Dome: violet-black, nebula horizon, cold white key */
   orbital: {
     id: 'orbital', name: 'Orbital Championship',
+    trim: 0x5ad8ff,
     wall: 0x1a1730, steel: 0x17152a, led: 0xb77bff, led2: 0x7ad8ff, accent: 0xb77bff,
     floorA: 0x0b0c18, floorB: 0x171a2e, backTop: 0x010208, backHorizon: 0x1a0c3a, fog: 0x05040e, fogDensity: 0.012,
     key: 0xe8ecff, keyIntensity: 0.9, rimA: 0xb77bff, rimB: 0x7ad8ff, spot: 0xe0e4ff,
