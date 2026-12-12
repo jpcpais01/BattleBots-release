@@ -72,6 +72,7 @@ const MOVE_NAME: Record<string, string> = {
   jet: 'jet punch', piston: 'piston strike', buzzsaw: 'buzzsaw', tesla: 'tesla coil', parryCounter: 'counter', shove: 'shove',
   sp_piston: 'piston punch', sp_jet: 'jet fist', sp_saw: 'buzzsaw', sp_tesla: 'tesla punch', sp_wreck: 'wrecking haymaker', sp_quake: 'earthquake stomp', sp_knee: 'rocket knee',
   sp_blade: 'blade kick', sp_sweep: 'arc sweep', sp_ram: 'ram charge', sp_ramslam: 'wall slam', sp_flame: 'flame kick',
+  clinchBody: 'short hook', clinchUpper: 'short uppercut', clinchKnee: 'knee',
 };
 const PART_NAME: Record<string, string> = { armL: 'ARM', armR: 'ARM', legL: 'LEG', legR: 'LEG', head: 'HEAD' };
 
