@@ -598,7 +598,7 @@ export class Particles {
     n = Math.max(1, Math.round(n * this.kd));
     const cold = b > r;
     // white-hot at birth, the base colour as it cools, then a dim ember red (or a faint blue for arcs)
-    const hr = cold ? r * 0.5 + 0.55 : r * 0.5 + 1.7, hg = cold ? g * 0.5 + 0.8 : g * 0.6 + 1.4, hb = cold ? b * 0.7 + 0.5 : b * 0.7 + 1.1;
+    const hr = cold ? r * 0.5 + 0.55 : r * 0.5 + 1.2, hg = cold ? g * 0.5 + 0.8 : g * 0.5 + 0.8, hb = cold ? b * 0.7 + 0.5 : b * 0.5 + 0.35;
     const cr = cold ? r * 0.35 : r * 0.62, cg = cold ? g * 0.5 : g * 0.17, cb = cold ? b * 0.75 : b * 0.05;
     let scuffs = 0;
     for (let i = 0; i < n; i++) {

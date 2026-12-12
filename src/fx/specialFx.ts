@@ -134,6 +134,10 @@ function hexTexture(): CanvasTexture {
   return tex;
 }
 
+/**
+ * the spinning saw as a long-exposure smear (the blade turns ~13 revolutions a second): a bright steel ring with a soft toothed rim,
+ * darker blurred slot ring and a hub hole. Used with alpha blending, so the rim is a translucent haze like a real motion-blurred disc.
+ */
 function sawTexture(): CanvasTexture {
   const S = 128;
   const c = document.createElement('canvas');
@@ -141,30 +145,34 @@ function sawTexture(): CanvasTexture {
   const g = c.getContext('2d')!;
   g.clearRect(0, 0, S, S);
   const cx = S / 2;
-  g.fillStyle = '#c9ccd2';
-  g.beginPath();
-  const teeth = 16;
-  for (let i = 0; i < teeth * 2; i++) {
-    const a = (i / (teeth * 2)) * Math.PI * 2;
-    const r = i % 2 === 0 ? cx * 0.99 : cx * 0.8;
-    const x = cx + Math.cos(a) * r;
-    const y = cx + Math.sin(a) * r;
-    if (i === 0) g.moveTo(x, y);
-    else g.lineTo(x, y);
-  }
-  g.closePath();
-  g.fill();
-  // hub and slots
+  const rad = g.createRadialGradient(cx, cx, 0, cx, cx, cx);
+  rad.addColorStop(0, 'rgba(210,214,222,0.95)');
+  rad.addColorStop(0.66, 'rgba(205,209,218,0.92)');
+  rad.addColorStop(0.8, 'rgba(235,238,245,0.8)');
+  rad.addColorStop(0.9, 'rgba(215,220,230,0.4)');
+  rad.addColorStop(0.97, 'rgba(200,205,215,0.1)');
+  rad.addColorStop(1, 'rgba(200,205,215,0)');
+  g.fillStyle = rad;
+  g.fillRect(0, 0, S, S);
+  // a few blurred bright / dark sectors so the smear still looks like it turns
   g.globalCompositeOperation = 'destination-out';
-  g.beginPath();
-  g.arc(cx, cx, cx * 0.2, 0, Math.PI * 2);
-  g.fill();
   for (let i = 0; i < 4; i++) {
-    const a = (i / 4) * Math.PI * 2;
+    const a = (i / 4) * Math.PI * 2 + 0.4;
+    const gr = g.createLinearGradient(cx, cx, cx + Math.cos(a) * cx, cx + Math.sin(a) * cx);
+    gr.addColorStop(0.3, 'rgba(0,0,0,0)');
+    gr.addColorStop(0.55, 'rgba(0,0,0,0.35)');
+    gr.addColorStop(0.7, 'rgba(0,0,0,0)');
+    g.strokeStyle = gr;
+    g.lineWidth = cx * 0.16;
     g.beginPath();
-    g.arc(cx + Math.cos(a) * cx * 0.5, cx + Math.sin(a) * cx * 0.5, cx * 0.13, 0, Math.PI * 2);
-    g.fill();
+    g.moveTo(cx, cx);
+    g.lineTo(cx + Math.cos(a) * cx, cx + Math.sin(a) * cx);
+    g.stroke();
   }
+  g.beginPath();
+  g.arc(cx, cx, cx * 0.18, 0, Math.PI * 2);
+  g.fillStyle = 'rgba(0,0,0,1)';
+  g.fill();
   const tex = new CanvasTexture(c);
   tex.colorSpace = SRGBColorSpace;
   return tex;
@@ -259,9 +267,9 @@ export class SpecialFx {
     const rm = new MeshStandardMaterial({ color: 0xc8ccd2, roughness: 0.22, metalness: 0.95, emissive: 0x4a2200, emissiveIntensity: 1.0 });
     this.disposables.push(rg, rm);
     // the saw blade: a toothed disc cut out by its alpha, facing sideways so the teeth run into the target
-    const dg = new CircleGeometry(0.17, 28);
+    const dg = new CircleGeometry(0.28, 28);
     const dt = sawTexture();
-    const dm = new MeshStandardMaterial({ map: dt, alphaTest: 0.5, roughness: 0.3, metalness: 0.9, emissive: 0x7a2a00, emissiveIntensity: 1.2, side: DoubleSide });
+    const dm = new MeshStandardMaterial({ map: dt, alphaTest: 0.03, transparent: true, depthWrite: false, roughness: 0.3, metalness: 0.9, emissive: 0x5a2200, emissiveIntensity: 0.9, side: DoubleSide });
     this.disposables.push(dg, dt, dm);
     for (let i = 0; i < 2; i++) {
       const rod = new Mesh(rg, rm);
@@ -857,12 +865,21 @@ export class SpecialFx {
       case 'saw': {
         if (t > 0.1 && t < cm.actEnd + 0.1 && this.sock(f, `fist.${this.fistSide(f)}.strike`, _a)) {
           const spin = t > cm.actStart - 0.05;
-          const n = acc(spin ? 80 : 30);
+          // in contact when the target's body is within reach of the blade: then the whole cut throws a sustained fountain of sparks
+          f.opp.bot.joints.chest.getWorldPosition(_b);
+          const touch = spin && Math.hypot(_b.x - _a.x, _b.z - _a.z) < 0.95;
+          const n = acc(spin ? (touch ? 60 : 80) : 30);
           if (n > 0) this.P.sparks(_a.x, _a.y, _a.z, fx * 0.7, 0.2, fz * 0.7, n, spin ? 4.2 : 2.2);
+          if (touch) {
+            const nf = acc(150);
+            if (nf > 0) this.P.sparks(_a.x + fx * 0.12, _a.y, _a.z + fz * 0.12, -fx * 0.35, 1, -fz * 0.35, nf, 5.6, 2.6, 1.15, 0.3);
+            this.glow(_a.x + fx * 0.1, _a.y, _a.z + fz * 0.1, 0.55, 2.4, 0.6, 0.12, 0.08);
+            if (this.rnd() < dt * 18 * rate) this.P.scuff(_a.x + fx * 0.1, _a.z + fz * 0.1, 0.16, this.rr(0, 6.28), 0.1, 2.6, 0.6, 0.15);
+          }
           if (spin) {
-            this.glow(_a.x, _a.y, _a.z, 0.4, 2.6, 0.7, 0.18, 0.08);
+            this.glow(_a.x, _a.y, _a.z, 0.4, 2.2, 0.55, 0.14, 0.08);
             // bright tangential spark spray off the blade and the odd metal shaving
-            if (this.rnd() < dt * 40 * rate) this.streaks(_a.x, _a.y, _a.z, -fz, 0.5, fx, 1, 6, 0.8, 2.8, 1.5, 0.5, 0.22, 0.1);
+            if (this.rnd() < dt * 40 * rate) this.streaks(_a.x, _a.y, _a.z, -fz, 0.5, fx, 1, 6, 0.8, 2.6, 1.3, 0.4, 0.22, 0.1);
             if (this.rnd() < dt * 12 * rate) this.P.chips(_a.x, _a.y, _a.z, 1, 2.6, 0.7, 0.7, 0.74);
           }
         }
