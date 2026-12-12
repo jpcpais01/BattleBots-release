@@ -23,7 +23,7 @@ const POOLS: Record<string, string[]> = {
   hitHead: ['{m} to the head! {b} rocks back.', 'That {m} snapped the head of {b} around!', 'A clean {m} on the helmet of {b}.'],
   hitBody: ['{m} to the body, you can hear the plating ring.', '{a} lands the {m} on the chest plate.', 'Solid {m} to the midsection.'],
   hitLeg: ['{a} chops the leg with a {m}.', '{b} is wobbling after that {m} to the leg.', "Low {m}! The knee of {b} buckles."],
-  hitArm: ['{a} goes after the arm with a {m}.', 'The {m} lands on the arm of {b}, that guard is getting weaker.'],
+  hitArm: ['{b} catches the {m} on the forearm.', 'The {m} is half-blocked by the arm of {b}, that guard is taking a beating.'],
   crit: ['CRITICAL! {a} found the weak spot.', 'That one hurt. {a} lands a crushing {m}!', 'Huge {m} from {a}!'],
   combo3: ['{a} strings together a {n} hit combination!', '{n} straight from {a}, {b} cannot get out!'],
   block: ['{b} absorbs it on the guard.', 'Blocked cleanly by {b}.', '{b} soaks up the {m}, slides back.'],
