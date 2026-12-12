@@ -6,7 +6,11 @@ import { STYLES, type StyleId } from '../styles';
 import { TUNE } from '../tuning';
 import type { PartKey } from '../types';
 import type { CalloutKind, World } from '../world';
+import { bus } from '../../core/events';
 import { icon } from '../../ui/icons';
+import { specialOf } from '../../ui/partInfo';
+import { getPart } from '../../bots/data/parts';
+import { CoachPanel } from './coach';
 import { HUD_CSS } from './style';
 
 const _v = new Vector3();
@@ -24,14 +28,17 @@ function dmgColor(f: number): string {
 }
 
 const SIL: Array<{ k: PartKey; svg: string }> = [
-  { k: 'head', svg: '<rect x="15" y="2" width="10" height="10" rx="3"/>' },
-  { k: 'chest', svg: '<rect x="10" y="14" width="20" height="16" rx="3"/>' },
-  { k: 'core', svg: '<rect x="13" y="31" width="14" height="9" rx="2"/>' },
-  { k: 'armR', svg: '<rect x="2" y="14" width="6" height="24" rx="3"/>' },
-  { k: 'armL', svg: '<rect x="32" y="14" width="6" height="24" rx="3"/>' },
-  { k: 'legR', svg: '<rect x="12" y="41" width="7" height="21" rx="3"/>' },
-  { k: 'legL', svg: '<rect x="21" y="41" width="7" height="21" rx="3"/>' },
+  { k: 'head', svg: '<rect x="14" y="1" width="12" height="11" rx="4"/>' },
+  { k: 'chest', svg: '<rect x="10" y="14" width="20" height="17" rx="4"/>' },
+  { k: 'core', svg: '<rect x="13" y="33" width="14" height="8" rx="3"/>' },
+  { k: 'armR', svg: '<rect x="1" y="14" width="7" height="26" rx="3.5"/>' },
+  { k: 'armL', svg: '<rect x="32" y="14" width="7" height="26" rx="3.5"/>' },
+  { k: 'legR', svg: '<rect x="11" y="43" width="8" height="20" rx="3"/>' },
+  { k: 'legL', svg: '<rect x="21" y="43" width="8" height="20" rx="3"/>' },
 ];
+
+/** sfx fire ids -> the names the players read (fallback when no `special:used` event arrives) */
+const FX_NAME: Record<string, string> = { haymaker: 'Haymaker', piston: 'Piston Punch', jet: 'Jet Fist', buzz: 'Buzzsaw', buzzsaw: 'Buzzsaw', tesla: 'Tesla Knuckle', parry: 'Bulwark Parry' };
 
 interface Side {
   root: HTMLElement;
@@ -49,18 +56,24 @@ interface Side {
   lastHp: number;
   lastEnergy: number;
   flash: number;
+  /** special-ready bolt */
+  spk: HTMLElement;
+  spReady: boolean;
 }
 
 /**
- * Broadcast fight HUD in DOM/CSS (DESIGN 8.6): a scorebug with two fighter plates around the round clock (segmented HP bars with a
- * delayed damage trail, energy bar, per-part damage silhouette that goes green -> red and shows an X when a part is gone), a
- * lower-third commentary line, replay bug, between-round stat card, combo counter, floating damage numbers, callouts, countdown,
- * VS cards and the result banner. One root element, removed on dispose.
+ * Broadcast fight HUD in DOM/CSS (DESIGN 8.6): a compact scorebug (two fighter plates around the round clock: name, health bar
+ * with a delayed damage trail, energy bar, special-ready bolt and a per-part damage silhouette that goes green -> red and shows an
+ * X when a part is gone), special-attack banners, a lower-third commentary line, the corner coach panel, replay bug, between-round
+ * stat card, combo counter, floating damage numbers, callouts, countdown, VS cards and the result banner. One root element,
+ * removed on dispose.
  */
 export class FightHud {
   private readonly root: HTMLElement;
   private readonly camera: PerspectiveCamera;
   private readonly fighters: [Fighter, Fighter];
+  private readonly playerIdx: number;
+  private readonly names: [string, string];
   private sides: Side[] = [];
   private top: HTMLElement;
   private timerEl: HTMLElement;
@@ -87,12 +100,21 @@ export class FightHud {
   private replayEl: HTMLElement;
   private tickEl: HTMLElement;
   private ffEl: HTMLElement;
+  private lbEls: HTMLElement[] = [];
+  private spcEls: HTMLElement[] = [];
+  private spcT = [0, 0];
+  private spcLast = [-9, -9];
+  private spcPending: Array<number | null> = [null, null];
+  readonly coach: CoachPanel;
+  private offs: Array<() => void> = [];
   private snap: Array<{ thrown: number; landed: number; blocked: number; evaded: number; dmg: number; downs: number }> = [];
 
-  constructor(root: HTMLElement, fighters: [Fighter, Fighter], names: [string, string], _playerIdx: number, camera: PerspectiveCamera) {
+  constructor(root: HTMLElement, fighters: [Fighter, Fighter], names: [string, string], playerIdx: number, camera: PerspectiveCamera) {
     this.root = root;
     this.camera = camera;
     this.fighters = fighters;
+    this.names = names;
+    this.playerIdx = playerIdx;
     this.style = document.createElement('style');
     this.style.textContent = HUD_CSS;
     root.appendChild(this.style);
@@ -103,7 +125,7 @@ export class FightHud {
     for (let i = 0; i < 2; i++) top.appendChild(this.makePanel(i, names[i]));
     this.timerEl = document.createElement('div');
     this.timerEl.className = 'bb-timer';
-    this.timerEl.innerHTML = '<i class="rd">Round 1</i><b>60</b>';
+    this.timerEl.innerHTML = `<i class="rd">Round 1</i><b>60</b><span class="bb-rp">${'<i></i>'.repeat(TUNE.rounds)}</span>`;
     this.roundEl = this.timerEl.querySelector('.rd') as HTMLElement;
     top.insertBefore(this.timerEl, top.children[1]);
     const mk = (cls: string, parent: HTMLElement = root): HTMLElement => {
@@ -112,8 +134,10 @@ export class FightHud {
       parent.appendChild(e);
       return e;
     };
+    for (let i = 0; i < 2; i++) this.lbEls.push(mk(`bb-lb ${i ? 'b' : 't'}`));
     for (let i = 0; i < 4; i++) this.callEls.push(mk('bb-call'));
     for (let i = 0; i < 14; i++) this.numEls.push(mk('bb-num'));
+    this.spcEls = [mk('bb-spc l'), mk('bb-spc r')];
     this.comboEl = mk('bb-combo');
     this.countEl = mk('bb-count');
     this.vsEl = mk('bb-vs');
@@ -126,11 +150,25 @@ export class FightHud {
     this.tickEl = mk('bb-ticker');
     this.ffEl = mk('bb-ff');
     this.ffEl.innerHTML = `<span>${icon('ff')}Fast forward</span>`;
+    this.coach = new CoachPanel(root);
+    this.setRound(1);
     this.measure();
     if (typeof ResizeObserver !== 'undefined') {
       this.ro = new ResizeObserver(() => this.measure());
       this.ro.observe(root);
     }
+    // special attacks: the gameplay side announces `special:used { who, partSlot, name }`; the sfx cue is the fallback
+    this.offs.push(bus.on('special:used', (p) => this.onSpecialEvent(p as unknown)));
+    this.offs.push(bus.on('sfx:special', (p) => {
+      const e = p as { id: string; fighter: number; stage: string };
+      if (e.stage !== 'fire' || !FX_NAME[e.id]) return;
+      const i = e.fighter === 1 ? 1 : 0;
+      if (this.spcPending[i] !== null) return;
+      this.spcPending[i] = window.setTimeout(() => {
+        this.spcPending[i] = null;
+        this.special(i, 'fists', FX_NAME[e.id]);
+      }, 140);
+    }));
   }
 
   private measure(): void {
@@ -152,17 +190,15 @@ export class FightHud {
       if (s.k === 'chest' || s.k === 'core') continue;
       const m = /x="(\d+)" y="(\d+)" width="(\d+)" height="(\d+)"/.exec(s.svg)!;
       const [x, y, w, h] = [+m[1], +m[2], +m[3], +m[4]];
-      xs += `<g data-x="${s.k}"><path d="M${x} ${y}L${x + w} ${y + h}M${x + w} ${y}L${x} ${y + h}"/></g>`;
+      xs += `<g data-x="${s.k}"><path d="M${x + 1} ${y + 2}L${x + w - 1} ${y + h - 2}M${x + w - 1} ${y + 2}L${x + 1} ${y + h - 2}"/></g>`;
     }
     p.innerHTML = `
-      <div class="bb-bar"><div class="bb-trail"></div><div class="bb-fill"></div></div>
-      <div class="bb-row">
-        <div class="bb-info">
-          <div class="bb-who"><span class="bb-name">${escapeHtml(name)}</span><b class="bb-pct">100<i>%</i></b></div>
-          <div class="bb-en"><div class="bb-enf"></div></div>
-        </div>
-        <svg class="bb-sil" viewBox="0 0 40 64" aria-hidden="true">${sil}<g class="bb-x">${xs}</g></svg>
-      </div>`;
+      <div class="bb-main">
+        <div class="bb-who"><span class="bb-name">${escapeHtml(name)}</span><b class="bb-pct">100<i>%</i></b></div>
+        <div class="bb-bar"><div class="bb-trail"></div><div class="bb-fill"></div></div>
+        <div class="bb-sub"><div class="bb-en"><div class="bb-enf"></div></div><span class="bb-spk" title="Special ready">${icon('bolt')}</span></div>
+      </div>
+      <svg class="bb-sil" viewBox="0 0 40 64" aria-hidden="true">${sil}<g class="bb-x">${xs}</g></svg>`;
     const xm = new Map<string, SVGGElement>();
     p.querySelectorAll<SVGGElement>('g[data-x]').forEach((g) => xm.set(g.dataset.x as string, g));
     const cells: Side['cells'] = [];
@@ -180,6 +216,8 @@ export class FightHud {
       lastHp: 1,
       lastEnergy: -1,
       flash: 0,
+      spk: p.querySelector('.bb-spk') as HTMLElement,
+      spReady: false,
     };
     return p;
   }
@@ -197,8 +235,8 @@ export class FightHud {
   showVS(names: [string, string], makers: [MakerId, MakerId], extra: { label?: string; styles?: [StyleId, StyleId] } = {}): void {
     const card = (i: number): string => {
       const m = MANUFACTURERS[makers[i]];
-      const st = extra.styles ? STYLES[extra.styles[i]]?.name : '';
-      return `<div class="bb-card ${i === 0 ? 'l' : 'r'}" style="--ac:${hex(m.accent)}"><b>${escapeHtml(names[i])}</b><i>${m.name}${st ? `<em>/</em>${st}` : ''}</i></div>`;
+      const sp = specialOf(getPart(this.fighters[i].build.fists));
+      return `<div class="bb-card ${i === 0 ? 'l' : 'r'}" style="--ac:${hex(m.accent)}"><b>${escapeHtml(names[i])}</b><i>${m.name}${sp ? `<em>/</em>${escapeHtml(sp.name)}` : ''}</i></div>`;
     };
     this.vsEl.innerHTML = `${extra.label ? `<div class="bb-vs-lab">${escapeHtml(extra.label)}</div>` : ''}<div class="bb-vs-row">${card(0)}<div class="bb-vstxt">VS</div>${card(1)}</div>`;
     this.vsEl.classList.remove('out');
@@ -212,17 +250,53 @@ export class FightHud {
   countdown(txt: string): void {
     const e = this.countEl;
     e.textContent = txt;
-    e.className = 'bb-count' + (txt === 'FIGHT!' ? ' go' : '');
+    e.className = 'bb-count' + (txt === 'FIGHT!' ? ' go' : /^ROUND/.test(txt) ? ' rnd' : '');
     void e.offsetWidth;
     e.classList.add('pop');
   }
 
   callout(text: string, kind: CalloutKind, mine: boolean): void {
     const e = this.callEls[this.callI++ % this.callEls.length];
-    e.textContent = text;
+    e.innerHTML = `<span>${escapeHtml(text)}</span>`;
     e.className = `bb-call ${kind}${mine ? ' mine' : ''}`;
     void e.offsetWidth;
     e.classList.add('pop');
+  }
+
+  /** a special attack was used: a banner on the user's side of the screen (name, the device it comes from) */
+  special(who: number, slot: string, name: string): void {
+    const i = who === 1 ? 1 : 0;
+    const now = performance.now();
+    if (now - this.spcLast[i] < 700) return;
+    this.spcLast[i] = now;
+    const f = this.fighters[i];
+    const part = getPart(slot === 'legs' ? f.build.legs : f.build.fists);
+    const info = specialOf(part);
+    const m = MANUFACTURERS[part.maker];
+    const e = this.spcEls[i];
+    e.style.setProperty('--ac', hex(m.accent));
+    e.innerHTML = `<span class="ic-b">${icon(info?.icon ?? 'special')}</span><span class="tx"><small>${escapeHtml(this.names[i])} <em>/</em> ${slot === 'legs' ? 'Leg' : 'Fist'} special</small><b>${escapeHtml(name || info?.name || 'Special')}</b></span>`;
+    e.classList.remove('pop');
+    void e.offsetWidth;
+    e.classList.add('pop');
+    this.spcT[i] = 1.9;
+  }
+
+  private onSpecialEvent(p: unknown): void {
+    const e = p as { who?: unknown; fighter?: unknown; partSlot?: string; slot?: string; name?: string } | null;
+    if (!e) return;
+    const w = e.who ?? e.fighter;
+    let idx = 0;
+    if (typeof w === 'number') idx = w === 1 ? 1 : 0;
+    else if (w === 'enemy' || w === 'opponent' || w === 'b') idx = 1 - this.playerIdx;
+    else if (w === 'player' || w === 'a') idx = this.playerIdx;
+    else if (typeof w === 'object' && w !== null && 'idx' in w) idx = (w as { idx: number }).idx === 1 ? 1 : 0;
+    const pend = this.spcPending[idx];
+    if (pend !== null) {
+      clearTimeout(pend);
+      this.spcPending[idx] = null;
+    }
+    this.special(idx, e.partSlot ?? e.slot ?? 'fists', e.name ?? '');
   }
 
   damageNumber(x: number, y: number, z: number, dmg: number, crit: boolean, onPlayer: boolean): void {
@@ -274,16 +348,21 @@ export class FightHud {
 
   setRound(n: number): void {
     this.roundEl.textContent = `Round ${n}`;
+    this.timerEl.querySelectorAll('.bb-rp i').forEach((p, k) => {
+      p.className = k + 1 < n ? 'done' : k + 1 === n ? 'cur' : '';
+    });
   }
 
   setSkipping(on: boolean): void {
     this.root.classList.toggle('skipping', on);
   }
 
-  /** the referee's count over a downed bot: big numerals on that bot's side of the screen */
+  /** the referee's count over a downed bot: big numerals on that bot's side of the screen, a row of ten ticks under them */
   count(idx: number, n: number, final: boolean): void {
     const e = this.refEls[idx];
-    e.innerHTML = `<b>${n}</b><span>${n >= 10 ? 'OUT' : 'COUNT'}</span>`;
+    let ticks = '';
+    for (let k = 1; k <= 10; k++) ticks += `<i${k <= n ? ' class=on' : ''}></i>`;
+    e.innerHTML = `<small>Knockdown</small><b>${Math.min(10, n)}</b><span class="tk">${ticks}</span>`;
     e.className = `bb-ref ${idx === 0 ? 'l' : 'r'}${final || n >= 8 ? ' final' : ''}`;
     void e.offsetWidth;
     e.classList.add('pop');
@@ -300,15 +379,16 @@ export class FightHud {
       const nil = a === b;
       const aw = !nil && (lowerWins ? a < b : a > b);
       const wa = Math.max(a, 0.001), wb = Math.max(b, 0.001);
-      return `<div class="row${nil ? ' nil' : ''}"><b>${ta}</b><span>${label}</span><b>${tb}</b><div class="sp"><i class="${aw ? 'w' : ''}" style="flex:${nil ? 1 : wa}"></i><i class="${!nil && !aw ? 'w' : ''}" style="flex:${nil ? 1 : wb}"></i></div></div>`;
+      return `<div class="row${nil ? ' nil' : ''}"><b class="${aw ? 'w' : ''}">${ta}</b><span>${label}</span><b class="${!nil && !aw ? 'w' : ''}">${tb}</b><div class="sp"><i class="${aw ? 'w' : ''}" style="flex:${nil ? 1 : wa}"></i><i class="${!nil && !aw ? 'w' : ''}" style="flex:${nil ? 1 : wb}"></i></div></div>`;
     };
     const ca = hex(MANUFACTURERS[fighters[0].dominantMaker()].accent);
     const cb = hex(MANUFACTURERS[fighters[1].dominantMaker()].accent);
     const pct = (i: number): number => Math.round(fighters[i].hpPct() * 100);
+    const lead = d(0, 'dmg') === d(1, 'dmg') ? -1 : d(0, 'dmg') > d(1, 'dmg') ? 0 : 1;
     this.rcEl.style.setProperty('--a', ca);
     this.rcEl.style.setProperty('--b', cb);
-    this.rcEl.innerHTML = `<h4>Round ${round}</h4>
-      <div class="row head"><b>${escapeHtml(names[0])}</b><span></span><b>${escapeHtml(names[1])}</b></div>
+    this.rcEl.innerHTML = `<h4><small>Round summary</small>Round ${round}</h4>
+      <div class="row head"><b>${escapeHtml(names[0])}${lead === 0 ? '<em>Edge</em>' : ''}</b><span></span><b>${lead === 1 ? '<em>Edge</em>' : ''}${escapeHtml(names[1])}</b></div>
       ${row('Landed', d(0, 'landed'), d(1, 'landed'), `${d(0, 'landed')}/${d(0, 'thrown')}`, `${d(1, 'landed')}/${d(1, 'thrown')}`)}
       ${row('Damage', d(0, 'dmg'), d(1, 'dmg'))}
       ${row('Defended', d(0, 'blocked') + d(0, 'evaded'), d(1, 'blocked') + d(1, 'evaded'))}
@@ -343,6 +423,8 @@ export class FightHud {
   // ---- per-frame -------------------------------------------------------------------------------------------
 
   update(dt: number, world: World, phase: string): void {
+    this.coach.setAvailable(phase === 'fight' || phase === 'break' || phase === 'roundEnd');
+    this.coach.update(dt, world.matchTime);
     if (phase === 'intro') return;
     for (let i = 0; i < 2; i++) {
       const f = this.fighters[i];
@@ -375,6 +457,11 @@ export class FightHud {
         s.root.classList.toggle('lowen', en < 0.25);
         s.lastEnergy = en;
       }
+      const ready = f.specialCd <= 0 && !f.detached.fistL && !f.detached.fistR;
+      if (ready !== s.spReady) {
+        s.spReady = ready;
+        s.spk.classList.toggle('ready', ready);
+      }
       for (let ci = 0; ci < s.cells.length; ci++) {
         const c = s.cells[ci];
         const det = f.detached[c.k];
@@ -399,6 +486,10 @@ export class FightHud {
         this.refT[i] -= dt;
         if (this.refT[i] <= 0 && this.fighters[i].state !== 'down') this.refEls[i].classList.remove('pop');
       }
+      if (this.spcT[i] > 0) {
+        this.spcT[i] -= dt;
+        if (this.spcT[i] <= 0) this.spcEls[i].classList.remove('pop');
+      }
     }
     if (this.comboT > 0) {
       this.comboT -= dt;
@@ -412,9 +503,12 @@ export class FightHud {
 
   dispose(): void {
     this.ro?.disconnect();
+    for (const o of this.offs) o();
+    for (const t of this.spcPending) if (t !== null) clearTimeout(t);
+    this.coach.dispose();
     this.style.remove();
     this.top.remove();
-    for (const e of [...this.callEls, ...this.numEls, ...this.refEls, this.comboEl, this.countEl, this.vsEl, this.resultEl, this.capEl, this.rcEl, this.replayEl, this.tickEl, this.ffEl]) e.remove();
+    for (const e of [...this.lbEls, ...this.spcEls, ...this.callEls, ...this.numEls, ...this.refEls, this.comboEl, this.countEl, this.vsEl, this.resultEl, this.capEl, this.rcEl, this.replayEl, this.tickEl, this.ffEl]) e.remove();
   }
 }
 
