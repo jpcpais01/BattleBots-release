@@ -180,6 +180,7 @@ export class StageSet {
   private names: { mesh: Mesh; tex: CanvasTexture; mat: ShaderMaterial } | null = null;
   private disposables: Array<{ dispose(): void }> = [];
   private time = 0;
+  private logoLevel = 0.45;
 
   constructor(accent: number) {
     this.tex = paintWall();
@@ -196,7 +197,7 @@ export class StageSet {
         uTintR: { value: new Color(0xff6a2a) },
         uVs: { value: 0 },
         uTime: { value: 0 },
-        uLogo: { value: 1 },
+        uLogo: { value: 0.45 },
       },
     });
     const wg = new CylinderGeometry(WALL_R, WALL_R, WALL_H, 40, 1, true, Math.PI - WALL_ARC / 2, WALL_ARC);
@@ -302,7 +303,13 @@ export class StageSet {
 
   /** the wall logo is hidden while a portrait is rendered (it would sit in the picture's background) */
   setLogo(on: boolean): void {
-    this.wall.uniforms.uLogo.value = on ? 1 : 0;
+    this.wall.uniforms.uLogo.value = on ? this.logoLevel : 0;
+  }
+
+  /** how strongly the wall wordmark shows (0 = off: the title and settings screens carry their own lockup / heading) */
+  setLogoLevel(v: number): void {
+    this.logoLevel = v;
+    this.wall.uniforms.uLogo.value = v;
   }
 
   update(dt: number): void {

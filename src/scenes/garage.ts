@@ -454,6 +454,11 @@ export class GarageScene implements GameScene {
     this.rig.pitchTarget = this.rig.pitch = 0.05;
   }
 
+  /** wall wordmark strength for the current screen */
+  setWallLogo(v: number): void {
+    this.set.setLogoLevel(v);
+  }
+
   /** is a versus staging active */
   get isVersus(): boolean {
     return !!this.versus;
