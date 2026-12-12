@@ -1903,7 +1903,7 @@ export class Brain {
     if (th.outcome !== 'eat' && this.t <= th.activeAt + 0.3) {
       const o = f.opp;
       const cm = o.runner.cm;
-      const live = o.state === 'move' && !!cm && !o.runner.done && !!cm.def.hit && !cm.def.hit.grab;
+      const live = o.state === 'move' && !!cm && !o.runner.done && !!cm.def.hit;
       const bite = o.state === 'move' && cm?.id === 'feintJab';
       // moves without a hit sphere (the Earthquake) report their impact moment through the specials system
       const tn = live ? o.timeToActive : o.state === 'move' && o.attacking ? this.specials?.impactIn(o) ?? Infinity : Infinity;

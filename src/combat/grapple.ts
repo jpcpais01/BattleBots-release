@@ -634,7 +634,7 @@ export function tieUpStrength(f: Fighter, skill: number, grapple: number, now: n
 export function throwDefence(atk: Fighter, vic: Fighter, atkS: number, vicS: number, vicSkill: number, knee: boolean, now: number): number {
   let p = 0.28 + 0.55 * (vicS - atkS) + 0.2 * clamp(vic.poise / vic.poiseMax, 0, 1) + 0.16 * vicSkill + 0.1 * clamp(vic.mass / atk.mass - 1, -0.5, 0.5);
   // a healthy bot with gas in the tank fights a throw; a hurt or spent one goes over
-  p += 0.2 * clamp((vic.hpPct() - 0.5) / 0.5, -0.5, 1) + 0.1 * clamp((vic.energy / vic.energyMax - 0.3) / 0.7, -0.3, 1);
+  p += 0.16 * clamp((vic.hpPct() - 0.5) / 0.5, -0.5, 1) + 0.08 * clamp((vic.energy / vic.energyMax - 0.3) / 0.7, -0.3, 1);
   if (vic.rockedUntil > now) p -= 0.18;
   if (knee) p *= 0.8;
   return clamp(p, 0.08, 0.8);

@@ -508,7 +508,7 @@ export class FightDirector {
     const both = atk.armUsable(0) && atk.armUsable(1) && atk.legUsable(0) && atk.legUsable(1);
     const ahead = clamp(this.tie.s[atk.idx] - this.tie.s[vic.idx], -0.4, 0.4);
     // having the position is no promise of a throw: many tie-ups simply end in the shove-off
-    if (!this.rng.chance(clamp(0.2 + 0.7 * st.grapple + 0.5 * ahead + (vic.rockedUntil > this.world.matchTime ? 0.2 : 0) + (this.pinned ? 0.15 : 0) + 0.04 * this.insideN, 0.12, 0.85))) return null;
+    if (!this.rng.chance(clamp(0.42 + 0.7 * st.grapple + 0.5 * ahead + (vic.rockedUntil > this.world.matchTime ? 0.2 : 0) + (this.pinned ? 0.15 : 0) + 0.05 * this.insideN, 0.15, 0.92))) return null;
     const ratio = clamp(atk.mass / vic.mass, 0.5, 1.8);
     const ws: Array<[string, number]> = [['plumKnee', 1.0]];
     if (both) {
