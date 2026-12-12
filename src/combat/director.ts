@@ -2,7 +2,9 @@ import { clamp } from '../anim/curves';
 import type { Rng } from '../core/rng';
 import { Brain, type HurtMode } from './brain';
 import type { Fighter } from './fighter';
-import { STYLES, type StyleId } from './styles';
+import { SpecialsSystem } from './specials';
+import type { StyleId } from './styles';
+import { Temperament } from './temperament';
 import { TUNE } from './tuning';
 import type { HitEvent } from './types';
 import type { World } from './world';
@@ -39,6 +41,12 @@ export interface DirectorStats {
 
 export class FightDirector {
   readonly brains: [Brain, Brain];
+  /** dynamic temperaments (no chosen styles any more): derived from the build, rewritten live from the fight */
+  readonly temper: [Temperament, Temperament];
+  /** the part specials of both bots (cooldowns, effects, stats) */
+  readonly specials: SpecialsSystem;
+  /** dominant temperament anchors, for the HUD labels and the stance pose */
+  readonly archetypes: [StyleId, StyleId];
   readonly world: World;
   readonly rng: Rng;
   phase: DirPhase = 'idle';
@@ -62,12 +70,17 @@ export class FightDirector {
   private lastTauntT = -99;
   private idleRun = 0;
 
-  constructor(world: World, a: Fighter, b: Fighter, styles: [StyleId, StyleId], difficulty: [number, number], rng: Rng) {
+  /** `_styles` is ignored (kept so that old callers keep compiling): temperaments are derived from the builds */
+  constructor(world: World, a: Fighter, b: Fighter, _styles: unknown, difficulty: [number, number], rng: Rng) {
     this.world = world;
     this.rng = rng;
-    this.brains = [new Brain(a, STYLES[styles[0]], difficulty[0], rng.fork('b0')), new Brain(b, STYLES[styles[1]], difficulty[1], rng.fork('b1'))];
-    a.anim.setStyle(styles[0]);
-    b.anim.setStyle(styles[1]);
+    this.temper = [new Temperament(a), new Temperament(b)];
+    this.archetypes = [this.temper[0].archetype, this.temper[1].archetype];
+    this.brains = [new Brain(a, this.temper[0], difficulty[0], rng.fork('b0')), new Brain(b, this.temper[1], difficulty[1], rng.fork('b1'))];
+    this.specials = new SpecialsSystem(world, a, b, rng.fork('sp'));
+    this.brains[0].specials = this.brains[1].specials = this.specials;
+    a.anim.setStyle(this.archetypes[0]);
+    b.anim.setStyle(this.archetypes[1]);
     this.brains[0].foe = this.brains[1];
     this.brains[1].foe = this.brains[0];
     for (let i = 0; i < 2; i++) {
@@ -109,6 +122,8 @@ export class FightDirector {
     this.lastStrikeT = this.t;
     const sign = ia === 0 ? 1 : -1;
     const B = this.brains;
+    this.specials.onHit(e, atk, def);
+    if (!e.blocked && !e.parried) this.temper[ia].noteHit(e.part);
     if (e.parried) {
       this.shift(-sign * 0.22);
       B[ia].onResult('parry');
@@ -247,6 +262,8 @@ export class FightDirector {
     this.momentum -= this.momentum * Math.min(1, dt * 0.09);
     const fa = A.f;
     const fb = B.f;
+    this.specials.update(dt);
+    this.updateTemper(dt);
 
     // telemetry: quiet stretches and standing about
     const quiet = this.t - this.lastStrikeT > 2.5;
@@ -352,6 +369,34 @@ export class FightDirector {
     }
     A.update(dt);
     B.update(dt);
+  }
+
+  private readonly mctx = { momentum: 0, roundT: 0, round: 1 };
+  private watchAt = 0;
+
+  /** the live temperaments follow the fight (4 Hz); what each saw of the other is refreshed every 2 s */
+  private updateTemper(dt: number): void {
+    const c = this.mctx;
+    c.momentum = this.momentum;
+    c.roundT = this.roundT;
+    c.round = this.round;
+    if (this.t >= this.watchAt) {
+      this.watchAt = this.t + 2;
+      for (let i = 0; i < 2; i++) {
+        const foe = this.brains[1 - i];
+        const mv = foe.tele.moves;
+        let kicks = 0;
+        let all = 0;
+        for (const k in mv) {
+          all += mv[k];
+          if (k === 'frontKick' || k === 'roundhouse' || k === 'lowKick' || k.startsWith('sp_k') || k === 'sp_blade' || k === 'sp_sweep' || k === 'sp_flame') kicks += mv[k];
+        }
+        const live = Math.max(1, foe.tele.distT);
+        this.temper[i].watch(all > 3 ? kicks / all : 0.3, foe.tele.guardT / live);
+      }
+    }
+    this.temper[0].update(dt, c);
+    this.temper[1].update(dt, c);
   }
 
   private isFinish(): boolean {

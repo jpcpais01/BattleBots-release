@@ -120,7 +120,7 @@ export interface PartStatsBySlot {
   core: { stability: number; energyRegen: number; turnSpeed: number };
   arms: { punchSpeed: number; reach: number };
   fists: { power: number; special: string };
-  legs: { moveSpeed: number; dodge: number; loadCapacity: number; kickPower: number };
+  legs: { moveSpeed: number; dodge: number; loadCapacity: number; kickPower: number; special: string };
 }
 
 export interface PartDef<S extends Slot = Slot> {

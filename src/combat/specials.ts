@@ -1,0 +1,519 @@
+import { clamp, hyp2 } from '../anim/curves';
+import { SPECIALS, specialOfMove, specialOfPart, type SpecialDef, type SpecialId } from '../bots/data/specials';
+import type { Rng } from '../core/rng';
+import type { Fighter } from './fighter';
+import { TUNE } from './tuning';
+import type { HitEvent, PartKey } from './types';
+import type { World } from './world';
+
+/**
+ * Gameplay of the part specials (`bots/data/specials.ts`): cooldowns of the leg specials, the post-hit effects that the plain hit pipeline does not
+ * know (Tesla energy drain, forced trips, burn, the Ram Charge carry and wall slam, the Earthquake shockwave, the Shield Bash stagger), match
+ * statistics per special, and the little helpers the AI uses to decide when a special fits.
+ *
+ * The system hooks in without touching the combat core: it reads the `HitEvent`s the director already receives (`onHit`), polls the fighters'
+ * move runners once per sim step (`update`) and applies effects through the public World / Fighter API one step after the hit, so they cannot
+ * be overwritten by the hit's own state reaction. Presentation (particles, camera, callouts, commentary) hangs off `onEvent`.
+ */
+
+export type SpecialEventType =
+  | 'start' // the special begins (callout, charge-up)
+  | 'hit' // a special strike connected (clean or blocked)
+  | 'shock' // the Earthquake shockwave left the floor
+  | 'wall' // the Ram Charge drove the target into the barrier
+  | 'ignite' // the target caught fire
+  | 'trip' // the Arc Sweep took the legs
+  | 'chain' // the Tesla arc jumped across the body
+  | 'parry' // the Shield Bash parry caught a strike
+  | 'bash'; // the parry counter landed
+
+export interface SpecialEvent {
+  type: SpecialEventType;
+  id: SpecialId;
+  atk: Fighter;
+  def: Fighter | null;
+  x: number;
+  y: number;
+  z: number;
+  /** unit direction attacker -> defender (horizontal) */
+  dx: number;
+  dz: number;
+  force: number;
+  part: PartKey | '';
+  blocked: boolean;
+  /** the hit knocked the target down / staggered it */
+  down: boolean;
+  /** the big, replay-worthy moment */
+  big: boolean;
+}
+
+export interface SpecialStat {
+  uses: number;
+  hits: number;
+  blocked: number;
+  /** summed damage of its hits (including the effects it applied) */
+  damage: number;
+}
+
+interface Pending {
+  id: SpecialId;
+  atk: Fighter;
+  def: Fighter;
+  x: number;
+  y: number;
+  z: number;
+  dx: number;
+  dz: number;
+  force: number;
+  part: PartKey;
+  blocked: boolean;
+  parried: boolean;
+  at: number;
+  moveId: string;
+}
+
+interface Burn {
+  part: PartKey;
+  until: number;
+  dps: number;
+  /** attacker index, for the stats */
+  by: number;
+}
+
+/** move time (base seconds) of the moment a leg special lands; polled instead of a cue so the gameplay needs no scene wiring */
+const IMPACT_T: Partial<Record<string, number>> = { sp_quake: 0.585 };
+
+const QUAKE_R = 3.1;
+const WALL_N: Array<[number, number]> = Array.from({ length: 8 }, (_, k) => [Math.cos((k * Math.PI) / 4), Math.sin((k * Math.PI) / 4)]);
+
+export class SpecialsSystem {
+  readonly world: World;
+  readonly f: [Fighter, Fighter];
+  readonly rng: Rng;
+  t = 0;
+  onEvent: ((e: SpecialEvent) => void) | null = null;
+  /** match statistics per special id (tools, the match summary) */
+  readonly stats: Partial<Record<SpecialId, SpecialStat>> = {};
+  /** leg special cooldown end (system time) per fighter */
+  readonly legReadyAt = [0, 0];
+  /** burning parts per fighter (the FX layer draws flames on them) */
+  readonly burning: [Burn[], Burn[]] = [[], []];
+  /** a ram carry in progress: victim fighter index -> { attacker, until } */
+  private readonly carry: Array<{ by: number; until: number } | null> = [null, null];
+  private readonly seenSerial = [-1, -1];
+  private readonly lastHitSerial = [-1, -1];
+  private readonly impactDone = [-1, -1];
+  private readonly kneeSock: Array<{ sock: import('three').Object3D; parent: import('three').Object3D; px: number; py: number; pz: number } | null> = [null, null];
+  private readonly queue: Pending[] = [];
+  private readonly ev: SpecialEvent;
+
+  constructor(world: World, a: Fighter, b: Fighter, rng: Rng) {
+    this.world = world;
+    this.f = [a, b];
+    this.rng = rng;
+    this.ev = { type: 'hit', id: 'piston', atk: a, def: b, x: 0, y: 0, z: 0, dx: 1, dz: 0, force: 1, part: '', blocked: false, down: false, big: false };
+  }
+
+  // ---- catalog queries (AI, FX, tools) ---------------------------------------------------------------------------------------------------------
+
+  fistSpecial(f: Fighter): SpecialDef | null {
+    return specialOfPart(f.bot.parts.fists.id);
+  }
+
+  legSpecial(f: Fighter): SpecialDef | null {
+    return specialOfPart(f.bot.parts.legs.id);
+  }
+
+  /** can the fighter throw this special right now (energy, cooldown, working limbs)? */
+  ready(f: Fighter, s: SpecialDef): boolean {
+    if (f.energy < s.energy + 2) return false;
+    if (s.slot === 'fists') {
+      if (s.reactive) return f.specialCd <= 0 && (f.armUsable(0) || f.armUsable(1));
+      return f.specialCd <= 0 && (f.armUsable(0) || f.armUsable(1));
+    }
+    return this.t >= this.legReadyAt[f.idx] && f.legUsable(0) && f.legUsable(1);
+  }
+
+  /** seconds until the playing no-hit-sphere special (the Earthquake) lands, Infinity when none is playing */
+  impactIn(f: Fighter): number {
+    const r = f.runner;
+    const cm = r.cm;
+    if (!cm || f.state !== 'move' || r.done) return Infinity;
+    const it = IMPACT_T[cm.id.replace('~', '')];
+    if (it === undefined || r.t >= it) return Infinity;
+    return (it - r.t) / Math.max(0.5, r.speed);
+  }
+
+  /** seconds until the special is available again (0 = ready, ignoring energy) */
+  cooldownLeft(f: Fighter, s: SpecialDef): number {
+    return s.slot === 'fists' ? Math.max(0, f.specialCd) : Math.max(0, this.legReadyAt[f.idx] - this.t);
+  }
+
+  stat(id: SpecialId): SpecialStat {
+    return (this.stats[id] ??= { uses: 0, hits: 0, blocked: 0, damage: 0 });
+  }
+
+  // ---- hooks -------------------------------------------------------------------------------------------------------------------------------
+
+  /** the director forwards every hit event (also while the spectator skips) */
+  onHit(e: HitEvent, a: Fighter, d: Fighter): void {
+    // the parry counter of the Shield Bash: the defender's parry caught a strike
+    if (e.parried) {
+      if (d.runner.cm?.def.id === 'parry') {
+        this.fillEvent('parry', 'bash', a, d, e.x, e.y, e.z, e.dx, e.dz, 1, e.part, false);
+        this.ev.big = true;
+        this.onEvent?.(this.ev);
+      }
+      return;
+    }
+    const spec = specialOfMove(e.moveId);
+    if (!spec) return;
+    const serial = a.runner.serial;
+    const st = this.stat(spec.id);
+    if (e.blocked) {
+      if (this.lastHitSerial[a.idx] !== serial) st.blocked++;
+    } else if (this.lastHitSerial[a.idx] !== serial || spec.id === 'saw') {
+      if (this.lastHitSerial[a.idx] !== serial) st.hits++;
+      st.damage += e.damage;
+    }
+    this.lastHitSerial[a.idx] = serial;
+    this.queue.push({
+      id: spec.id, atk: a, def: d, x: e.x, y: e.y, z: e.z, dx: e.dx, dz: e.dz, force: e.force, part: e.part, blocked: e.blocked, parried: false, at: this.t, moveId: e.moveId,
+    });
+    this.fillEvent('hit', spec.id, a, d, e.x, e.y, e.z, e.dx, e.dz, e.force, e.part, e.blocked);
+    this.ev.down = e.knockdown || e.stagger;
+    this.ev.big = !e.blocked && (spec.id !== 'saw' || false);
+    this.onEvent?.(this.ev);
+  }
+
+  private fillEvent(type: SpecialEventType, id: SpecialId, a: Fighter, d: Fighter | null, x: number, y: number, z: number, dx: number, dz: number, force: number, part: PartKey | '', blocked: boolean): SpecialEvent {
+    const e = this.ev;
+    e.type = type;
+    e.id = id;
+    e.atk = a;
+    e.def = d;
+    e.x = x;
+    e.y = y;
+    e.z = z;
+    e.dx = dx;
+    e.dz = dz;
+    e.force = force;
+    e.part = part;
+    e.blocked = blocked;
+    e.down = false;
+    e.big = false;
+    return e;
+  }
+
+  /** once per sim step, before the world steps */
+  update(dt: number): void {
+    this.t += dt;
+    for (let i = 0; i < 2; i++) {
+      const f = this.f[i];
+      const r = f.runner;
+      const cm = r.cm;
+      // move starts
+      if (r.serial !== this.seenSerial[i]) {
+        this.seenSerial[i] = r.serial;
+        this.releaseKnee(i);
+        this.impactDone[i] = -1;
+        if (cm && f.state === 'move') {
+          const spec = specialOfMove(cm.id);
+          if (spec) this.onStart(f, spec, cm.id);
+        }
+      }
+      // impact moments of moves without a hit sphere (the Earthquake)
+      if (cm && f.state === 'move' && !r.done) {
+        const it = IMPACT_T[cm.id.replace('~', '')];
+        if (it !== undefined && this.impactDone[i] !== r.serial && r.t >= it) {
+          this.impactDone[i] = r.serial;
+          if (cm.id === 'sp_quake') this.quake(f);
+        }
+      } else if (this.kneeSock[i]) this.releaseKnee(i);
+      if (this.kneeSock[i] && (!cm || cm.id !== 'sp_knee' || f.state !== 'move')) this.releaseKnee(i);
+    }
+    // post-hit effects, one step after the hit so the hit's own reaction has run
+    for (let k = this.queue.length - 1; k >= 0; k--) {
+      const p = this.queue[k];
+      if (this.t > p.at + 1e-6) {
+        this.queue.splice(k, 1);
+        this.applyEffect(p);
+      }
+    }
+    this.updateCarry();
+    this.updateBurns();
+  }
+
+  private onStart(f: Fighter, spec: SpecialDef, moveId: string): void {
+    const st = this.stat(spec.id);
+    st.uses++;
+    if (spec.slot === 'legs') this.legReadyAt[f.idx] = this.t + spec.cooldown;
+    if (moveId === 'sp_knee') this.captureKnee(f);
+    this.fillEvent('start', spec.id, f, f.opp, f.x, 1.2, f.z, Math.sin(f.yaw), Math.cos(f.yaw), 1, '', false);
+    this.onEvent?.(this.ev);
+  }
+
+  /** the Ram Charge / the Rocket Knee hit with the shoulder / knee: a strike source follows the body part instead of the foot */
+  private captureKnee(f: Fighter): void {
+    const side = f.anim.sideOf(1);
+    const sock = f.bot.sockets[`foot.${side}.sole`];
+    if (!sock) return;
+    const parent = sock.parent;
+    if (!parent) return;
+    this.kneeSock[f.idx] = { sock, parent, px: sock.position.x, py: sock.position.y, pz: sock.position.z };
+    const shin = f.bot.joints.shin[side];
+    shin.add(sock);
+    sock.position.set(0, -0.05, 0.1);
+  }
+
+  private releaseKnee(i: number): void {
+    const k = this.kneeSock[i];
+    if (!k) return;
+    k.parent.add(k.sock);
+    k.sock.position.set(k.px, k.py, k.pz);
+    this.kneeSock[i] = null;
+  }
+
+  // ---- effects -----------------------------------------------------------------------------------------------------------------------------
+
+  private canAffect(d: Fighter): boolean {
+    return d.state !== 'ko' && d.state !== 'down';
+  }
+
+  private applyEffect(p: Pending): void {
+    const { atk: a, def: d } = p;
+    const w = this.world;
+    if (w.over) return;
+    if (p.blocked) {
+      // a guard that takes a Piston / Wrecking blow is knocked open
+      if ((p.id === 'piston' || p.id === 'wreck' || p.id === 'ram') && this.canAffect(d) && d.state !== 'stagger') {
+        d.poise = Math.min(d.poise, d.poiseMax * 0.12);
+        d.enterStagger();
+        w.sink.callout?.('GUARD BROKEN', 'warn', d);
+        d.kbx += p.dx * 1.6;
+        d.kbz += p.dz * 1.6;
+      }
+      return;
+    }
+    switch (p.id) {
+      case 'piston':
+        if (this.canAffect(d)) {
+          if (d.state !== 'stagger') d.enterStagger();
+          d.kbx += p.dx * 2.6;
+          d.kbz += p.dz * 2.6;
+        }
+        break;
+      case 'jet':
+        if (this.canAffect(d)) {
+          d.kbx += p.dx * 1.8;
+          d.kbz += p.dz * 1.8;
+        }
+        break;
+      case 'tesla': {
+        d.energy = Math.max(0, d.energy - 32);
+        this.fillEvent('chain', 'tesla', a, d, p.x, p.y, p.z, p.dx, p.dz, 1, p.part, false);
+        this.onEvent?.(this.ev);
+        break;
+      }
+      case 'wreck':
+        if (this.canAffect(d) && d.state !== 'stagger') d.enterStagger();
+        break;
+      case 'knee':
+        if (this.canAffect(d) && d.state !== 'stagger' && d.state !== 'zapped') d.enterStagger();
+        break;
+      case 'sweep':
+        if (this.canAffect(d)) this.trip(a, d, p);
+        break;
+      case 'ram':
+        if (this.canAffect(d)) this.carry[d.idx] = { by: a.idx, until: this.t + 0.62 };
+        break;
+      case 'flame':
+        this.ignite(a, d, p.part, 7.5, 3.8, p.x, p.y, p.z);
+        break;
+      default:
+        break;
+    }
+    // the shield bash that answers a parry (move parryCounter) is handled in onHit via the parry event; the counter strike itself:
+    if (p.moveId === 'parryCounter' && this.canAffect(d)) {
+      if (d.state !== 'stagger') d.enterStagger();
+      d.kbx += p.dx * 3.2;
+      d.kbz += p.dz * 3.2;
+    }
+  }
+
+  private trip(a: Fighter, d: Fighter, p: Pending): void {
+    const w = this.world;
+    d.enterDown(false);
+    w.rollGetUp(d);
+    w.sink.fall?.(d, 1.1);
+    w.sink.callout?.('TRIPPED!', 'info', d);
+    this.fillEvent('trip', 'sweep', a, d, p.x, 0.15, p.z, p.dx, p.dz, 1, p.part, false);
+    this.ev.down = true;
+    this.ev.big = true;
+    this.onEvent?.(this.ev);
+  }
+
+  private ignite(a: Fighter, d: Fighter, part: PartKey, dps: number, dur: number, x: number, y: number, z: number): void {
+    const burns = this.burning[d.idx];
+    let found = false;
+    for (const b of burns) {
+      if (b.part === part) {
+        b.until = this.t + dur;
+        b.dps = Math.max(b.dps, dps);
+        found = true;
+      }
+    }
+    if (!found) burns.push({ part, until: this.t + dur, dps, by: a.idx });
+    // the engine's bleed list does the damage and the loss check
+    let merged = false;
+    for (const b of d.bleeds) {
+      if (b.part === part) {
+        b.t = Math.max(b.t, dur);
+        b.dps = Math.max(b.dps, dps);
+        merged = true;
+      }
+    }
+    if (!merged && d.bleeds.length < 3) d.bleeds.push({ part, dps, t: dur });
+    if (!found) {
+      this.world.sink.callout?.('ON FIRE!', 'warn', d);
+      this.fillEvent('ignite', 'flame', a, d, x, y, z, 0, 0, 1, part, false);
+      this.onEvent?.(this.ev);
+    }
+  }
+
+  private updateBurns(): void {
+    for (let i = 0; i < 2; i++) {
+      const burns = this.burning[i];
+      for (let k = burns.length - 1; k >= 0; k--) {
+        const b = burns[k];
+        if (this.t >= b.until || this.f[i].detached[b.part] || this.world.over) {
+          burns.splice(k, 1);
+          continue;
+        }
+        // a bot on fire from a stat point of view: the tick damage is credited to the special
+        this.stat('flame').damage += b.dps / 60;
+      }
+    }
+  }
+
+  /** Ram Charge: the target is carried along the charge until the barrier stops it */
+  private updateCarry(): void {
+    for (let i = 0; i < 2; i++) {
+      const c = this.carry[i];
+      if (!c) continue;
+      const d = this.f[i];
+      const a = this.f[c.by];
+      const cm = a.runner.cm;
+      if (this.t >= c.until || !cm || cm.id !== 'sp_ram' || a.state !== 'move' || d.state === 'down' || d.state === 'ko' || this.world.over) {
+        this.carry[i] = null;
+        continue;
+      }
+      let dx = d.x - a.x;
+      let dz = d.z - a.z;
+      const l = hyp2(dx, dz) || 1;
+      dx /= l;
+      dz /= l;
+      const v = 7.6;
+      d.kbx = dx * v;
+      d.kbz = dz * v;
+      // the barrier: the Ring clamps the body; when it is pinned against a wall the charge ends in the slam
+      let nearest = -1e9;
+      let wk = 0;
+      for (let k = 0; k < 8; k++) {
+        const n = WALL_N[k];
+        const dd = d.x * n[0] + d.z * n[1];
+        if (dd > nearest) {
+          nearest = dd;
+          wk = k;
+        }
+      }
+      if (nearest > this.world.apothem - d.radius * 0.55 - 0.12) {
+        this.carry[i] = null;
+        this.wallSlam(a, d, WALL_N[wk][0], WALL_N[wk][1]);
+      }
+    }
+  }
+
+  private wallSlam(a: Fighter, d: Fighter, nx: number, nz: number): void {
+    const w = this.world;
+    if (this.f[0].state === 'ko' || this.f[1].state === 'ko') return;
+    const dmg = 38;
+    w.grappleHit(a, d, 'chest', dmg, 1.25, false, 'sp_ram');
+    this.stat('ram').damage += dmg;
+    d.kbx = -nx * 1.5;
+    d.kbz = -nz * 1.5;
+    d.poise = Math.min(d.poise, d.poiseMax * 0.1);
+    if (d.state !== 'down' && d.state !== 'ko') d.enterStun(1.15, 'hitHeavyA');
+    a.kbx = 0;
+    a.kbz = 0;
+    w.sink.callout?.('WALL SLAM!', 'crit', a);
+    this.fillEvent('wall', 'ram', a, d, d.x + nx * d.radius * 0.7, 1.15, d.z + nz * d.radius * 0.7, nx, nz, 1.3, 'chest', false);
+    this.ev.big = true;
+    this.onEvent?.(this.ev);
+  }
+
+  /** Earthquake Stomp: the shockwave that runs through the floor */
+  private quake(f: Fighter): void {
+    const w = this.world;
+    const o = f.opp;
+    const sock = f.srcPos[2 + 0];
+    this.fillEvent('shock', 'quake', f, o, sock.x, 0.05, sock.z, Math.sin(f.yaw), Math.cos(f.yaw), 1.2, '', false);
+    this.ev.big = true;
+    this.onEvent?.(this.ev);
+    if (w.over || !this.canAffect(o) || o.state === 'clinch') return;
+    const dist = hyp2(o.x - sock.x, o.z - sock.z);
+    // the wave travels along the floor: a bot that is airborne (jet, hop) or in i-frames rides over it
+    if (dist > QUAKE_R || o.invulnerable || o.anim.loco.air > 0.4) return;
+    const k = 1 - clamp(dist / QUAKE_R, 0, 1);
+    const dmg = 20 + 34 * k;
+    const slam = dist < 1.9 || (o.state === 'stagger' && dist < 2.6);
+    const dx = (o.x - f.x) / (hyp2(o.x - f.x, o.z - f.z) || 1);
+    const dz = (o.z - f.z) / (hyp2(o.x - f.x, o.z - f.z) || 1);
+    this.stat('quake').hits++;
+    this.stat('quake').damage += dmg;
+    w.grappleHit(f, o, 'legs', dmg, 0.8 + 0.5 * k, slam, 'sp_quake');
+    if (slam) {
+      o.enterDown(false);
+      w.rollGetUp(o);
+      w.sink.fall?.(o, 1.2);
+      w.sink.callout?.('KNOCKDOWN', 'info', o);
+    } else {
+      o.poise = Math.min(o.poise, o.poiseMax * 0.12);
+      o.enterStagger();
+      o.kbx += dx * 2.4;
+      o.kbz += dz * 2.4;
+    }
+  }
+
+  // ---- AI helpers ------------------------------------------------------------------------------------------------------------------------
+
+  /** is `d` in a state where a special has the best chance (hurt, off balance, recovering, backed to the wall, cornered)? 0..1 */
+  exposure(d: Fighter): number {
+    let x = 0;
+    if (d.state === 'stun' || d.state === 'stagger') x += 0.7;
+    if (d.recovering) x += 0.4;
+    if (d.state === 'idle' && !d.blocking) x += 0.1;
+    if (d.state === 'zapped') x += 0.8;
+    return clamp(x, 0, 1);
+  }
+
+  /** how far the opponent stands from the nearest wall (m), for the Ram Charge */
+  wallGap(d: Fighter): number {
+    let m = 99;
+    for (let k = 0; k < 8; k++) {
+      const n = WALL_N[k];
+      m = Math.min(m, TUNE.ringApothem - (d.x * n[0] + d.z * n[1]));
+    }
+    return m;
+  }
+
+  /** summary for the tools / getState */
+  summary(): Record<string, SpecialStat> {
+    const o: Record<string, SpecialStat> = {};
+    for (const k of Object.keys(this.stats)) o[k] = { ...this.stats[k as SpecialId]! };
+    return o;
+  }
+}
+
+export { SPECIALS };
+export type { SpecialDef, SpecialId };

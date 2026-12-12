@@ -1,9 +1,12 @@
 import { clamp, hyp2, lerp } from '../anim/curves';
 import { MOVES } from '../anim/library';
 import type { PartTarget } from '../anim/moves';
+import { specialOfMove, type SpecialDef } from '../bots/data/specials';
 import type { Rng } from '../core/rng';
 import type { Fighter } from './fighter';
+import type { SpecialsSystem } from './specials';
 import { STRIKE_IDS, type DefenseId, type FightStyle, type StrikeId } from './styles';
+import type { Temperament } from './temperament';
 import { DIFFICULTY } from './tuning';
 
 /**
@@ -14,8 +17,12 @@ import { DIFFICULTY } from './tuning';
  * decides who starts what, when; the brains never talk to the Fighter except through `Fighter.input`.
  */
 
-const STRAIGHT = new Set(['jab', 'cross', 'uppercut', 'piston', 'tesla', 'jet', 'buzzsaw', 'parryCounter']);
-const SWING = new Set(['hook', 'roundhouse', 'haymaker']);
+const STRAIGHT = new Set(['jab', 'cross', 'uppercut', 'piston', 'tesla', 'jet', 'buzzsaw', 'parryCounter', 'sp_piston', 'sp_jet', 'sp_saw', 'sp_tesla', 'sp_knee', 'sp_flame']);
+const SWING = new Set(['hook', 'roundhouse', 'haymaker', 'sp_wreck', 'sp_blade']);
+/** low sweeps (nothing to slip, duck or deflect) and the floor-wide / body charges of the leg specials */
+const LOW = new Set(['lowKick', 'sp_sweep']);
+const AOE = new Set(['sp_quake']);
+const CHARGE = new Set(['sp_ram']);
 const PUNCHES = new Set(['jab', 'cross', 'hook', 'uppercut']);
 
 /** seconds before the strike's hit window that each answer has to START to be in place (its protective window is open by then) */
@@ -95,7 +102,11 @@ export interface BrainTelemetry {
 export class Brain {
   readonly f: Fighter;
   readonly rng: Rng;
-  style: FightStyle;
+  /** the live style: the temperament rewrites this object in place, the brain only reads it */
+  readonly style: FightStyle;
+  readonly temper: Temperament;
+  /** part specials gameplay (cooldowns, effects, stats); null in bare unit setups */
+  specials: SpecialsSystem | null = null;
   /** 1..5, fractional */
   difficulty: number;
   foe: Brain | null = null;
@@ -154,9 +165,10 @@ export class Brain {
   private lastAssessT = -9;
   private lastTauntT = -99;
 
-  constructor(f: Fighter, style: FightStyle, difficulty: number, rng: Rng) {
+  constructor(f: Fighter, temper: Temperament, difficulty: number, rng: Rng) {
     this.f = f;
-    this.style = style;
+    this.temper = temper;
+    this.style = temper.live;
     this.difficulty = clamp(difficulty, 1, 5);
     this.rng = rng;
     this.bph = rng.range(0, 6.28);
@@ -190,6 +202,8 @@ export class Brain {
   }
 
   private reachOf(id: string): number {
+    const sp = specialOfMove(id);
+    if (sp) return sp.range[1];
     const kick = id === 'roundhouse' || id === 'frontKick' || id === 'lowKick';
     const base = kick ? this.kickReach() : id === 'clinchIn' ? this.f.radius + this.f.opp.radius + 0.55 : this.punchReach();
     return base + lungeOf(id) * 0.8 + 0.25 + 0.15;
@@ -222,6 +236,14 @@ export class Brain {
     this.planTarget = this.chooseTarget();
     this.f.aimPref = this.planTarget;
     this.plan = this.makePlan(len, opts.feelOut === true);
+    const sp = this.plan.length === 1 ? specialOfMove(this.plan[0]) : null;
+    if (sp) {
+      // a special has its own target: the sweep goes low, the knee and the arc go for the head
+      const pref: PartTarget | null = sp.id === 'sweep' || sp.id === 'flame' || sp.id === 'blade' ? 'legs' : sp.id === 'knee' || sp.id === 'tesla' ? 'head' : this.planTarget;
+      this.planTarget = pref;
+      this.f.aimPref = pref;
+    }
+    this.temper.notePlan(this.planTarget);
     this.planI = 0;
     this.windAt = -1;
     this.planAt = this.t;
@@ -291,7 +313,10 @@ export class Brain {
       this.seenSerial = o.runner.serial;
       const cm = o.runner.cm;
       if (cm && dist < this.reachOfFoe(cm.id) + 0.7 && !(this.threat && !this.threat.done && this.threat.id === cm.id && this.t - this.lastAssessT < 0.5)) {
-        this.assess(cm.id, o.timeToActive, o.runner.serial);
+        let tta = o.timeToActive;
+        // moves without a hit sphere (the Earthquake) report their impact moment through the specials system
+        if (!Number.isFinite(tta)) tta = this.specials?.impactIn(o) ?? Infinity;
+        if (Number.isFinite(tta)) this.assess(cm.id, tta, o.runner.serial);
       }
     }
     if (this.threat && this.threat.serial < 0 && o.runner.serial !== this.seenSerial) this.threat.serial = o.runner.serial;
@@ -373,6 +398,8 @@ export class Brain {
 
   private reachOfFoe(id: string): number {
     const o = this.f.opp;
+    const sp = specialOfMove(id);
+    if (sp) return sp.range[1] + 0.5;
     const kick = id === 'roundhouse' || id === 'frontKick' || id === 'lowKick';
     return (kick ? o.anim.L + 0.5 : o.anim.A + 0.34) + this.f.radius * 0.4 + lungeOf(id) * 0.8 + 0.4;
   }
@@ -555,16 +582,12 @@ export class Brain {
   }
 
   private makePlan(len: number, feel: boolean): string[] {
-    const f = this.f;
     const out: string[] = [];
-    // the special: when it is ready and the moment fits it is the finisher of the string
-    const sp = f.specialId();
-    const o = f.opp;
-    const exposed = o.state === 'stun' || o.state === 'stagger' || o.recovering;
-    let useSpecial = false;
-    if (sp && sp !== 'parry' && f.specialCd <= 0 && f.energy >= 52 && !feel) {
-      const p = this.style.special * (0.12 + 0.35 * tier(DIFFICULTY.pSpecial, this.difficulty)) * (exposed ? 2.4 : 1) * this.heat;
-      useSpecial = this.rng.chance(p);
+    // a part special is a plan of its own (it cannot be chained into a string): when it is ready and the moment fits it IS the exchange
+    const spc = this.pickSpecial(feel);
+    if (spc) {
+      out.push(spc.move);
+      return out;
     }
     let prev = '';
     for (let i = 0; i < len; i++) {
@@ -572,8 +595,90 @@ export class Brain {
       out.push(id);
       prev = id;
     }
-    if (useSpecial) out[out.length - 1] = sp!;
     return out;
+  }
+
+  // ---- part specials (bots/data/specials.ts) -----------------------------------------------------------------------------------
+
+  /** how well the special fits the picture right now (0 = poor, ~1 = fine, 2+ = made for it) */
+  private specialFit(s: SpecialDef, dist: number): number {
+    const sps = this.specials!;
+    const f = this.f;
+    const o = f.opp;
+    const exp = sps.exposure(o);
+    const guarding = o.blocking || o.parrying || (o.state === 'move' && o.runner.cm?.def.kind === 'defense');
+    const lead = f.hpPct() - o.hpPct();
+    let fit = 0.75;
+    switch (s.id) {
+      case 'piston':
+      case 'wreck':
+        fit += (guarding ? 0.9 : 0) + exp * 1.0 + (dist < 1.7 ? 0.25 : 0);
+        break;
+      case 'jet':
+        fit += (dist > 2.7 ? 0.7 : -0.1) + (lead < -0.1 ? 0.4 : 0) + exp * 0.5;
+        break;
+      case 'saw':
+        fit += exp * 0.9 + (guarding ? -0.3 : 0.25) + (o.hpPct() > 0.45 ? 0.2 : 0);
+        break;
+      case 'tesla':
+        fit += exp * 0.9 + (o.energy > o.energyMax * 0.55 ? 0.5 : 0) + (guarding ? 0.2 : 0);
+        break;
+      case 'quake':
+        fit += (dist < 2.2 ? 0.65 : 0) + exp * 0.8 + (o.anim.loco.air > 0.2 ? -1 : 0) + (o.state === 'clinch' ? -1 : 0);
+        break;
+      case 'knee':
+        fit += (dist > 2.4 ? 0.5 : 0) + exp * 0.8 + (o.hpPct() < 0.5 ? 0.3 : 0);
+        break;
+      case 'blade':
+        fit += exp * 0.8 + (guarding ? 0.1 : 0.3);
+        break;
+      case 'sweep':
+        fit += exp * 0.6 + (guarding ? 0.7 : 0) + Math.max(o.partFrac('legL'), o.partFrac('legR')) * 0.8;
+        break;
+      case 'ram': {
+        const gap = sps.wallGap(o);
+        fit += gap < 1.7 ? 1.5 : gap < 3 ? 0.2 : -0.55;
+        fit += this.pressure * 0.4;
+        break;
+      }
+      case 'flame':
+        fit += exp * 0.6 + (o.hpPct() > 0.5 ? 0.35 : 0) + (guarding ? 0.3 : 0);
+        break;
+      default:
+        break;
+    }
+    return Math.max(0, fit);
+  }
+
+  /** a special to throw as the next exchange (or null): weighs the ready ones by how well they fit and by the temperament's appetite */
+  private pickSpecial(feel: boolean): SpecialDef | null {
+    const sps = this.specials;
+    if (!sps || feel) return null;
+    const f = this.f;
+    const o = f.opp;
+    if (o.state === 'down' || o.state === 'ko' || o.state === 'clinch' || f.state === 'clinch') return null;
+    const dist = f.opponentDist;
+    const urge = this.temper.has('special') ? 1 : 0;
+    const base = this.style.special * (0.1 + 0.3 * tier(DIFFICULTY.pSpecial, this.difficulty)) * this.heat * (1 + urge * 0.5);
+    let pick: SpecialDef | null = null;
+    let bestW = 0;
+    const cands = [sps.fistSpecial(f), sps.legSpecial(f)];
+    for (let i = 0; i < 2; i++) {
+      const s = cands[i];
+      if (!s || s.reactive || !sps.ready(f, s)) continue;
+      if (dist < s.range[0] - 0.3 || dist > s.range[1] + 1.5) continue;
+      const fit = this.specialFit(s, dist);
+      // energy discipline: a bot that is nearly dry keeps the last of it for defending
+      const reserve = f.energy - s.energy > f.energyMax * 0.1 ? 1 : 0.4;
+      const w = fit * reserve * (0.6 + this.rng.next() * 0.8);
+      if (w > bestW) {
+        bestW = w;
+        pick = s;
+      }
+    }
+    if (!pick) return null;
+    const p = clamp(base * (0.35 + bestW) * (urge ? 1.8 : 1), 0, 0.95);
+    return this.rng.chance(p) ? pick : null;
   }
 
   private tta(id: string): number {
@@ -613,6 +718,12 @@ export class Brain {
     const id = this.plan[this.planI];
     const first = this.planI === 0;
     const reach = this.reachOf(id);
+    const spc = first ? specialOfMove(id) : null;
+    // a special that needs room (jet, knee, ram) is not thrown from inside its window: reset instead of mangling the move
+    if (spc && dist < spc.range[0] - 0.25) {
+      this.endPlan();
+      return tmp0(-0.6, this.orbitDir * 0.3);
+    }
     if (this.t - this.planStart > (first ? (this.planKind === 'counter' ? 0.7 : 2.4) : 0.9)) {
       this.endPlan();
       return this.neutral(dist);
@@ -683,12 +794,28 @@ export class Brain {
       w.deflect = 0;
     } else w.slip *= 1.2;
     if (!swing && id !== 'jab' && id !== 'cross') w.duck *= 0.35;
-    if (id === 'lowKick') {
+    if (LOW.has(id)) {
       w.duck = 0;
       w.slip = 0;
       w.deflect = 0;
       w.back *= 1.6;
       w.side *= 1.4;
+    }
+    if (AOE.has(id)) {
+      // the shockwave runs through the floor: only getting out of its way (the dodge's i-frames) helps
+      w.block = w.cover = w.duck = w.slip = w.deflect = 0;
+      w.back *= 2.2;
+      w.side *= 2.2;
+    }
+    if (CHARGE.has(id)) {
+      w.slip = w.duck = w.deflect = 0;
+      w.back *= 1.2;
+      w.side *= 2.4;
+    }
+    // the Shield Bash parry turns aside anything that is not low, swings included
+    const bash = this.specials?.fistSpecial(f);
+    if (bash && bash.reactive && this.specials!.ready(f, bash) && !LOW.has(id) && !AOE.has(id) && hands) {
+      w.deflect = Math.max(w.deflect, st.defense.deflect * 0.9) * 2.4;
     }
     if (energy < 10) {
       w.slip = w.duck = w.back = w.side = 0;
@@ -770,7 +897,7 @@ export class Brain {
         inp.move = 'duck';
         break;
       case 'deflect':
-        inp.move = f.specialId() === 'parry' && f.specialCd <= 0 && f.energy >= 52 && this.rng.chance(0.45 + this.skill * 0.4) ? 'parry' : 'deflect';
+        inp.move = f.specialId() === 'parry' && this.specials?.ready(f, this.specials.fistSpecial(f)!) && !LOW.has(th.id) && this.rng.chance(0.6 + this.skill * 0.35) ? 'parry' : 'deflect';
         break;
       case 'back':
         inp.move = 'dodgeBack';

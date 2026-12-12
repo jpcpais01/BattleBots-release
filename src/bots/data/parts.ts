@@ -29,7 +29,7 @@ const KODIAK: PartDef[] = [
   part('kodiak', 'core', 'KD-3 Anvil Gyro', 2, 2100, 105, 420, 0.15, { stability: 85, energyRegen: 5, turnSpeed: 110 }, { height: 0.26, pelvisW: 0.64, pelvisH: 0.28, pelvisD: 0.48, hipX: 0.27, hipDrop: 0.12 }, 'Heavy gyro. Hard to push over, harder to turn.'),
   part('kodiak', 'arms', 'KD-4 Hydra Pistons', 2, 2600, 62, 360, 0.18, { punchSpeed: 0.8, reach: 0.95 }, { upper: 0.46, fore: 0.48, rU: 0.105, rF: 0.12 }, 'Exposed hydraulics. Loud on purpose.'),
   part('kodiak', 'fists', 'KD-5 Piston Fist', 3, 3400, 34, 300, 0.2, { power: 100, special: 'Piston Punch' }, { palmLen: 0.24, palmW: 0.22, palmT: 0.17, finger: 0.17, fingerR: 0.036 }, 'A hydraulic ram that fires on impact.'),
-  part('kodiak', 'legs', 'KD-6 Pillar Legs', 2, 3000, 110, 480, 0.22, { moveSpeed: 2.1, dodge: 0.22, loadCapacity: 700, kickPower: 80 }, { thigh: 0.5, shin: 0.46, footH: 0.1, footLen: 0.46, footW: 0.26, rT: 0.13, rS: 0.11 }, 'Load-rated for anything you can bolt on.'),
+  part('kodiak', 'legs', 'KD-6 Pillar Legs', 2, 3000, 110, 480, 0.22, { moveSpeed: 2.1, dodge: 0.22, loadCapacity: 700, kickPower: 80, special: 'Earthquake Stomp' }, { thigh: 0.5, shin: 0.46, footH: 0.1, footLen: 0.46, footW: 0.26, rT: 0.13, rS: 0.11 }, 'Load-rated for anything you can bolt on.'),
 ];
 
 const ZEPHYR: PartDef[] = [
@@ -38,7 +38,7 @@ const ZEPHYR: PartDef[] = [
   part('zephyr', 'core', 'ZM-3 Gyro Wasp', 2, 1800, 38, 220, 0, { stability: 40, energyRegen: 7, turnSpeed: 220 }, { height: 0.3, pelvisW: 0.34, pelvisH: 0.2, pelvisD: 0.28, hipX: 0.16, hipDrop: 0.08 }, 'Turns on a coin. Falls over on a coin too.'),
   part('zephyr', 'arms', 'ZM-4 Whip Actuators', 2, 2000, 18, 190, 0.05, { punchSpeed: 1.35, reach: 1.1 }, { upper: 0.52, fore: 0.52, rU: 0.05, rF: 0.055 }, 'Long, fast, fragile.'),
   part('zephyr', 'fists', 'ZM-5 Jet Fist', 3, 3200, 10, 150, 0.04, { power: 55, special: 'Jet Fist' }, { palmLen: 0.15, palmW: 0.12, palmT: 0.09, finger: 0.14, fingerR: 0.02 }, 'Wrist thrusters. Go-fast punches.'),
-  part('zephyr', 'legs', 'ZM-6 Gazelle Struts', 3, 3000, 40, 260, 0.06, { moveSpeed: 3.4, dodge: 0.38, loadCapacity: 340, kickPower: 60 }, { thigh: 0.64, shin: 0.58, footH: 0.1, footLen: 0.4, footW: 0.13, rT: 0.07, rS: 0.055 }, 'Springy, tall and gone.'),
+  part('zephyr', 'legs', 'ZM-6 Gazelle Struts', 3, 3000, 40, 260, 0.06, { moveSpeed: 3.4, dodge: 0.38, loadCapacity: 340, kickPower: 60, special: 'Rocket Knee' }, { thigh: 0.64, shin: 0.58, footH: 0.1, footLen: 0.4, footW: 0.13, rT: 0.07, rS: 0.055 }, 'Springy, tall and gone.'),
 ];
 
 const TALON: PartDef[] = [
@@ -46,8 +46,8 @@ const TALON: PartDef[] = [
   part('talon', 'chest', 'TC-2 Razorback', 2, 2900, 120, 520, 0.14, { energyCap: 95 }, { width: 0.76, height: 0.62, depth: 0.44, shoulderX: 0.46, shoulderY: 0.52, neckY: 0.62 }, 'Forward-raked blade plates.'),
   part('talon', 'core', 'TC-3 Hunter Frame', 2, 1900, 55, 280, 0.06, { stability: 55, energyRegen: 6, turnSpeed: 190 }, { height: 0.26, pelvisW: 0.44, pelvisH: 0.22, pelvisD: 0.32, hipX: 0.19, hipDrop: 0.09 }, 'Angular belt, always leaning in.'),
   part('talon', 'arms', 'TC-4 Cleaver Arms', 2, 2300, 30, 230, 0.08, { punchSpeed: 1.2, reach: 1 }, { upper: 0.5, fore: 0.5, rU: 0.075, rF: 0.08 }, 'Bladed elbows for close arguments.'),
-  part('talon', 'fists', 'TC-5 Buzzsaw Claws', 3, 3600, 18, 190, 0.08, { power: 85, special: 'Buzzsaw' }, { palmLen: 0.18, palmW: 0.15, palmT: 0.11, finger: 0.17, fingerR: 0.024 }, 'Spinning knuckle blades.', { slot: 'arms', maker: 'talon' }),
-  part('talon', 'legs', 'TC-6 Stalker Legs', 2, 2600, 60, 330, 0.1, { moveSpeed: 2.8, dodge: 0.3, loadCapacity: 430, kickPower: 90 }, { thigh: 0.56, shin: 0.54, footH: 0.1, footLen: 0.44, footW: 0.15, rT: 0.09, rS: 0.07 }, 'Spiked heels, hard kicks.'),
+  part('talon', 'fists', 'TC-5 Buzzsaw Claws', 3, 3600, 18, 190, 0.08, { power: 85, special: 'Buzzsaw Knuckles' }, { palmLen: 0.18, palmW: 0.15, palmT: 0.11, finger: 0.17, fingerR: 0.024 }, 'Spinning knuckle blades.', { slot: 'arms', maker: 'talon' }),
+  part('talon', 'legs', 'TC-6 Stalker Legs', 2, 2600, 60, 330, 0.1, { moveSpeed: 2.8, dodge: 0.3, loadCapacity: 430, kickPower: 90, special: 'Blade Kick' }, { thigh: 0.56, shin: 0.54, footH: 0.1, footLen: 0.44, footW: 0.15, rT: 0.09, rS: 0.07 }, 'Spiked heels, hard kicks.'),
 ];
 
 const VOLTA: PartDef[] = [
@@ -55,8 +55,8 @@ const VOLTA: PartDef[] = [
   part('volta', 'chest', 'VE-2 Reactor Drum', 3, 3600, 140, 500, 0.1, { energyCap: 140 }, { width: 0.74, height: 0.66, depth: 0.52, shoulderX: 0.46, shoulderY: 0.54, neckY: 0.66 }, 'Transparent energy cells you can watch charge.'),
   part('volta', 'core', 'VE-3 Capacitor Core', 3, 3000, 60, 300, 0.06, { stability: 50, energyRegen: 11, turnSpeed: 170 }, { height: 0.28, pelvisW: 0.44, pelvisH: 0.26, pelvisD: 0.38, hipX: 0.2, hipDrop: 0.1 }, 'Bank of capacitors in a rounded belt.'),
   part('volta', 'arms', 'VE-4 Coil Arms', 2, 2400, 28, 220, 0.06, { punchSpeed: 1.1, reach: 1 }, { upper: 0.46, fore: 0.48, rU: 0.08, rF: 0.085 }, 'Glowing induction coils wrapped around capsule limbs.'),
-  part('volta', 'fists', 'VE-5 Tesla Knuckles', 3, 4200, 20, 180, 0.06, { power: 75, special: 'Tesla Knuckle' }, { palmLen: 0.18, palmW: 0.15, palmT: 0.13, finger: 0.15, fingerR: 0.026 }, 'Arc electrodes on every knuckle.', { slot: 'core', maker: 'volta' }),
-  part('volta', 'legs', 'VE-6 Arc Stilts', 2, 2500, 52, 290, 0.07, { moveSpeed: 2.6, dodge: 0.28, loadCapacity: 420, kickPower: 65 }, { thigh: 0.54, shin: 0.54, footH: 0.1, footLen: 0.4, footW: 0.17, rT: 0.085, rS: 0.07 }, 'Capsule legs with energy cells in the shins.'),
+  part('volta', 'fists', 'VE-5 Tesla Knuckles', 3, 4200, 20, 180, 0.06, { power: 75, special: 'Tesla Punch' }, { palmLen: 0.18, palmW: 0.15, palmT: 0.13, finger: 0.15, fingerR: 0.026 }, 'Arc electrodes on every knuckle.', { slot: 'core', maker: 'volta' }),
+  part('volta', 'legs', 'VE-6 Arc Stilts', 2, 2500, 52, 290, 0.07, { moveSpeed: 2.6, dodge: 0.28, loadCapacity: 420, kickPower: 65, special: 'Arc Sweep' }, { thigh: 0.54, shin: 0.54, footH: 0.1, footLen: 0.4, footW: 0.17, rT: 0.085, rS: 0.07 }, 'Capsule legs with energy cells in the shins.'),
 ];
 
 const AEGIS: PartDef[] = [
@@ -64,8 +64,8 @@ const AEGIS: PartDef[] = [
   part('aegis', 'chest', 'AD-2 Bastion Plate', 3, 4600, 190, 700, 0.28, { energyCap: 100 }, { width: 0.84, height: 0.7, depth: 0.52, shoulderX: 0.5, shoulderY: 0.56, neckY: 0.7 }, 'Kite-shield chest plate. Military neat.'),
   part('aegis', 'core', 'AD-4 Keystone Core', 2, 2000, 80, 350, 0.1, { stability: 75, energyRegen: 6, turnSpeed: 140 }, { height: 0.26, pelvisW: 0.52, pelvisH: 0.26, pelvisD: 0.38, hipX: 0.22, hipDrop: 0.1 }, 'Plate skirt, stout and steady.'),
   part('aegis', 'arms', 'AD-3 Vambraces', 2, 2500, 46, 320, 0.16, { punchSpeed: 0.95, reach: 0.98 }, { upper: 0.47, fore: 0.47, rU: 0.09, rF: 0.105 }, 'Layered vambraces with a shield-edge forearm.'),
-  part('aegis', 'fists', 'AD-5 Bulwark Gauntlets', 3, 3300, 26, 240, 0.14, { power: 70, special: 'Bulwark Parry' }, { palmLen: 0.2, palmW: 0.17, palmT: 0.13, finger: 0.15, fingerR: 0.03 }, 'A tiny shield for every knuckle.'),
-  part('aegis', 'legs', 'AD-6 Phalanx Legs', 2, 2800, 88, 400, 0.16, { moveSpeed: 2.4, dodge: 0.24, loadCapacity: 560, kickPower: 70 }, { thigh: 0.52, shin: 0.5, footH: 0.1, footLen: 0.42, footW: 0.2, rT: 0.105, rS: 0.09 }, 'Plated and planted.'),
+  part('aegis', 'fists', 'AD-5 Bulwark Gauntlets', 3, 3300, 26, 240, 0.14, { power: 70, special: 'Shield Bash' }, { palmLen: 0.2, palmW: 0.17, palmT: 0.13, finger: 0.15, fingerR: 0.03 }, 'A tiny shield for every knuckle.'),
+  part('aegis', 'legs', 'AD-6 Phalanx Legs', 2, 2800, 88, 400, 0.16, { moveSpeed: 2.4, dodge: 0.24, loadCapacity: 560, kickPower: 70, special: 'Ram Charge' }, { thigh: 0.52, shin: 0.5, footH: 0.1, footLen: 0.42, footW: 0.2, rT: 0.105, rS: 0.09 }, 'Plated and planted.'),
 ];
 
 const SCRAPYARD: PartDef[] = [
@@ -73,8 +73,8 @@ const SCRAPYARD: PartDef[] = [
   part('scrapyard', 'chest', 'SY-2 Boiler Torso', 1, 800, 110, 420, 0.08, { energyCap: 70 }, { width: 0.66, height: 0.52, depth: 0.46, shoulderX: 0.4, shoulderY: 0.42, neckY: 0.52 }, 'A boiler with ambitions.'),
   part('scrapyard', 'core', 'SY-3 Junk Gyro', 1, 500, 50, 200, 0.03, { stability: 30, energyRegen: 3, turnSpeed: 130 }, { height: 0.18, pelvisW: 0.38, pelvisH: 0.2, pelvisD: 0.3, hipX: 0.17, hipDrop: 0.08 }, 'Held together by hope and welding.'),
   part('scrapyard', 'arms', 'SY-4 Pipe Arms', 1, 600, 26, 140, 0.04, { punchSpeed: 0.85, reach: 0.85 }, { upper: 0.4, fore: 0.42, rU: 0.065, rF: 0.075 }, 'Plumbing, repurposed.'),
-  part('scrapyard', 'fists', 'SY-5 Clamp Fists', 1, 500, 14, 120, 0.03, { power: 45, special: 'Haymaker' }, { palmLen: 0.17, palmW: 0.15, palmT: 0.12, finger: 0.14, fingerR: 0.028 }, 'Sheet-metal knuckles. Swings wide.'),
-  part('scrapyard', 'legs', 'SY-6 Pogo Legs', 1, 700, 46, 190, 0.04, { moveSpeed: 2, dodge: 0.18, loadCapacity: 380, kickPower: 40 }, { thigh: 0.38, shin: 0.4, footH: 0.1, footLen: 0.34, footW: 0.17, rT: 0.075, rS: 0.065 }, 'Bouncy by accident.'),
+  part('scrapyard', 'fists', 'SY-5 Clamp Fists', 1, 500, 14, 120, 0.03, { power: 45, special: 'Wrecking Haymaker' }, { palmLen: 0.17, palmW: 0.15, palmT: 0.12, finger: 0.14, fingerR: 0.028 }, 'Sheet-metal knuckles. Swings wide.'),
+  part('scrapyard', 'legs', 'SY-6 Pogo Legs', 1, 700, 46, 190, 0.04, { moveSpeed: 2, dodge: 0.18, loadCapacity: 380, kickPower: 40, special: 'Exhaust Flame Kick' }, { thigh: 0.38, shin: 0.4, footH: 0.1, footLen: 0.34, footW: 0.17, rT: 0.075, rS: 0.065 }, 'Bouncy by accident.'),
 ];
 
 export const PARTS: PartDef[] = [...KODIAK, ...ZEPHYR, ...TALON, ...VOLTA, ...AEGIS, ...SCRAPYARD];

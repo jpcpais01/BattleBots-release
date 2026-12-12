@@ -6,14 +6,12 @@ import { RS } from '../anim/reaction';
 import { MoveRunner, rootAt, type CueDef, type HitSrc, type PartTarget } from '../anim/moves';
 import { Bot } from '../bots/assemble';
 import type { BotBuild, MakerId } from '../bots/data/types';
+import { specialOfPart } from '../bots/data/specials';
 import { Rng } from '../core/rng';
 import { newInput, PART_KEYS, partKeyOf, slotOf, type FighterInput, type FState, type PartKey } from './types';
 import { TUNE } from './tuning';
 
 const SRC: Record<HitSrc, number> = { fist0: 0, fist1: 1, foot0: 2, foot1: 3, shoulder0: 4, shoulder1: 5 };
-export const SPECIAL_MOVE: Record<string, string> = {
-  Haymaker: 'haymaker', 'Piston Punch': 'piston', 'Jet Fist': 'jet', Buzzsaw: 'buzzsaw', 'Tesla Knuckle': 'tesla', 'Bulwark Parry': 'parry',
-};
 
 const FIST_KEY = { L: 'fist.L.strike', R: 'fist.R.strike' } as const;
 const SOLE_KEY = { L: 'foot.L.sole', R: 'foot.R.sole' } as const;
@@ -657,9 +655,9 @@ export class Fighter {
     return !ev || ev.includes(id);
   }
 
+  /** the move of the fist part's special (bots/data/specials.ts) */
   specialId(): string | null {
-    const name = this.bot.parts.fists.stats.special;
-    return SPECIAL_MOVE[name] ?? null;
+    return specialOfPart(this.bot.parts.fists.id)?.move ?? null;
   }
 
   private substitute(id: string): string | null {
