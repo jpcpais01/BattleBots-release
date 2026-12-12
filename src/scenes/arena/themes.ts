@@ -56,7 +56,7 @@ export const THEMES: Record<string, ArenaTheme> = {
     floorA: 0x2a2c31, floorB: 0x383b42, backTop: 0x04050a, backHorizon: 0x0d1118, fog: 0x070a10, fogDensity: 0.011,
     key: 0xf4f6ff, keyIntensity: 1, rimA: 0x78b6ff, rimB: 0xffa04a, spot: 0xeef3ff,
     screenA: 0xffb04a, screenB: 0xdfe8f5, logo: 'bolt', crowdTint: 0x14161a, rust: 0.05,
-    grade: grade({ bloom: 1.0, vignette: 1.0 }),
+    grade: grade({ bloom: 1.08, vignette: 1.2, contrast: 1.13 }),
   },
   /** Tokyo: magenta / cyan neon accents on glossy black */
   neon: {

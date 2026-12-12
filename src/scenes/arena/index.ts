@@ -29,6 +29,7 @@ import { BotMaterialHandle, setBotRim } from '../../render/materials/botMaterial
 import type { GradeConfig } from '../../render/post';
 import type { GameScene, SceneContext } from '../types';
 import { createCrowd, type Crowd, type CrowdCue } from './crowd';
+import { createMotes, type Motes } from './motes';
 import { buildFloorTextures, type FloorTextures } from './floorTex';
 import { MatchCard, buildScreenAtlas2, buildSponsorStrip, type ScreenInfo } from './signage';
 import {
@@ -120,6 +121,7 @@ export class ArenaScene implements GameScene {
   private solids: Mesh[] = [];
   private ray = new Raycaster();
   private crowd: Crowd;
+  private motes: Motes | null = null;
   private contact = new ContactShadows();
   private _cp = new Vector3();
   private geos: BufferGeometry[] = [];
@@ -250,6 +252,12 @@ export class ArenaScene implements GameScene {
     this.crowd = createCrowd(theme, this.uniforms, geo.tiers, quality.crowd, nearBudget);
     for (const m of this.crowd.meshes) this.scene.add(m);
 
+    // dust drifting through the key light (a lot of the 'expensive' look of a TV arena for one draw call)
+    const moteN = quality.tier === 'high' ? 520 : quality.tier === 'med' ? 300 : 0;
+    if (moteN > 0) {
+      this.motes = createMotes(this.uniforms, moteN, this.keyLight.position, this.keyLight.target.position, 0.5);
+      this.scene.add(this.motes.points);
+    }
     this.scene.add(this.contact.mesh);
 
     // ---- fighters ------------------------------------------------------------------------------
@@ -376,6 +384,7 @@ export class ArenaScene implements GameScene {
     this.updateContact();
     this.crowd.update(dt);
     this.card.update(dt);
+    this.motes?.setViewHeight(this.ctx.gl.size.height * this.ctx.gl.pixelRatio);
     this.crowd.setFx(this.ctx.gl.fxLevel);
     this.crowd.setCheer(cheer ?? 0.2 + 0.18 * Math.sin(this.uniforms.uTime.value * 0.23));
   }
@@ -434,6 +443,7 @@ export class ArenaScene implements GameScene {
     this.updateContact();
     this.crowd.update(dt);
     this.card.update(dt);
+    this.motes?.setViewHeight(this.ctx.gl.size.height * this.ctx.gl.pixelRatio);
     this.crowd.setFx(this.ctx.gl.fxLevel);
     this.crowd.setCheer(0.2 + 0.18 * Math.sin(this.uniforms.uTime.value * 0.23));
   }
@@ -457,6 +467,7 @@ export class ArenaScene implements GameScene {
     for (const b of this.bots) b.dispose();
     this.structMat.dispose();
     this.crowd.dispose();
+    this.motes?.dispose();
     this.contact.dispose();
     this.floorTex.dispose();
     this.atlas.dispose();
