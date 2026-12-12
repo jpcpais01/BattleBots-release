@@ -37,6 +37,13 @@ export function head(part: PartDef<'head'>): BuiltPart {
     bladeSide(gg, [[-d * 0.1, h * 0.5], [d * 0.3, h * 0.48], [d * 0.5, h * 0.34], [d * 0.0, h * 0.32]], 0.014, [s * (w * 0.46), 0, 0], false);
     servo(gg, [s * (w * 0.44 + 0.02), h * 0.34, -d * 0.12], 0.045, 0.06, { axis: 'x', m: S, cap: E, ribs: 2 });
   });
+  // fangs under the visor, brow sensor spikes, cheek vents
+  for (let k = -3; k <= 3; k++) g.cyl(0.002, 0.009, 0.045, 4, 0, { p: [k * w * 0.1, h * 0.07, d * 0.6 - Math.abs(k) * 0.012], r: [Math.PI + 0.25, 0, 0], m: M, v: Var.A });
+  g.both((gg, s) => {
+    gg.cyl(0.002, 0.012, 0.09, 5, 0, { p: [s * w * 0.3, h * 0.78, d * 0.5], r: [Math.PI / 2 - 0.5, 0, s * -0.3], m: D });
+    gg.sphere(0.01, { p: [s * w * 0.31, h * 0.795, d * 0.55], radial: 6, rings: 4, m: E, v: 1 });
+    gg.grille(0.05, 0.09, 3, 0.016, { p: [s * (w * 0.45 + 0.065), h * 0.18, -d * 0.02], r: [0, s * Math.PI / 2, 0], slatMat: M });
+  });
   // crest blade (sweeping back) and dorsal fins
   bladeSide(g, [[d * 0.1, h * 0.98], [-d * 1.0, h * 1.2], [-d * 0.6, h * 0.94], [-d * 0.1, h * 0.9]], 0.02, [0, 0, 0], false);
   bladeSide(g, [[-d * 0.1, h * 0.88], [-d * 0.7, h * 1.0], [-d * 0.5, h * 0.8]], 0.014, [w * 0.24, 0, 0], false);

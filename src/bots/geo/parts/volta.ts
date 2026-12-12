@@ -55,17 +55,17 @@ export function head(part: PartDef<'head'>): BuiltPart {
     g.cyl(0.006, 0.006, h * 0.2, 5, 0, { p: [Math.sin(a) * w * 0.3, h * 1.04, Math.cos(a) * w * 0.3 - d * 0.02], r: [Math.cos(a) * 0.25, 0, -Math.sin(a) * 0.25], m: M });
   }
   // crown: a miniature tesla coil rising through the halo, arcing to the ring and the antenna tips
-  teslaCoil(g, [0, h * 0.95, -d * 0.04], 0.044, 0.26, { rings: 5 });
+  teslaCoil(g, [0, h * 0.95, -d * 0.04], 0.044, 0.26, { rings: lod() >= 1 ? 5 : 3 });
   arcBolt(g, [0, h * 0.95 + 0.27, -d * 0.04], [w * 0.4, h * 1.14, -d * 0.02], 3, 0.004, 0.03);
   arcBolt(g, [0, h * 0.95 + 0.27, -d * 0.04], [-w * 0.33, h * 1.1, -d * 0.24], 7, 0.004, 0.03);
   // brow sensor cluster, jaw plate and cheek vents
-  for (const k of [-1, 0, 1]) {
+  if (lod() >= 1) for (const k of [-1, 0, 1]) {
     g.cyl(0.016, 0.016, 0.02, 8, 0, { p: [k * w * 0.2, h * 0.7, d * 0.41], r: [Math.PI / 2 - 0.35, 0, 0], m: D });
     g.sphere(0.011, { p: [k * w * 0.2, h * 0.7 + 0.004, d * 0.425], radial: 6, rings: 4, m: E, v: k === 0 ? 1 : 0 });
   }
   plate(g, [w * 0.5, h * 0.1, 0.05], 0.012, { p: [0, h * 0.2, d * 0.42], r: [-0.25, 0, 0], m: S });
   g.rivets([-w * 0.2, h * 0.2, d * 0.445], [w * 0.2, h * 0.2, d * 0.445], [0, 0, 1], 3, 0.007);
-  g.both((gg, s) => {
+  if (lod() >= 1) g.both((gg, s) => {
     gg.grille(0.07, 0.12, 4, 0.02, { p: [s * (w * 0.43), h * 0.55, d * 0.22], r: [0, s * 1.1, 0], slatMat: M, vertical: true });
   });
   g.both((gg, s) => {
@@ -105,12 +105,12 @@ export function chest(part: PartDef<'chest'>): BuiltPart {
     // side capacitor cylinders
     cell(gg, [s * w * 0.46, h * 0.42, d * 0.12], 0.04, h * 0.4);
     // tesla tower rising from the upper back: the signature silhouette, arcing down to the shoulder globe
-    teslaCoil(gg, [s * w * 0.4, h * 0.94, -d * 0.12], 0.095, 0.52, { rings: 9 });
+    teslaCoil(gg, [s * w * 0.4, h * 0.94, -d * 0.12], 0.095, 0.52, { rings: lod() >= 1 ? 9 : 4 });
     arcBolt(gg, [s * w * 0.4, h * 0.94 + 0.53, -d * 0.12], [s * (shoulderX + 0.05), shoulderY + 0.17, -0.08], 5 + s, 0.0045, 0.05);
   });
   arcBolt(g, [-w * 0.4, h * 0.94 + 0.53, -d * 0.12], [w * 0.4, h * 0.94 + 0.53, -d * 0.12], 11, 0.0045, 0.06);
   // capacitor bank flanking the reactor window: stacked ceramic discs
-  g.both((gg, s) => {
+  if (lod() >= 1) g.both((gg, s) => {
     insulator(gg, [s * w * 0.28, h * 0.5, d * 0.46], 0.032, 6, [0, 0, 0]);
     gg.sphere(0.018, { p: [s * w * 0.28, h * 0.5 + 0.1, d * 0.46], radial: 8, rings: 5, m: E, v: 1 });
   });
@@ -163,13 +163,13 @@ export function arms(part: PartDef<'arms'>): BuiltPart {
   u.sphere(0.075, { p: [0, -upper, 0], m: D, radial: 12, rings: 6 });
   servo(u, [0, -upper, 0], 0.055, 0.17, { axis: 'x', m: S, cap: E, ribs: 2 });
   // elbow electrode pair with a live arc
-  for (const z of [-1, 1]) {
+  if (lod() >= 1) for (const z of [-1, 1]) {
     u.cyl(0.004, 0.016, 0.07, 6, 0, { p: [rU * 1.1, -upper + 0.01, z * 0.045], r: [0, 0, -Math.PI / 2 + 0.2], m: M });
   }
-  arcBolt(u, [rU * 1.1 + 0.05, -upper + 0.025, -0.045], [rU * 1.1 + 0.05, -upper + 0.025, 0.045], 13, 0.004, 0.025);
+  if (lod() >= 1) arcBolt(u, [rU * 1.1 + 0.05, -upper + 0.025, -0.045], [rU * 1.1 + 0.05, -upper + 0.025, 0.045], 13, 0.004, 0.025);
   const f = new Geo();
   f.sphere(0.07, { m: D, radial: 12, rings: 6 });
-  for (let k = 0; k < 5; k++) f.box([0.09, 0.012, 0.045], { p: [-rF * 1.2, -fore * (0.3 + k * 0.1), 0], r: [0, 0, 0.0], m: M, v: Var.A }, 0.3);
+  if (lod() >= 1) for (let k = 0; k < 5; k++) f.box([0.09, 0.012, 0.045], { p: [-rF * 1.2, -fore * (0.3 + k * 0.1), 0], r: [0, 0, 0.0], m: M, v: Var.A }, 0.3);
   pod(f, [[-fore + 0.06, rF * 0.82, rF * 0.82], [-fore * 0.65, rF * 1.1, rF * 1.1], [-fore * 0.3, rF * 1.25, rF * 1.2], [-0.06, rF * 1.0, rF * 1.0]], P);
   coil(f, [0, -fore * 0.5, 0], rF * 1.3, 0.011, 8, fore * 0.5, { m: E, v: 1 });
   // forearm cell window (outer side)
@@ -193,7 +193,7 @@ const voltaHand: HandStyle = {
       g.cyl(0.006, 0.008, 0.07, 6, 0, { p: [d.palmT * 0.1, -d.palmLen - 0.05, z], m: M });
       g.sphere(0.013, { p: [d.palmT * 0.1, -d.palmLen - 0.09, z], radial: 8, rings: 5, m: E, v: 1 });
     }
-    for (let k = -1.5; k < 1.5; k += 1) arcBolt(g, [d.palmT * 0.1, -d.palmLen - 0.09, k * d.palmW * 0.26], [d.palmT * 0.1, -d.palmLen - 0.09, (k + 1) * d.palmW * 0.26], 19 + k, 0.0035, 0.02);
+    if (lod() >= 1) for (let k = -1.5; k < 1.5; k += 1) arcBolt(g, [d.palmT * 0.1, -d.palmLen - 0.09, k * d.palmW * 0.26], [d.palmT * 0.1, -d.palmLen - 0.09, (k + 1) * d.palmW * 0.26], 19 + k, 0.0035, 0.02);
     plate(g, [d.palmT * 0.9, 0.035, d.palmW * 1.1], 0.01, { p: [0, -d.palmLen + 0.005, 0], m: M, v: Var.A });
     g.cyl(d.palmW * 0.26, d.palmW * 0.26, 0.03, 14, 0.004, { p: [d.palmT * 0.62, -d.palmLen * 0.5, 0], r: [0, 0, Math.PI / 2], m: S });
     g.cyl(d.palmW * 0.15, d.palmW * 0.15, 0.034, 12, 0, { p: [d.palmT * 0.62, -d.palmLen * 0.5, 0], r: [0, 0, Math.PI / 2], m: GL, v: CELL });
@@ -221,8 +221,8 @@ export function legs(part: PartDef<'legs'>): BuiltPart {
   coil(t, [0, -thigh * 0.5, 0], rT * 1.25, 0.011, 6, thigh * 0.4, { m: E, v: 1 });
   insulator(t, [rT * 1.3, -thigh * 0.5, 0], 0.025, 5);
   t.sphere(0.085, { p: [0, -thigh, 0], m: D, radial: 12, rings: 6 });
-  for (const x of [-1, 1]) t.cyl(0.004, 0.015, 0.07, 6, 0, { p: [x * 0.07, -thigh + 0.03, rT * 1.2], r: [Math.PI / 2, 0, x * 0.3], m: M });
-  arcBolt(t, [-0.06, -thigh + 0.03, rT * 1.2 + 0.05], [0.06, -thigh + 0.03, rT * 1.2 + 0.05], 17, 0.004, 0.025);
+  if (lod() >= 1) for (const x of [-1, 1]) t.cyl(0.004, 0.015, 0.07, 6, 0, { p: [x * 0.07, -thigh + 0.03, rT * 1.2], r: [Math.PI / 2, 0, x * 0.3], m: M });
+  if (lod() >= 1) arcBolt(t, [-0.06, -thigh + 0.03, rT * 1.2 + 0.05], [0.06, -thigh + 0.03, rT * 1.2 + 0.05], 17, 0.004, 0.025);
   servo(t, [0, -thigh, 0], 0.062, 0.18, { axis: 'x', m: S, cap: E, ribs: 2 });
   const s = new Geo();
   s.sphere(0.07, { m: D, radial: 12, rings: 6 });
@@ -231,7 +231,7 @@ export function legs(part: PartDef<'legs'>): BuiltPart {
   cell(s, [0, -shin * 0.47, rS * 1.0], rS * 0.52, shin * 0.55);
   shellFront(s, [[-rS * 0.9, -shin * 0.18], [rS * 0.9, -shin * 0.18], [rS * 0.8, -shin * 0.78], [-rS * 0.8, -shin * 0.78]], rS * 0.4, { p: [0, 0, rS * 0.78], m: S, bevel: 0.01 });
   coil(s, [0, -shin * 0.47, 0], rS * 1.28, 0.009, 5, shin * 0.5, { m: E, v: 1 });
-  for (let k = 0; k < 6; k++) s.box([0.05, 0.012, rS * 1.3], { p: [0, -shin * (0.25 + k * 0.09), -rS * 1.15], m: M, v: Var.A }, 0.3);
+  if (lod() >= 1) for (let k = 0; k < 6; k++) s.box([0.05, 0.012, rS * 1.3], { p: [0, -shin * (0.25 + k * 0.09), -rS * 1.15], m: M, v: Var.A }, 0.3);
   cable(s, [[rS * 0.8, -0.06, -rS * 0.9], [rS * 1.2, -shin * 0.5, -rS * 0.7], [rS * 0.8, -shin + 0.07, -rS * 0.8]], 0.008, D);
   label(s, Decal.VOLTA, [rS * 1.17, -shin * 0.3, 0], rS * 1.6, rS * 0.8, [1, 0, 0], 1, P, { roll: -Math.PI / 2 });
   s.sphere(0.06, { p: [0, -shin, 0], m: D, radial: 10, rings: 5 });
@@ -253,6 +253,6 @@ function g_electrodes(f: Geo, footW: number, footH: number, footLen: number): vo
     f.cyl(0.006, 0.006, 0.07, 6, 0, { p: [x * footW * 0.28, -footH * 0.4, footLen * 0.88], r: [Math.PI / 2, 0, 0], m: M });
     f.sphere(0.013, { p: [x * footW * 0.28, -footH * 0.4, footLen * 0.94], radial: 8, rings: 5, m: E, v: 1 });
   }
-  arcBolt(f, [-footW * 0.28, -footH * 0.4, footLen * 0.94], [footW * 0.28, -footH * 0.4, footLen * 0.94], 23, 0.0035, 0.025);
+  if (lod() >= 1) arcBolt(f, [-footW * 0.28, -footH * 0.4, footLen * 0.94], [footW * 0.28, -footH * 0.4, footLen * 0.94], 23, 0.0035, 0.025);
   void ram; void ledRow; void visor;
 }

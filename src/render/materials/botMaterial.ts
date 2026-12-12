@@ -276,7 +276,7 @@ if ( bbI == 0 && bbVar < 0.5 && uBlk.w > 0.001 ) {
 
 // ---- other ids
 if ( bbI == 2 ) {
-  if ( bbVar > 0.5 && bbVar < 1.5 ) { myRough = 0.26 + 0.34 * e1.a; }
+  if ( bbVar > 0.5 && bbVar < 1.5 ) { myRough = 0.3 + 0.16 * e1.a; }
   else if ( bbVar > 1.5 && bbVar < 2.5 ) { base *= vec3( 1.0, 0.62, 0.38 ); myRough = 0.28; }
   myRough += ( grainV - 0.5 ) * 0.1;
 } else if ( bbI == 3 ) {
