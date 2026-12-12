@@ -289,58 +289,87 @@ html.fx .pips i.cur{animation:pipPulse 1.6s ease-in-out infinite}
 .cd-rew{display:flex;align-items:center;gap:.3em;font-size:var(--t-l);font-weight:800;color:#ffd36a}
 .cd-rew .price{font-size:var(--t-l);color:#ffd36a}
 
-/* ---------- versus: tale of the tape ---------- */
+/* ---------- versus: fight-night poster ---------- */
 .vs{justify-content:space-between}
-.scr.vs::before{background:radial-gradient(ellipse 70% 75% at 50% 52%,transparent 45%,rgba(3,5,9,.5) 100%),linear-gradient(180deg,rgba(3,5,9,.6) 0,transparent 26%),linear-gradient(0deg,rgba(3,5,9,.62) 0,transparent 38%)}
-.scr.vs::after{background:linear-gradient(112deg,rgba(255,176,32,.2) 0,rgba(255,176,32,.05) 24%,transparent 38%),linear-gradient(292deg,rgba(59,214,255,.18) 0,rgba(59,214,255,.04) 24%,transparent 38%)}
+.scr.vs::before{background:radial-gradient(ellipse 72% 80% at 50% 50%,transparent 42%,rgba(3,5,9,.55) 100%),linear-gradient(180deg,rgba(3,5,9,.62) 0,transparent 24%),linear-gradient(0deg,rgba(3,5,9,.7) 0,transparent 36%)}
+.scr.vs::after{display:none}
+/* diagonal split light: the rotated sheet is split down its middle, blue on the player's side, amber-red on the rival's; the seam is the bright line between */
+.vs-split{position:absolute;inset:0;z-index:-2;overflow:hidden;pointer-events:none}
+.vs-sp{position:absolute;left:-30%;right:-30%;top:-45%;bottom:-45%;transform:rotate(14deg)}
+.vs-lt,.vs-rt{position:absolute;top:0;bottom:0;display:block}
+.vs-lt{left:0;right:50%;background:linear-gradient(90deg,rgba(40,110,255,.5),rgba(50,140,255,.3) 55%,rgba(70,170,255,.16) 92%,rgba(120,200,255,.3))}
+.vs-rt{left:50%;right:0;background:linear-gradient(270deg,rgba(255,90,20,.5),rgba(255,130,30,.3) 55%,rgba(255,170,50,.16) 92%,rgba(255,215,120,.3))}
+.vs-seam{position:absolute;left:50%;top:0;bottom:0;width:calc(var(--u)*1.3);margin-left:calc(var(--u)*-.65);display:block;background:linear-gradient(180deg,transparent,#fff 14%,#fff 86%,transparent);box-shadow:0 0 calc(var(--u)*2.4) #fff,0 0 calc(var(--u)*9) rgba(255,255,255,.7),0 0 calc(var(--u)*18) rgba(255,230,190,.35)}
+html:not(.fx) .vs-seam{box-shadow:none;width:calc(var(--u)*.5)}
+html.fx .vs-seam::before,html.fx .vs-seam::after{content:"";position:absolute;top:0;bottom:0;width:calc(var(--u)*16);display:block}
+html.fx .vs-seam::before{right:100%;background:linear-gradient(270deg,rgba(80,160,255,.34),transparent)}
+html.fx .vs-seam::after{left:100%;background:linear-gradient(90deg,rgba(255,140,40,.34),transparent)}
 .vs-head{flex:0 0 auto}
 .vs-back-pad{width:var(--tap);flex:0 0 auto}
 .vs-cup{display:flex;flex-direction:column;align-items:center;gap:calc(var(--u)*1.4);text-align:center}
 .vs-cup b{font:800 var(--t-l)/1 var(--f-disp);font-style:italic;text-transform:uppercase;letter-spacing:.07em;white-space:nowrap}
-.vs-mid{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none!important;padding-bottom:calc(var(--u)*20)}
-.vs-big{display:flex;align-items:center;gap:calc(var(--u)*2.4)}
-.vs-big b{font:900 italic calc(var(--u)*17)/.8 var(--f-disp);color:var(--brand-hi);letter-spacing:.02em;text-shadow:0 3px 0 rgba(120,50,0,.7),0 0 calc(var(--u)*5) rgba(255,150,20,.5);padding-right:.08em}
-.vs-big i{display:block;width:calc(var(--u)*7);height:1px;background:linear-gradient(90deg,transparent,rgba(255,255,255,.35))}
-.vs-big i:last-child{background:linear-gradient(270deg,transparent,rgba(255,255,255,.35))}
-.scr.in .vs-big.st{animation:vsSlam .55s var(--ease) both;animation-delay:.3s}
-@keyframes vsSlam{0%{opacity:0;transform:scale(1.4)}100%{opacity:1;transform:scale(1)}}
+.vs-mid{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none!important;padding-bottom:calc(var(--u)*22)}
+.vs-big{display:flex;align-items:center;gap:calc(var(--u)*2)}
+.vs-big b{font:900 italic calc(var(--u)*21)/.8 var(--f-disp);color:#fff3cf;letter-spacing:.02em;text-shadow:0 calc(var(--u)*1) 0 #ff9a1c,0 calc(var(--u)*2) 0 rgba(130,50,0,.85),0 0 calc(var(--u)*7) rgba(255,160,40,.7);padding-right:.08em}
+.vs-big i{display:block;width:calc(var(--u)*6);height:1px;background:linear-gradient(90deg,transparent,rgba(255,255,255,.5))}
+.vs-big i:last-child{background:linear-gradient(270deg,transparent,rgba(255,255,255,.5))}
 .vs-body{display:flex;align-items:flex-end;min-height:0}
 .vs-go{position:absolute;left:0;right:0;bottom:calc(var(--safe-b) + var(--pad-y));display:flex;justify-content:center;pointer-events:none!important}
-.vs-go .btn{min-width:calc(var(--u)*44);pointer-events:auto}
-.tape{--cut:calc(var(--u)*4);width:calc(var(--u)*62);display:flex;flex-direction:column;gap:calc(var(--u)*2.4);padding:calc(var(--u)*3) calc(var(--u)*3.6)}
-.tape::before{width:calc(var(--u)*30)!important;height:calc(var(--u)*1)!important}
-.tp-head{display:flex;flex-direction:column;gap:calc(var(--u)*1.2);min-width:0}
+.vs-go .btn{min-width:calc(var(--u)*42);pointer-events:auto}
+/* tape cards: tighter, one-line stat rows (label, head-to-head bar, value) so both bots can be read across the gap */
+.tape{--cut:calc(var(--u)*3.4);width:calc(var(--u)*52);display:flex;flex-direction:column;gap:calc(var(--u)*2);padding:calc(var(--u)*2.6) calc(var(--u)*3)}
+.tape::before{width:calc(var(--u)*24)!important;height:calc(var(--u)*1)!important}
+.tape.l{border-left:calc(var(--u)*.7) solid rgba(70,150,255,.9)}
+.tape.r{border-right:calc(var(--u)*.7) solid rgba(255,120,40,.95)}
+.tp-head{display:flex;flex-direction:column;gap:calc(var(--u)*.9);min-width:0}
 .tp-tag{color:var(--ac)}
 .tp-name{font-size:var(--t-2xl)}
-.tp-maker{display:flex;align-items:center;gap:calc(var(--u)*1.8);font:700 var(--t-xs)/1 var(--f-ui);letter-spacing:.1em;text-transform:uppercase;color:var(--tx2);white-space:nowrap}
-.tp-maker i{width:calc(var(--u)*1.2);height:calc(var(--u)*3.4);background:var(--ac);border-radius:1px;flex:0 0 auto}
-.tp-sz,.tp-thr{margin-left:auto;display:flex;align-items:center;gap:calc(var(--u)*1.6);letter-spacing:.02em;text-transform:none;color:var(--tx3);font-weight:600}
+.tp-maker{display:flex;align-items:center;gap:calc(var(--u)*1.6);font:700 var(--t-xs)/1 var(--f-ui);letter-spacing:.1em;text-transform:uppercase;color:var(--tx2);white-space:nowrap}
+.tp-maker i{width:calc(var(--u)*1.2);height:calc(var(--u)*3.2);background:var(--ac);border-radius:1px;flex:0 0 auto}
+.tp-sz,.tp-thr{margin-left:auto;display:flex;align-items:center;gap:calc(var(--u)*1.4);letter-spacing:.02em;text-transform:none;color:var(--tx3);font-weight:600}
 .tp-thr{text-transform:uppercase}
-.tp-thr em{font-style:normal;color:var(--tx3);letter-spacing:.12em}
+.tp-thr em{display:none}
 .tape.r .tp-head{align-items:flex-end;text-align:right}
 .tape.r .tp-maker{flex-direction:row-reverse;width:100%}
 .tape.r .tp-sz,.tape.r .tp-thr{margin-left:0;margin-right:auto;flex-direction:row-reverse}
-.tp-rows{display:flex;flex-direction:column;gap:calc(var(--u)*2)}
-.vsr{display:grid;grid-template-columns:1fr auto;align-items:baseline;gap:calc(var(--u)*.9) calc(var(--u)*2)}
-.vsr .bar{grid-column:1/-1;height:calc(var(--u)*1.1);background:rgba(255,255,255,.1)}
-.vsr .bar>i{background:rgba(255,255,255,.34);transform:scaleX(0);transition:transform .8s var(--ease)}
-.vsr .kicker{font-size:var(--t-xs);letter-spacing:.1em}
-.vsr b{text-align:right;font-size:var(--t-m);color:var(--tx2);line-height:1}
+.tp-rows{display:flex;flex-direction:column;gap:calc(var(--u)*1.7)}
+.vsr{display:grid;grid-template-columns:calc(var(--u)*12.5) 1fr calc(var(--u)*11);align-items:center;gap:calc(var(--u)*1.6)}
+.vsr .kicker{grid-column:1;grid-row:1;font-size:max(8.5px,calc(var(--u)*2.7));letter-spacing:.1em}
+.vsr .bar{grid-column:2;grid-row:1;height:calc(var(--u)*1.9);background:rgba(255,255,255,.1);clip-path:polygon(0 0,100% 0,calc(100% - var(--u)*.7) 100%,0 100%)}
+.vsr .bar>i{background:rgba(255,255,255,.34);transform:scaleX(0);transform-origin:left;transition:transform .8s var(--ease)}
+.vsr b{grid-column:3;grid-row:1;text-align:right;font-size:var(--t-m);color:var(--tx2);line-height:1;font-variant-numeric:tabular-nums}
 .vsr.win .bar>i{background:linear-gradient(90deg,var(--brand2),var(--brand))}
 .vsr.win b{color:var(--brand)}
-.tape.r .vsr .kicker{grid-column:2;grid-row:1;text-align:right}
-.tape.r .vsr b{grid-column:1;grid-row:1;text-align:left}
-.tape.r .vsr .bar{grid-row:2}
+.tape.r .vsr{grid-template-columns:calc(var(--u)*11) 1fr calc(var(--u)*12.5)}
+.tape.r .vsr .kicker{grid-column:3;text-align:right}
+.tape.r .vsr b{grid-column:1;text-align:left}
+.tape.r .vsr .bar{clip-path:polygon(0 0,100% 0,100% 100%,calc(var(--u)*.7) 100%)}
 .tape.r .vsr .bar>i{transform-origin:right}
-.tp-sp{display:flex;flex-direction:column;gap:calc(var(--u)*2);padding-top:calc(var(--u)*2.4);border-top:1px solid var(--line)}
-.spc{display:flex;align-items:center;gap:calc(var(--u)*2.4);min-width:0}
+.tp-sp{display:flex;flex-direction:column;gap:calc(var(--u)*1.6);padding-top:calc(var(--u)*2);border-top:1px solid var(--line)}
+.spc{display:flex;align-items:center;gap:calc(var(--u)*2);min-width:0}
 .tape.r .spc{flex-direction:row-reverse;text-align:right}
-.spc-i{width:calc(var(--u)*9);height:calc(var(--u)*9);clip-path:var(--clip-cut-s);background:color-mix(in srgb,var(--ac) 18%,#0a0d14);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ac) 40%,transparent);color:var(--ac);font-size:calc(var(--u)*5.2);display:flex;align-items:center;justify-content:center;flex:0 0 auto}
-.spc-t{display:flex;flex-direction:column;gap:calc(var(--u)*.7);min-width:0}
-.spc-k{font:700 max(8.5px,calc(var(--u)*2.7))/1 var(--f-ui);letter-spacing:.14em;text-transform:uppercase;color:var(--tx3)}
+.spc-i{width:calc(var(--u)*7.4);height:calc(var(--u)*7.4);clip-path:var(--clip-cut-s);background:color-mix(in srgb,var(--ac) 18%,#0a0d14);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ac) 40%,transparent);color:var(--ac);font-size:calc(var(--u)*4.4);display:flex;align-items:center;justify-content:center;flex:0 0 auto}
+.spc-t{display:flex;flex-direction:column;gap:calc(var(--u)*.6);min-width:0}
+.spc-k{font:700 max(8.5px,calc(var(--u)*2.6))/1 var(--f-ui);letter-spacing:.14em;text-transform:uppercase;color:var(--tx3)}
 .spc-t b{font:800 var(--t-m)/1 var(--f-disp);font-style:italic;text-transform:uppercase;letter-spacing:.04em;color:var(--tx)}
 .spc-t small{font-size:var(--t-xs);line-height:1.2;color:var(--tx2);display:-webkit-box;-webkit-line-clamp:2;line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .vs .back{position:static}
+/* entrance (transform + opacity only): light halves sweep in from their corners, the seam flashes on, the cards slide in from their sides, VS slams in and settles */
+.scr.in .vs-sp .vs-lt{animation:vsLt .6s var(--ease) both}
+.scr.in .vs-sp .vs-rt{animation:vsRt .6s var(--ease) both}
+.scr.in .vs-seam{animation:vsSeam .5s var(--ease) both;animation-delay:.12s;transform-origin:50% 50%}
+.scr.in .vs-big.st{animation:vsSlam .62s cubic-bezier(.2,.8,.2,1) both;animation-delay:.34s}
+.scr.in .tape.st.l{animation:vsTapeL .5s cubic-bezier(.16,.9,.24,1) both;animation-delay:.12s}
+.scr.in .tape.st.r{animation:vsTapeR .5s cubic-bezier(.16,.9,.24,1) both;animation-delay:.2s}
+@keyframes vsLt{from{opacity:0;transform:translateX(-12%)}to{opacity:1;transform:none}}
+@keyframes vsRt{from{opacity:0;transform:translateX(12%)}to{opacity:1;transform:none}}
+@keyframes vsSeam{0%{opacity:0;transform:scaleY(.2)}40%{opacity:1;transform:scaleY(1)}100%{opacity:1;transform:scaleY(1)}}
+@keyframes vsSlam{0%{opacity:0;transform:scale(2.6)}55%{opacity:1;transform:scale(.9)}78%{transform:scale(1.04)}100%{opacity:1;transform:scale(1)}}
+@keyframes vsTapeL{from{opacity:0;transform:translateX(-115%)}to{opacity:1;transform:none}}
+@keyframes vsTapeR{from{opacity:0;transform:translateX(115%)}to{opacity:1;transform:none}}
+/* low tier (no html.fx): quiet fades, no big travel */
+html:not(.fx) .scr.in .tape.st.l,html:not(.fx) .scr.in .tape.st.r,html:not(.fx) .scr.in .vs-big.st,html:not(.fx) .scr.in .vs-sp .vs-lt,html:not(.fx) .scr.in .vs-sp .vs-rt,html:not(.fx) .scr.in .vs-seam{animation:stInF .3s ease-out both;animation-delay:.05s}
+@media (prefers-reduced-motion:reduce){.scr.in .tape.st.l,.scr.in .tape.st.r,.scr.in .vs-big.st,.scr.in .vs-sp .vs-lt,.scr.in .vs-sp .vs-rt,.scr.in .vs-seam{animation:stInF .3s ease-out both;animation-delay:.05s}}
 
 /* ---------- results ---------- */
 .results{padding-top:calc(var(--safe-t) + var(--pad-y))}
