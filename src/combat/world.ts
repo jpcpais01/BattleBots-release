@@ -90,7 +90,10 @@ export class World {
     b.opp = a;
     for (const f of this.f) {
       f.onCue = (ff, c) => this.sink.cue?.(ff, c);
-      f.anim.loco.onStep = (foot, heavy) => this.sink.step?.(f, foot, heavy);
+      f.anim.loco.onStep = (foot, heavy) => {
+        f.anim.footfall(foot, heavy);
+        this.sink.step?.(f, foot, heavy);
+      };
     }
   }
 

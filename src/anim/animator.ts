@@ -7,6 +7,7 @@ import { Locomotion, type RootState } from './locomotion';
 import type { MoveRunner } from './moves';
 import { blendPose, CH, CHI, GUARD, makePose, NCH, type Pose } from './pose';
 import { ReactionSprings, RS } from './reaction';
+import { STANCES, type StanceProfile, type StanceStyle } from './stylePose';
 
 const HAND_NAMES: HandPoseName[] = ['fist', 'open', 'point', 'thumbsUp', 'peace', 'relaxed'];
 
@@ -90,6 +91,10 @@ export class Animator {
   /** limp (disabled) arms */
   readonly limp: [boolean, boolean] = [false, false];
   private limpW = [0, 0];
+  /** how this fighter carries itself between actions (set from the fighting style) */
+  stance: StanceProfile = STANCES.balanced;
+  /** 0..1 bot mass (bounce rate, footfall weight) */
+  private massK = 0.5;
   /** 0..1 idle life (breathing, bounce) */
   idle = 1;
   /** boxer bounce amount, raised while the fighter is mobile */
@@ -160,6 +165,7 @@ export class Animator {
       this.m,
     );
     this.react.gain = 1;
+    this.massK = clamp((mass - 220) / 650, 0, 1);
     const J = bot.joints;
     const S = (k: SideKey): number => (k === 'L' ? 0 : 1);
     void S;
@@ -190,6 +196,18 @@ export class Animator {
   /** +1 left, -1 right for index i */
   signOf(i: number): number {
     return i === 0 ? this.m : -this.m;
+  }
+
+  setStyle(id: StanceStyle): void {
+    this.stance = STANCES[id] ?? STANCES.balanced;
+  }
+
+  /** a foot came down: the body takes the weight (heavier bots drop more and rock toward the landing foot) */
+  footfall(foot: number, heavy: number): void {
+    const k = 0.22 + 0.8 * this.massK;
+    this.react.kick(RS.drop, 0.75 * k * heavy);
+    this.react.kick(RS.pvX, 0.1 * k * heavy * (foot === 0 ? 1 : -1) * this.m);
+    this.react.kick(RS.chP, 0.35 * k * heavy);
   }
 
   /** re-read which parts are still attached (call after a detachment) */
@@ -254,18 +272,30 @@ export class Animator {
     const t = this.time + this.phase;
     tgt.set(GUARD);
     const k = this.idle;
-    // idle life: boxer bounce (a gentle knee dip), breathing, weight shift, hand weave
-    const bp = Math.sin(t * 7.2);
+    // idle life, per style (see stylePose.ts): knee bounce with heel lift, breathing, weight shift, shoulder weave, hand and head movement
+    const P = this.stance;
+    const mk = this.massK;
+    const bW = P.bounceW * (1.18 - 0.36 * mk);
+    const bp = Math.sin(t * bW);
     const bounce = this.bounce * k;
-    tgt[CH.pDrop] += 0.011 * bp * bounce + 0.006 * Math.sin(t * 2.1) * k;
-    tgt[CH.sPitch] += 0.014 * Math.sin(t * 2.1 - 0.7) * k + 0.012 * bp * bounce;
+    tgt[CH.pDrop] += P.crouch + (P.bounce * (1.15 - 0.4 * mk) * bp) * bounce + 0.006 * Math.sin(t * 2.1) * k;
+    tgt[CH.sPitch] += P.lean + 0.014 * Math.sin(t * 2.1 - 0.7) * k + 0.012 * bp * bounce;
     tgt[CH.cPitch] += 0.012 * Math.sin(t * 2.1) * k;
-    tgt[CH.pX] += 0.018 * Math.sin(t * 0.9) * k;
-    tgt[CH.sRoll] += 0.02 * Math.sin(t * 0.9 + 0.5) * k;
-    tgt[CH.ay0] += 0.014 * Math.sin(t * 3.6) * k;
+    tgt[CH.pX] += P.sway * (0.8 + 0.5 * mk) * Math.sin(t * P.swayW) * k;
+    tgt[CH.sRoll] += P.weave * Math.sin(t * P.weaveW + 0.5) * k + 0.01 * Math.sin(t * 0.9 + 0.5) * k;
+    tgt[CH.pRoll] += 0.35 * P.weave * Math.sin(t * P.weaveW + 0.5 - 0.6) * k;
+    tgt[CH.nPitch] += P.chin;
+    tgt[CH.nRoll] += (0.015 * Math.sin(t * 1.3) + P.head * Math.sin(t * (P.weaveW * 1.37) + 1.1)) * k;
+    tgt[CH.nYaw] += P.head * 0.6 * Math.sin(t * (P.weaveW * 0.83) + 2.3) * k;
+    tgt[CH.ay0] += P.hands + 0.014 * Math.sin(t * 3.6) * k;
     tgt[CH.az0] += 0.016 * Math.sin(t * 2.8 + 1.2) * k;
-    tgt[CH.ay1] += 0.012 * Math.sin(t * 3.1 + 2.0) * k;
-    tgt[CH.nRoll] += 0.015 * Math.sin(t * 1.3) * k;
+    tgt[CH.ay1] += P.hands + 0.012 * Math.sin(t * 3.1 + 2.0) * k;
+    tgt[CH.ax0] += P.wide;
+    tgt[CH.ax1] += P.wide;
+    // heels: lifted at the top of the bounce (toes stay planted)
+    const hl = P.heel * (0.55 - 0.45 * bp) * bounce;
+    tgt[CH.hl0] += hl;
+    tgt[CH.hl1] += hl * 0.9;
     const run = this.runner;
     const serial = run.serial;
     const hasMove = !!run.cm && !run.done;
@@ -464,6 +494,18 @@ export class Animator {
       // pivot: the planted foot turns on the spot with the pelvis twist
       const piv = out[CHI.fv[i]];
       if (piv > 0.001 && w < 0.5) yawR += piv * (pYaw - GUARD[CH.pYaw] * m);
+      // heel raise of a planted foot: it rolls up onto the toes (the toe contact point stays where it is: the ankle rises and moves forward over it)
+      const hl = free || !f.planted ? 0 : out[CHI.hl[i]] * (1 - w);
+      if (hl > 0.002) {
+        const tl = r.footLen * 0.5;
+        const hc = Math.cos(hl);
+        const hs = Math.sin(hl);
+        const fz = tl * (1 - hc) + r.footH * hs;
+        ay += tl * hs - r.footH * (1 - hc);
+        ax += Math.sin(yawR) * fz;
+        az += Math.cos(yawR) * fz;
+        pitch += hl;
+      }
       ankle[i].set(ax, ay, az);
       this.footYaw[i] = yawR;
       this.footPitch[i] = pitch;
