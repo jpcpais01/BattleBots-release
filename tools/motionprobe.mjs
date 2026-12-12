@@ -11,7 +11,7 @@ const { browser, page, logs } = await open('scene=fight&quality=low&difficulty=3
 await ready(page);
 await page.evaluate(() => __bb.setTimeScale(0));
 const NAMES = ['pelvis', 'spine', 'chest', 'neck', 'head', 'upperArmL', 'upperArmR', 'forearmL', 'forearmR', 'handL', 'handR', 'thighL', 'thighR', 'shinL', 'shinR', 'footL', 'footR'];
-let all = { per: {}, frames: 0, over30: 0, over36: 0, over40: 0, worst: 0, worstJ: '', worstMove: '', skateF: 0, groundF: 0, skateMax: 0, limited: 0, req: 0, hist: new Array(80).fill(0) };
+let all = { jerk8: 0, jerk14: 0, jerkSum: 0, per: {}, frames: 0, over30: 0, over36: 0, over40: 0, worst: 0, worstJ: '', worstMove: '', skateF: 0, groundF: 0, skateMax: 0, limited: 0, req: 0, hist: new Array(80).fill(0) };
 for (const [a, b] of pairs) {
   for (let s = 1; s <= SEEDS; s++) {
     await page.evaluate(async ([a, b, s, raw]) => {
@@ -19,9 +19,10 @@ for (const [a, b] of pairs) {
       __bb.setTimeScale(0); __bb.skipTo('fight');
       const sc = __bb.scene();
       for (const f of sc.fighters) f.anim.rateLimit = !raw;
-      const st = { frames: 0, over30: 0, over36: 0, over40: 0, worst: 0, worstJ: '', worstMove: '', skateF: 0, groundF: 0, skateMax: 0, hist: new Array(80).fill(0), per: {} };
+      const st = { jerk8: 0, jerk14: 0, jerkSum: 0, frames: 0, over30: 0, over36: 0, over40: 0, worst: 0, worstJ: '', worstMove: '', skateF: 0, groundF: 0, skateMax: 0, hist: new Array(80).fill(0), per: {} };
       const prevQ = sc.fighters.map((f) => f.anim.currQ.map((q) => q.clone()));
       const prevFoot = sc.fighters.map(() => [null, null]);
+      const prevD = sc.fighters.map(() => new Array(17).fill(0));
       const V = sc.fighters[0].bot.root.position.clone();
       const orig = sc.world.update.bind(sc.world);
       sc.world.update = (dt) => {
@@ -31,7 +32,9 @@ for (const [a, b] of pairs) {
           for (let j = 0; j < 17; j++) {
             const d = 2 * Math.acos(Math.min(1, Math.abs(prevQ[fi][j].dot(q[j])))) * 57.29578;
             prevQ[fi][j].copy(q[j]);
+            const jr = Math.abs(d - prevD[fi][j]); prevD[fi][j] = d;
             if (f.state === 'ko') continue;
+            st.jerkSum += jr; if (jr > 8) st.jerk8++; if (jr > 14) st.jerk14++;
             st.frames++;
             st.hist[Math.min(79, Math.floor(d))]++;
             if (d > 30) st.over30++; if (d > 36) st.over36++; if (d > 40) st.over40++;
@@ -66,7 +69,7 @@ for (const [a, b] of pairs) {
       if (done) break;
     }
     const st = await page.evaluate(() => { const sc = __bb.scene(); return { ...window.__mp, limited: sc.fighters.reduce((t, f) => t + f.anim.limited, 0), req: Math.max(...sc.fighters.map((f) => f.anim.maxRequested)) * 57.29578, o: sc.world.outcome?.method }; });
-    all.frames += st.frames; all.over30 += st.over30; all.over36 += st.over36; all.over40 += st.over40; all.skateF += st.skateF; all.groundF += st.groundF; all.limited += st.limited;
+    all.jerk8 += st.jerk8; all.jerk14 += st.jerk14; all.jerkSum += st.jerkSum; all.frames += st.frames; all.over30 += st.over30; all.over36 += st.over36; all.over40 += st.over40; all.skateF += st.skateF; all.groundF += st.groundF; all.limited += st.limited;
     all.req = Math.max(all.req, st.req);
     for (const [k, v] of Object.entries(st.per)) { const q = (all.per[k] ??= { n: 0, max: 0, j: '', over40: 0 }); q.n += v.n; q.over40 += v.over40; if (v.max > q.max) { q.max = v.max; q.j = v.j; } } all.skateMax = Math.max(all.skateMax, st.skateMax);
     if (st.worst > all.worst) { all.worst = st.worst; all.worstJ = st.worstJ; all.worstMove = st.worstMove; }
@@ -76,6 +79,7 @@ for (const [a, b] of pairs) {
 }
 let acc = 0, p999 = 0; for (let i = 0; i < 80; i++) { acc += all.hist[i]; if (acc >= all.frames * 0.999 && !p999) p999 = i; }
 console.log('TOTAL joint-frames', all.frames, 'worst', all.worst.toFixed(1), all.worstJ, all.worstMove, 'p99.9', p999, 'deg; >30:', all.over30, '>36:', all.over36, '>40:', all.over40, '| skate%', (100 * all.skateF / Math.max(1, all.groundF)).toFixed(2), 'skateMax m/s', all.skateMax.toFixed(2), '| limiter steps', all.limited, 'max requested deg', all.req.toFixed(0));
+console.log('JERK (frame-to-frame change of joint speed): mean', (all.jerkSum / Math.max(1, all.frames)).toFixed(3), 'deg/frame^2; >8:', (1000 * all.jerk8 / Math.max(1, all.frames)).toFixed(2), 'per 1000 joint-frames; >14:', (1000 * all.jerk14 / Math.max(1, all.frames)).toFixed(2));
 console.log('PER MOVE max deg/frame (joint) [frames >40]:');
 console.log(Object.entries(all.per).sort((x, y) => y[1].max - x[1].max).map(([k, v]) => `${k} ${v.max.toFixed(0)}(${v.j})${v.over40 ? '[' + v.over40 + ']' : ''}`).join('  '));
 if (logs.length) console.log('LOGS', logs.slice(0, 5).join('\n'));

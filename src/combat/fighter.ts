@@ -670,7 +670,10 @@ export class Fighter {
     if (d.cooldown !== undefined && d.kind === 'special' && this.specialCd > 0) return null;
     if (d.kind === 'dodge' && this.energy < TUNE.dodgeCost * 0.6) return null;
     if (d.arm !== undefined && !this.armUsable(d.arm)) {
-      if (d.kind === 'strike' && !d.id.startsWith('shoulder')) return `shoulder${d.arm}`;
+      // the other arm throws it (mirrored version); a shoulder charge only when both arms are out
+      const mir = MOVES[`${id}~`];
+      if (mir && this.armUsable(1 - d.arm) && (mir.def.energy === undefined || this.energy >= mir.def.energy)) return `${id}~`;
+      if (d.kind === 'strike' && !d.id.startsWith('shoulder') && !this.armUsable(1 - d.arm)) return `shoulder${d.arm}`;
       return null;
     }
     if (d.leg !== undefined) {
@@ -689,7 +692,10 @@ export class Fighter {
     else if (d.kind === 'strike' || d.kind === 'special') speed = this.attackSpeed();
     else if (d.kind === 'dodge') speed = 1 / clamp(this.stats.dodgeRecovery, 0.7, 1.2);
     else if (d.kind === 'defense') speed = clamp(this.attackSpeed(), 0.9, 1.4);
+    // no two strikes are the same: a little speed and body-amplitude variation per play (heavy bots vary less, light bots are livelier)
+    if (d.kind === 'strike' || d.kind === 'special') speed *= this.rng.range(0.94, 1.07);
     this.runner.start(cm, speed);
+    if (d.kind === 'strike' || d.kind === 'special') this.runner.amp = this.rng.range(0.86, 1.14) * (1.04 - 0.06 * this.massN);
     this.rootScale = 1;
     if (d.lunge) {
       // the dash ends where the fist reaches the target: gap to stand at (never closer than the bodies' radii) is subtracted from the distance
@@ -900,6 +906,11 @@ export class Fighter {
     // idle life: calmer when disabled
     a.idle = this.state === 'ko' ? 0 : 1;
     a.bounce = this.state === 'idle' ? 1 : 0.4;
+    // fatigue and damage show in the posture and the breathing (smoothed: energy and hp change in steps)
+    const tiredT = clamp(1 - this.energy / (this.energyMax * 0.55), 0, 1);
+    const hurtT = clamp((1 - this.hpPct()) * 1.5 - 0.1, 0, 1);
+    a.tired = damp(a.tired, tiredT, 1.5, dt);
+    a.hurtK = damp(a.hurtK, hurtT, 1.5, dt);
     a.limp[0] = this.hp[this.anim.sideOf(0) === 'L' ? 'armL' : 'armR'] <= 0 && !this.detached[this.anim.sideOf(0) === 'L' ? 'armL' : 'armR'];
     a.limp[1] = this.hp[this.anim.sideOf(1) === 'L' ? 'armL' : 'armR'] <= 0 && !this.detached[this.anim.sideOf(1) === 'L' ? 'armL' : 'armR'];
     // damage jitter (servo trouble)

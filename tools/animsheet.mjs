@@ -13,7 +13,7 @@ const name = args[0];
 const opt = (k, d) => { const i = args.indexOf('--' + k); return i >= 0 ? args[i + 1] : d; };
 const N = +opt('n', 12), EVERY = +opt('every', 3), START0 = +opt('start', 0), AZ = +opt('az', 90), DIST = +opt('dist', 8.2), FOV = +opt('fov', 22), COLS = +opt('cols', 6);
 const CELL = +opt('cell', 360), GAP = +opt('gap', 1.6), A = opt('a', 'kodiak'), B = opt('b', 'zephyr'), PRE = opt('pre', ''), LOOK = +opt('look', 1.3), SHIFT = +opt('shift', 0);
-const C0 = opt('c0', ''), C1 = opt('c1', ''), SA = opt('sa', 'balanced'), SB = opt('sb', 'balanced'), REACT = opt('react', '1'), W = +opt('w', 1200), H = +opt('h', 675), QUALITY = opt('quality', 'low'), ASP = +opt('aspect', 1), CLEAN = opt('clean', '1'), LIVE = opt('live', '0') === '1', HIT = +opt('hit', 0), PREROLL = +opt('preroll', 40), SEED = opt('seed', '2');
+const C0 = opt('c0', ''), C1 = opt('c1', ''), SA = opt('sa', 'balanced'), SB = opt('sb', 'balanced'), REACT = opt('react', '1'), W = +opt('w', 1200), H = +opt('h', 675), QUALITY = opt('quality', 'low'), ASP = +opt('aspect', 1), CLEAN = opt('clean', '1'), LIVE = opt('live', '0') === '1', FOLLOW = opt('follow', '0') === '1', HIT = +opt('hit', 0), PREROLL = +opt('preroll', 40), SEED = opt('seed', '2');
 let START = START0;
 const out = join(root, 'tools', 'shots');
 mkdirSync(out, { recursive: true });
@@ -100,7 +100,7 @@ for (step = 0; step <= (LIVE ? -1 : total + 1); step++) {
         const dx = Math.cos(ang), dz = Math.sin(ang), px = -Math.sin(ang), pz = Math.cos(ang);
         s.camera.position.set(mx + (-dx * Math.cos(r) + px * Math.sin(r)) * dist, c.look + 0.15, mz + (-dz * Math.cos(r) + pz * Math.sin(r)) * dist);
         s.camera.fov = c.fov; s.camera.updateProjectionMatrix(); s.camera.lookAt(mx, c.look, mz);
-      } else { s.camera.position.set(c.cxx, c.look + 0.15, c.cz); s.camera.fov = c.fov; s.camera.updateProjectionMatrix(); s.camera.lookAt(c.cx, c.look, 0); } }, [LIVE, AZ, DIST]);
+      } else { s.camera.position.set(c.cxx, c.look + 0.15, c.cz); s.camera.fov = c.fov; s.camera.updateProjectionMatrix(); s.camera.lookAt(c.cx, c.look, 0); } }, [LIVE || FOLLOW, AZ, DIST]);
     const f = join(out, `${name}_${String(files.length).padStart(2, '0')}.png`);
     await page.evaluate(() => __bb.step(0));
     await page.screenshot({ path: f });

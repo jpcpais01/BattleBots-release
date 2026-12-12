@@ -134,6 +134,8 @@ export interface MoveDef {
   turnMul?: number;
   /** which input starts it (used by AI + replacement logic) */
   input?: InputBtn;
+  /** no kinetic-chain lead on the body channels */
+  noLead?: boolean;
 }
 
 export interface CompiledMove {
@@ -153,10 +155,26 @@ export interface CompiledMove {
   keyE: Uint8Array;
   /** per-key tangent (value per second) for E.spline segments: monotone cubic (PCHIP), so multi-key arcs have continuous velocity through every key */
   keyM: Float32Array;
+  /** per-track time lead (base seconds): a strike's kinetic chain: hips fire first, then the spine and chest, then the arm, the wrist and the head trail */
+  trackLead: Float32Array;
   startSparse: CompiledSparse | null;
   holdT: number;
   hasHand: boolean;
 }
+
+/**
+ * Kinetic chain (DESIGN 6.2 overlapping action): in a strike the pelvis starts and finishes its motion a few hundredths of a second BEFORE the
+ * spine, the spine before the chest, the chest before the arm; the wrist and the head lag. The arm (hit window) stays on the move's own clock.
+ * Lead in base seconds per channel group; only strikes / specials use it.
+ */
+const LEAD_BY_NAME: Record<string, number> = {
+  pYaw: 0.045, pPitch: 0.04, pRoll: 0.04, pDrop: 0.04, pX: 0.035, pZ: 0.03,
+  sYaw: 0.026, sPitch: 0.026, sRoll: 0.026, cYaw: 0.012, cPitch: 0.012, cRoll: 0.012,
+  nPitch: -0.016, nYaw: -0.016, nRoll: -0.016,
+  awp0: -0.014, awp1: -0.014, awr0: -0.01, awr1: -0.01,
+  hl0: 0.05, hl1: 0.05, fv0: 0.035, fv1: 0.035,
+};
+const LEAD_CH = new Map<number, number>(Object.entries(LEAD_BY_NAME).map(([k, v]) => [ch(k), v]));
 
 export function compileMove(def: MoveDef): CompiledMove {
   const segs = def.segs;
@@ -228,10 +246,16 @@ export function compileMove(def: MoveDef): CompiledMove {
     keyMa[o] = 0;
     keyMa[o + n - 1] = 0;
   });
+  const useLead = (def.kind === 'strike' || def.kind === 'special') && !def.noLead;
+  const trackLead = new Float32Array(chans.length);
+  // a kick's hips can only lead a little: the kicking foot is aimed in root space and the thigh has to absorb every degree the pelvis gets ahead
+  const kickMove = chans.includes(ch('fw0')) || chans.includes(ch('fw1'));
+  if (useLead) chans.forEach((c, ti) => (trackLead[ti] = (LEAD_CH.get(c) ?? 0) * (kickMove ? 0.35 : 1)));
   return {
     def,
     id: def.id,
     keyM: keyMa,
+    trackLead,
     total: t,
     segEnd,
     actStart,
@@ -250,18 +274,20 @@ export function compileMove(def: MoveDef): CompiledMove {
 
 /** Write the move's pose at base time `t` into `out` (only the channels the move touches). */
 export function sampleMove(cm: CompiledMove, t: number, out: Pose, weight = 1): void {
-  const { trackCh, trackOff, trackN, keyT, keyV, keyE, keyM } = cm;
+  const { trackCh, trackOff, trackN, keyT, keyV, keyE, keyM, trackLead } = cm;
   for (let i = 0; i < trackCh.length; i++) {
     const o = trackOff[i];
     const n = trackN[i];
     let v: number;
-    if (t >= keyT[o + n - 1]) v = keyV[o + n - 1];
+    const tt = t + trackLead[i];
+    if (tt >= keyT[o + n - 1]) v = keyV[o + n - 1];
     else {
       let j = 0;
-      while (j < n - 2 && t >= keyT[o + j + 1]) j++;
+      const tc = tt < 0 ? 0 : tt;
+      while (j < n - 2 && tc >= keyT[o + j + 1]) j++;
       const t0 = keyT[o + j];
       const t1 = keyT[o + j + 1];
-      const u = t1 > t0 ? (t - t0) / (t1 - t0) : 1;
+      const u = t1 > t0 ? (tc - t0) / (t1 - t0) : 1;
       const a = keyV[o + j];
       if (keyE[o + j + 1] === E.spline) {
         const hh = t1 - t0;
@@ -308,6 +334,8 @@ export class MoveRunner {
   elapsed = 0;
   /** increments on every start(): lets the animator detect a new move */
   serial = 0;
+  /** per-play amplitude of the body motion (no two jabs are the same): 1 = as authored */
+  amp = 1;
 
   start(cm: CompiledMove, speed = 1): void {
     this.cm = cm;
@@ -322,6 +350,7 @@ export class MoveRunner {
     this.hitCount = 0;
     this.lastHitT = -1;
     this.elapsed = 0;
+    this.amp = 1;
   }
 
   stop(): void {

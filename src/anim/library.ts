@@ -2,4 +2,5 @@
 import './moveLib';
 import './moveLib2';
 import './moveLib3';
+import './moveLib4';
 export { MOVES, registerMove } from './moveLib';

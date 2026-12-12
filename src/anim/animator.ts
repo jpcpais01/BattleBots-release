@@ -5,7 +5,7 @@ import { angleDiff, clamp, damp, E, ease, noise1, hyp2 } from './curves';
 import { applyLimbPole, limitPoleTwist, makeTwoBoneResult, solveTwoBone } from './ik';
 import { Locomotion, type RootState } from './locomotion';
 import type { MoveRunner } from './moves';
-import { blendPose, CH, CHI, GUARD, makePose, NCH, type Pose } from './pose';
+import { blendPose, CH, CH_REGION, CHI, GUARD, HAND_CH, makePose, NCH, REGION, type Pose } from './pose';
 import { ReactionSprings, RS } from './reaction';
 import { STANCES, type StanceProfile, type StanceStyle } from './stylePose';
 
@@ -45,6 +45,8 @@ const HAND_SLEW = 7.6;
 /** the hand direction (seen from the shoulder) may turn this fast (rad/s): a hand swept across the body passes close to the shoulder, where the arm would otherwise whip */
 const HAND_TURN = 24;
 const AX_REF = 0.47;
+const TWO_PI = Math.PI * 2;
+const WRAP_CH = [CH.pYaw, CH.pPitch, CH.pRoll];
 const FOOT_SLEW = 8.5;
 
 /**
@@ -71,6 +73,24 @@ export class Animator {
   private hadMove = false;
   private blendT = 1;
   private blendDur = 0.07;
+  // inertialization: a transition does not cross-fade two poses (which stops the old motion dead and starts the new one from rest); the
+  // difference between where the body is and where the new target is becomes an offset that decays as a critically damped spring that
+  // starts with the body's current velocity, so every channel keeps moving smoothly through the cut
+  private readonly off = new Float32Array(NCH);
+  private readonly offV = new Float32Array(NCH);
+  private readonly prevOut = new Float32Array(NCH);
+  private readonly outVel = new Float32Array(NCH);
+  private inertOn = false;
+  private inertT = 0;
+  private inertW = 20;
+  private pendingInert = 0;
+  private prevOutOk = false;
+  // idle oscillators: phase accumulators with slowly modulated rates (a bounce that never repeats exactly)
+  private phB = 0;
+  private phS = 0;
+  private phW = 0;
+  private phH = 0;
+  private readonly idleSnap = new Float32Array(NCH);
   /** root state (world); the fighter writes this each sim step */
   readonly root: RootState = { x: 0, z: 0, yaw: 0, vx: 0, vz: 0 };
   /** world point the head tracks */
@@ -101,6 +121,9 @@ export class Animator {
   idle = 1;
   /** boxer bounce amount, raised while the fighter is mobile */
   bounce = 1;
+  /** 0..1 fatigue (low energy) and 0..1 accumulated damage: breathing, hand height and posture follow */
+  tired = 0;
+  hurtK = 0;
   /** damage driven servo jitter amount 0..1 */
   jitter = 0;
   /** skip writing root transform (stretcher / victory staging) */
@@ -246,6 +269,10 @@ export class Animator {
     this.tgt.set(GUARD);
     this.from.set(GUARD);
     this.blendT = 1;
+    this.inertOn = false;
+    this.prevOutOk = false;
+    this.pendingInert = 0;
+    this.outVel.fill(0);
     this.pelvisY = 0;
     this.solve(0, true);
     this.snap();
@@ -253,9 +280,7 @@ export class Animator {
 
   /** begin a crossfade from the current output to whatever the pose composes next */
   interrupt(dur = 0.09): void {
-    this.from.set(this.out);
-    this.blendT = 0;
-    this.blendDur = dur;
+    this.pendingInert = Math.max(this.pendingInert, dur);
   }
 
   /** advance one fixed sim step */
@@ -267,6 +292,15 @@ export class Animator {
     this.record();
   }
 
+  /** legacy cross-fade (free-body moves): from the current output to `tgt`, the pelvis angles taking the short way round */
+  private beginCross(dur: number, tgt: Pose): void {
+    this.from.set(this.out);
+    for (const c of WRAP_CH) this.from[c] -= TWO_PI * Math.round((this.from[c] - tgt[c]) / TWO_PI);
+    this.blendT = 0;
+    this.blendDur = dur;
+    this.inertOn = false;
+  }
+
   // ---- pose composition -----------------------------------------------------------------------------
 
   private composePose(dt: number): void {
@@ -274,26 +308,41 @@ export class Animator {
     const t = this.time + this.phase;
     tgt.set(GUARD);
     const k = this.idle;
-    // idle life, per style (see stylePose.ts): knee bounce with heel lift, breathing, weight shift, shoulder weave, hand and head movement
+    // idle life, per style (see stylePose.ts): knee bounce with heel lift, breathing, weight shift, shoulder weave, hand and head movement.
+    // The oscillators are phase accumulators whose rate drifts (a bounce that never repeats exactly), layered with slow smooth noise so the
+    // two hands, the shoulders, the hips and the head never move in lock-step; fatigue and damage change the posture and the breathing.
     const P = this.stance;
     const mk = this.massK;
-    const bW = P.bounceW * (1.18 - 0.36 * mk);
-    const bp = Math.sin(t * bW);
+    const tired = this.tired;
+    const hurtK = this.hurtK;
+    const bW = P.bounceW * (1.18 - 0.36 * mk) * (1 - 0.18 * tired);
+    this.phB += dt * bW * (1 + 0.14 * noise1(t * 0.41, 1.3));
+    this.phS += dt * P.swayW * (1 + 0.25 * noise1(t * 0.33, 2.1));
+    this.phW += dt * P.weaveW * (1 + 0.22 * noise1(t * 0.29, 3.7));
+    this.phH += dt * (2.1 + 1.6 * tired + 0.8 * hurtK) * (1 + 0.08 * noise1(t * 0.5, 4.4));
+    const bp = Math.sin(this.phB);
     const bounce = this.bounce * k;
-    tgt[CH.pDrop] += P.crouch + (P.bounce * (1.15 - 0.4 * mk) * bp) * bounce + 0.006 * Math.sin(t * 2.1) * k;
-    tgt[CH.sPitch] += P.lean + 0.014 * Math.sin(t * 2.1 - 0.7) * k + 0.012 * bp * bounce;
-    tgt[CH.cPitch] += 0.012 * Math.sin(t * 2.1) * k;
-    tgt[CH.pX] += P.sway * (0.8 + 0.5 * mk) * Math.sin(t * P.swayW) * k;
-    tgt[CH.sRoll] += P.weave * Math.sin(t * P.weaveW + 0.5) * k + 0.01 * Math.sin(t * 0.9 + 0.5) * k;
-    tgt[CH.pRoll] += 0.35 * P.weave * Math.sin(t * P.weaveW + 0.5 - 0.6) * k;
-    tgt[CH.nPitch] += P.chin;
-    tgt[CH.nRoll] += (0.015 * Math.sin(t * 1.3) + P.head * Math.sin(t * (P.weaveW * 1.37) + 1.1)) * k;
-    tgt[CH.nYaw] += P.head * 0.6 * Math.sin(t * (P.weaveW * 0.83) + 2.3) * k;
-    tgt[CH.ay0] += P.hands + 0.014 * Math.sin(t * 3.6) * k;
-    tgt[CH.az0] += 0.016 * Math.sin(t * 2.8 + 1.2) * k;
-    tgt[CH.ay1] += P.hands + 0.012 * Math.sin(t * 3.1 + 2.0) * k;
-    tgt[CH.ax0] += P.wide;
-    tgt[CH.ax1] += P.wide;
+    const br = Math.sin(this.phH);
+    const n1 = noise1(t * 0.55, 5.1), n2 = noise1(t * 0.47, 6.6), n3 = noise1(t * 0.83, 7.9), n4 = noise1(t * 0.71, 9.2), n5 = noise1(t * 0.36, 11.3), n6 = noise1(t * 1.1, 12.7);
+    const swayAmp = P.sway * (0.8 + 0.5 * mk) * (0.75 + 0.45 * n5);
+    tgt[CH.pDrop] += P.crouch + 0.045 * hurtK + 0.02 * tired + (P.bounce * (1.15 - 0.4 * mk) * bp) * bounce + (0.006 + 0.004 * tired) * br * k;
+    tgt[CH.sPitch] += P.lean + 0.06 * hurtK + 0.02 * tired + (0.014 + 0.006 * tired) * Math.sin(this.phH - 0.7) * k + 0.012 * bp * bounce;
+    tgt[CH.cPitch] += (0.014 + 0.012 * tired) * br * k;
+    tgt[CH.pX] += swayAmp * Math.sin(this.phS) * k + 0.012 * n1 * k;
+    tgt[CH.pYaw] += 0.05 * n2 * k;
+    tgt[CH.sYaw] += 0.035 * n3 * k;
+    tgt[CH.sRoll] += P.weave * Math.sin(this.phW + 0.5) * k + 0.012 * Math.sin(t * 0.9 + 0.5) * k + 0.025 * n4 * k;
+    tgt[CH.pRoll] += 0.35 * P.weave * Math.sin(this.phW + 0.5 - 0.6) * k + 0.012 * n1 * k;
+    tgt[CH.nPitch] += P.chin + 0.03 * hurtK + 0.03 * n6 * k;
+    tgt[CH.nRoll] += (0.015 * Math.sin(t * 1.3) + P.head * Math.sin(this.phW * 1.37 + 1.1)) * k + 0.03 * n3 * k;
+    tgt[CH.nYaw] += P.head * 0.6 * Math.sin(this.phW * 0.83 + 2.3) * k + 0.05 * n2 * k;
+    // the two hands drift independently (guard height, reach, width), and a tired / hurt bot lets them sag
+    tgt[CH.ay0] += P.hands - 0.06 * tired - 0.05 * hurtK + (0.014 * Math.sin(t * 3.6) + 0.03 * n2 + 0.01 * br) * k;
+    tgt[CH.az0] += (0.016 * Math.sin(t * 2.8 + 1.2) + 0.03 * n4) * k;
+    tgt[CH.ay1] += P.hands - 0.07 * tired - 0.05 * hurtK + (0.012 * Math.sin(t * 3.1 + 2.0) + 0.03 * n6 + 0.01 * br) * k;
+    tgt[CH.az1] += (0.014 * Math.sin(t * 2.3 + 0.4) + 0.025 * n1) * k;
+    tgt[CH.ax0] += P.wide + 0.02 * n5 * k;
+    tgt[CH.ax1] += P.wide + 0.02 * n3 * k;
     // heels: lifted at the top of the bounce (toes stay planted)
     const hl = P.heel * (0.55 - 0.45 * bp) * bounce;
     tgt[CH.hl0] += hl;
@@ -301,26 +350,97 @@ export class Animator {
     const run = this.runner;
     const serial = run.serial;
     const hasMove = !!run.cm && !run.done;
-    if (run.cm && !run.done) run.sample(tgt);
+    // the idle life of every channel the move takes over is kept at a fraction (nobody freezes mid-strike); the move's body motion is scaled per play
+    const idleSnap = this.idleSnap;
+    const cmv = run.cm && (hasMove || (run.done && run.cm.def.holdAfter === undefined)) ? run.cm : null;
+    if (cmv) idleSnap.set(tgt);
+    if (hasMove) run.sample(tgt);
     else if (run.cm && run.done && run.cm.def.holdAfter === undefined) run.sample(tgt);
+    if (cmv) {
+      const tc = cmv.trackCh;
+      const amp = run.amp;
+      const lifeK = cmv.def.kind === 'strike' || cmv.def.kind === 'special' ? 0.55 : 0.4;
+      for (let i = 0; i < tc.length; i++) {
+        const c = tc[i];
+        const rg = CH_REGION[c];
+        if (c === CH.free || c === CH.look || (rg & REGION.LEGS) || (rg & REGION.ARMS)) {
+          if (rg & REGION.ARMS) tgt[c] += (idleSnap[c] - GUARD[c]) * lifeK * 0.6;
+          continue;
+        }
+        tgt[c] = GUARD[c] + (tgt[c] - GUARD[c]) * amp + (idleSnap[c] - GUARD[c]) * lifeK;
+      }
+    }
+    let startedInert = 0;
     if (serial !== this.lastSerial) {
       this.lastSerial = serial;
       if (run.cm) {
-        this.from.set(this.out);
-        this.blendT = 0;
-        this.blendDur = this.transitionTime(this.out, tgt, run.cm.def.blendIn ?? 0.065, run.cm.def.freeBody === true);
+        const fb = run.cm.def.freeBody === true;
+        const dur = this.transitionTime(this.out, tgt, run.cm.def.blendIn ?? 0.065, fb);
+        if (fb || this.out[CH.free] > 0.02 || tgt[CH.free] > 0.02) {
+          this.beginCross(dur, tgt);
+        } else startedInert = dur;
       }
     } else if (!hasMove && this.hadMove) {
-      this.from.set(this.out);
-      this.blendT = 0;
-      this.blendDur = this.transitionTime(this.out, tgt, 0.1, false);
+      const dur = this.transitionTime(this.out, tgt, 0.1, false);
+      if (this.out[CH.free] > 0.02 || tgt[CH.free] > 0.02) {
+        this.beginCross(dur, tgt);
+      } else startedInert = dur;
+    }
+    if (this.pendingInert > 0) {
+      if (!startedInert && this.out[CH.free] < 0.02 && tgt[CH.free] < 0.02) startedInert = Math.max(this.pendingInert, this.transitionTime(this.out, tgt, 0.06, false));
+      else if (!startedInert) {
+        this.beginCross(this.pendingInert, tgt);
+      }
+      this.pendingInert = 0;
     }
     this.hadMove = hasMove;
+    if (startedInert > 0 && this.prevOutOk) {
+      // heavy machines take longer to settle into the next action, light ones snap into it
+      const w = (4.2 / startedInert) * (1.12 - 0.34 * this.massK);
+      this.inertW = w;
+      this.inertT = 0;
+      this.inertOn = true;
+      for (let i = 0; i < NCH; i++) {
+        this.off[i] = this.out[i] - tgt[i];
+        this.offV[i] = this.outVel[i];
+      }
+      for (const hi of HAND_CH) this.off[hi] = 0;
+      // a throw spins the pelvis through more than half a turn: the offset takes the short way round
+      for (const c of WRAP_CH) this.off[c] -= TWO_PI * Math.round(this.off[c] / TWO_PI);
+      this.blendT = this.blendDur; // legacy crossfade off
+    }
     if (this.blendT < this.blendDur) {
       this.blendT = Math.min(this.blendDur, this.blendT + dt);
       const w = ease(E.io2, this.blendT / this.blendDur);
       blendPose(this.out, this.from, tgt, w);
+    } else if (this.inertOn) {
+      this.inertT += dt;
+      const w = this.inertW;
+      const e = Math.exp(-w * this.inertT);
+      const tau = this.inertT;
+      let big = 0;
+      for (let i = 0; i < NCH; i++) {
+        const x0 = this.off[i];
+        const o = (x0 + (this.offV[i] + w * x0) * tau) * e;
+        this.out[i] = tgt[i] + o;
+        const a = o < 0 ? -o : o;
+        if (a > big) big = a;
+      }
+      for (const hi of HAND_CH) this.out[hi] = tgt[hi];
+      if (this.inertT > 0.6 || (this.inertT > 0.12 && big < 0.0015)) this.inertOn = false;
     } else this.out.set(tgt);
+    // channel velocities (per second) for the next transition: a short low-pass so one stray frame cannot throw the body
+    if (this.prevOutOk && dt > 0) {
+      const iv = 1 / dt;
+      for (let i = 0; i < NCH; i++) {
+        let v = (this.out[i] - this.prevOut[i]) * iv;
+        if (v > 12) v = 12;
+        else if (v < -12) v = -12;
+        this.outVel[i] += (v - this.outVel[i]) * 0.6;
+      }
+    }
+    this.prevOut.set(this.out);
+    this.prevOutOk = true;
     // disabled arms hang limp
     const out = this.out;
     for (let i = 0; i < 2; i++) {
@@ -392,7 +512,6 @@ export class Animator {
     const out = this.out;
     const m = this.m;
     const L = this.L;
-    const A = this.A;
     const root = this.root;
     const free = out[CH.free] > 0.5;
     const sp = this.react.x;
@@ -629,6 +748,22 @@ export class Animator {
     }
 
     // ---- arms
+    this.solveArms(dt, instant);
+    this.updateHands();
+  }
+
+  /**
+   * The arms: pose targets blended with the aim / hold targets, servo speed limits, two-bone IK. `direct` (a grapple contact pass) skips the
+   * speed limits so a hand pinned to a moving point of the partner's body lands exactly on it. Callable twice per step (World re-solves the
+   * held arms after both bodies have been posed).
+   */
+  private solveArms(dt: number, instant: boolean, direct = false): void {
+    const bot = this.bot;
+    const J = bot.joints;
+    const r = bot.rig;
+    const out = this.out;
+    const A = this.A;
+    const sp = this.react.x;
     for (let i = 0; i < 2; i++) {
       if (!this.armPresent[i]) continue;
       const k = this.sideOf(i);
@@ -664,7 +799,7 @@ export class Animator {
       }
       // servo speed limit on the hand target (chest space): a target that jumps (an aim point released, a pose cut) becomes a quick sweep
       const hs = this.handS[i];
-      if (!this.handSOk[i] || instant) {
+      if (!this.handSOk[i] || instant || direct) {
         hs.set(tx, ty, tz);
         this.handSOk[i] = true;
       } else {
@@ -688,7 +823,7 @@ export class Animator {
       if (hr > 1e-4) {
         _v3.multiplyScalar(1 / hr);
         const pd = this.polarDir[i];
-        if (!this.polarOk[i] || instant) {
+        if (!this.polarOk[i] || instant || direct) {
           pd.copy(_v3);
           this.polarOk[i] = true;
         } else {
@@ -720,7 +855,24 @@ export class Animator {
       eul(J.hand[k].quaternion, out[CHI.awp[i]], out[CHI.awr[i]] * side, 0);
       this.lim(J.hand[k].quaternion, JI.hand + ao);
     }
-    this.updateHands();
+  }
+
+  /** hands flagged here are re-solved by `resolveArms` */
+  readonly holdHand: [boolean, boolean] = [false, false];
+
+  /** second arm pass of a step with the (now final) partner pose: the held hands are pinned exactly to their anchors */
+  resolveArms(): void {
+    if (!this.holdHand[0] && !this.holdHand[1]) return;
+    this.solveArms(0, false, true);
+    const J = this.bot.joints;
+    for (let i = 0; i < 2; i++) {
+      if (!this.armPresent[i]) continue;
+      const k = this.sideOf(i);
+      const ao = k === 'L' ? 0 : 1;
+      this.currQ[JI.upperArm + ao].copy(J.upperArm[k].quaternion);
+      this.currQ[JI.forearm + ao].copy(J.forearm[k].quaternion);
+      this.currQ[JI.hand + ao].copy(J.hand[k].quaternion);
+    }
   }
 
   /** last step's elbow-plane direction per arm (limitPoleTwist keeps the plane continuous) */
