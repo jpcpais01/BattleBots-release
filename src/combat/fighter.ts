@@ -1309,8 +1309,8 @@ export class Fighter {
     } else {
       // a body on the floor: never plant a foot on it (head, chest, hips and both legs are keep-out discs)
       for (const h of opp.hurt) {
-        if (!h.alive || lo.avoidN >= 6) continue;
-        if (h.part !== 'head' && h.part !== 'chest' && h.part !== 'core' && h.part !== 'legL' && h.part !== 'legR') continue;
+        // (the flung arms too: a thrower used to plant a foot on the victim's outstretched forearm)
+        if (!h.alive || lo.avoidN >= 10) continue;
         lo.avoid[lo.avoidN * 2] = (h.ax + h.bx) * 0.5;
         lo.avoid[lo.avoidN * 2 + 1] = (h.az + h.bz) * 0.5;
         lo.avoidN++;

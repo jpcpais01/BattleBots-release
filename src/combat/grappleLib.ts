@@ -144,7 +144,7 @@ addGrapple({
 // ==================================================================================================
 
 addGrapple({
-  id: 'slam', name: 'BODY SLAM!', dur: 2.45, sym: true, end: 'down',
+  id: 'slam', name: 'BODY SLAM!', dur: 2.14, sym: true, end: 'down',
   atk: () => ({
     segs: run([
       [0.24, { ...TIE, pDrop: 0.34, sPitch: 0.42, pZ: 0.1, nPitch: 0.3 }],
@@ -156,9 +156,10 @@ addGrapple({
       [0.22, { ...TIE, ax0: 0.3, ay0: 0.9, az0: 0.22, ax1: 0.3, ay1: 0.9, az1: 0.22, aex0: 0.5, aex1: 0.5, pDrop: 0.04, sPitch: -0.3, cPitch: -0.36, pZ: -0.02, pPitch: -0.08, nPitch: -0.3 }],
       // slam: fold forward, drive the arms down
       [0.22, { ...TIE, pDrop: 0.3, sPitch: 0.78, cPitch: 0.3, pZ: 0.16, nPitch: 0.4 }],
-      [0.3, { ...TIE, pDrop: 0.4, sPitch: 0.72, cPitch: 0.26, pZ: 0.14, nPitch: 0.35 }],
-      [0.5, { ...NOARMS, ax0: 0.3, ay0: 0.0, az0: 0.3, aex0: 0.5, aey0: -1, ax1: 0.3, ay1: 0.0, az1: 0.3, aex1: 0.5, aey1: -1, pDrop: 0.15, sPitch: 0.3 }],
-      [0.4, {}],
+      [0.18, { ...TIE, pDrop: 0.4, sPitch: 0.72, cPitch: 0.26, pZ: 0.14, nPitch: 0.35 }],
+      // straighten up off the body and step back (no standing frozen over it)
+      [0.4, { ...NOARMS, ax0: 0.3, ay0: 0.0, az0: 0.3, aex0: 0.5, aey0: -1, ax1: 0.3, ay1: 0.0, az1: 0.3, aex1: 0.5, aey1: -1, pDrop: 0.15, sPitch: 0.3 }],
+      [0.2, {}],
     ]),
     cues: [{ t: 0.55, type: 'servo', arg: 1 }, { t: 1.1, type: 'servo', arg: 0.8 }, { t: 1.5, type: 'whoosh', arg: 1.3 }],
   }),
@@ -172,13 +173,13 @@ addGrapple({
       // slammed down on the back
       [0.22, air(0.35, -1.55, { ax0: 0.95, ay0: -0.2, az0: 0, aex0: 0.5, aey0: -0.5, hand0: 1, ax1: 0.6, ay1: -0.2, az1: 0.1, hand1: 1, sPitch: 0.0, nPitch: -0.45, pZ: -0.45, aim0: 0, aim1: 0 }, 0.1)],
       [0.3, air(-0.08, -1.5, { ax0: 0.95, ay0: -0.4, az0: 0, aex0: 0.4, aey0: -0.6, ax1: 0.12, ay1: -0.38, az1: 0.24, aex1: 0.8, aey1: -0.3, hand0: 1, hand1: 5, pZ: -0.45, sYaw: 0.28, sRoll: -0.1, pRoll: 0.16, nPitch: -0.18, nRoll: 0.35, nYaw: 0.4, aim0: 0, aim1: 0 }, 0.1)],
-      [0.95, air(-0.1, -1.5, { ax0: 0.95, ay0: -0.4, az0: 0, aex0: 0.4, aey0: -0.6, ax1: 0.12, ay1: -0.38, az1: 0.24, aex1: 0.8, aey1: -0.3, hand0: 1, hand1: 5, pZ: -0.45, sYaw: 0.28, sRoll: -0.1, pRoll: 0.16, nPitch: -0.18, nRoll: 0.35, nYaw: 0.4, aim0: 0, aim1: 0 }, 0.1)],
+      [0.48, air(-0.1, -1.5, { ax0: 0.95, ay0: -0.4, az0: 0, aex0: 0.4, aey0: -0.6, ax1: 0.12, ay1: -0.38, az1: 0.24, aex1: 0.8, aey1: -0.3, hand0: 1, hand1: 5, pZ: -0.45, sYaw: 0.28, sRoll: -0.1, pRoll: 0.16, nPitch: -0.18, nRoll: 0.35, nYaw: 0.4, aim0: 0, aim1: 0 }, 0.1)],
     ]),
     cues: [{ t: 1.38, type: 'stomp', arg: 2.4 }],
   }),
-  place: [[0, NaN, 0, 0], [0.24, 0.78, 0, 0], [0.52, 0.64, 0, 0], [0.92, 0.48, 0, PI * 0.5], [1.14, 0.5, 0, PI * 0.5], [1.38, 1.3, 0, PI * 0.42], [2.45, 1.3, 0, PI * 0.42]],
-  // the attacker follows the body down: a drive step into the slam, ending bent over it
-  root: [[0, 0, 0, 0], [1.1, 0, 0, 0], [1.4, 0.24, 0, 0], [2.45, 0.24, 0, 0]],
+  place: [[0, NaN, 0, 0], [0.24, 0.78, 0, 0], [0.52, 0.64, 0, 0], [0.92, 0.48, 0, PI * 0.5], [1.14, 0.5, 0, PI * 0.5], [1.38, 1.3, 0, PI * 0.42], [1.6, 1.3, 0, PI * 0.42], [2.14, 1.6, 0, PI * 0.42]],
+  // the attacker follows the body down with a drive step, then steps back off it (place compensates so the body stays put)
+  root: [[0, 0, 0, 0], [1.1, 0, 0, 0], [1.4, 0.24, 0, 0], [1.6, 0.24, 0, 0], [2.14, -0.06, 0, 0]],
   atkHolds: [{ hand: 0, a: 'waist', t0: 0.1, t1: 1.1 }, { hand: 1, a: 'waist', t0: 0.1, t1: 1.1 }],
   vicHolds: [{ hand: 0, a: 'shoulder', t0: 0.12, t1: 0.5 }, { hand: 1, a: 'shoulder', t0: 0.12, t1: 0.5 }],
   events: [{ t: 1.38, kind: 'slam', dmg: 48, force: 1.15, part: 'chest' }],
